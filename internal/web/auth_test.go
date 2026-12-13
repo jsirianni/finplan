@@ -270,6 +270,58 @@ func TestSessionLifetime(t *testing.T) {
 	c.api("GET", "session", nil, 401, nil)
 }
 
+func TestSignInAdmissionBySource(t *testing.T) {
+	h := testServer(t)
+	now := time.Now()
+	h.now = func() time.Time { return now }
+	h.loginProxy = netip.MustParseAddr("127.0.0.1")
+	c := client{t: t, handler: boundary(h.serve)}
+	session := c.login("alice")
+	start := func(peer string, status int, values ...string) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest("GET", origin+"/auth/login", nil)
+		r.TLS = nil
+		r.RemoteAddr = peer + ":4321"
+		r.Header.Set("X-Forwarded-For", "198.51.100.42")
+		for _, v := range values {
+			r.Header.Add("X-Finplan-Client-IP", v)
+		}
+		w := httptest.NewRecorder()
+		c.handler.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatal(w.Code, status)
+		}
+		return w
+	}
+	const proxy = "127.0.0.1"
+	const a = "192.0.2.10"
+	start("192.0.2.9", 403, a)
+	start(proxy, 403)
+	start(proxy, 403, a, a)
+	start(proxy, 403, "bad")
+	first := start(proxy, 302, a)
+	for i := 1; i < maxPendingPerSource; i++ {
+		start(proxy, 302, a)
+	}
+	start(proxy, 429, "::ffff:192.0.2.10")
+	start(proxy, 302, "192.0.2.11")
+	session.api("GET", "session", nil, 200, nil)
+	redirect, err := first.Result().Location()
+	if err != nil {
+		t.Fatal(err)
+	}
+	flow := c
+	flow.cookie = first.Result().Cookies()[0]
+	flow.request("GET", Callback+"?state="+redirect.Query().Get("state")+"&code=bob", nil, 200)
+	start(proxy, 302, a)
+	start(proxy, 429, a)
+	now = now.Add(loginTTL)
+	start(proxy, 302, a)
+	if len(h.pending) != 1 {
+		t.Fatal("expired sign-ins retained")
+	}
+}
+
 func TestBoundedSignIns(t *testing.T) {
 	h := testServer(t)
 	now := time.Now()
@@ -380,57 +432,5 @@ func TestLoopbackProvider(t *testing.T) {
 	c := w.Result().Cookies()[0]
 	if c.Secure || c.Name != "finplan-flow" || !c.HttpOnly {
 		t.Fatal("loopback cookie")
-	}
-}
-
-func TestSignInAdmissionBySource(t *testing.T) {
-	h := testServer(t)
-	now := time.Now()
-	h.now = func() time.Time { return now }
-	h.loginProxy = netip.MustParseAddr("127.0.0.1")
-	c := client{t: t, handler: boundary(h.serve)}
-	session := c.login("alice")
-	start := func(peer string, status int, values ...string) *httptest.ResponseRecorder {
-		t.Helper()
-		r := httptest.NewRequest("GET", origin+"/auth/login", nil)
-		r.TLS = nil
-		r.RemoteAddr = peer + ":4321"
-		r.Header.Set("X-Forwarded-For", "198.51.100.42")
-		for _, v := range values {
-			r.Header.Add("X-Finplan-Client-IP", v)
-		}
-		w := httptest.NewRecorder()
-		c.handler.ServeHTTP(w, r)
-		if w.Code != status {
-			t.Fatal(w.Code, status)
-		}
-		return w
-	}
-	const proxy = "127.0.0.1"
-	const a = "192.0.2.10"
-	start("192.0.2.9", 403, a)
-	start(proxy, 403)
-	start(proxy, 403, a, a)
-	start(proxy, 403, "bad")
-	first := start(proxy, 302, a)
-	for i := 1; i < maxPendingPerSource; i++ {
-		start(proxy, 302, a)
-	}
-	start(proxy, 429, "::ffff:192.0.2.10")
-	start(proxy, 302, "192.0.2.11")
-	session.api("GET", "session", nil, 200, nil)
-	redirect, err := first.Result().Location()
-	if err != nil {
-		t.Fatal(err)
-	}
-	flow := c
-	flow.cookie = first.Result().Cookies()[0]
-	flow.request("GET", Callback+"?state="+redirect.Query().Get("state")+"&code=bob", nil, 200)
-	start(proxy, 302, a)
-	start(proxy, 429, a)
-	now = now.Add(loginTTL)
-	start(proxy, 302, a)
-	if len(h.pending) != 1 {
-		t.Fatal("expired sign-ins retained")
 	}
 }
