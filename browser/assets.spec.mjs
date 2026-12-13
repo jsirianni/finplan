@@ -49,6 +49,35 @@ test('asset editors track their records and expose invalid edits', async ({ page
   await expect(page.locator('[data-group="Liabilities"] .asset-summary')).toHaveCount(0)
 })
 
+test('a delayed estimate follows the pension when an earlier asset is removed', async ({ page }) => {
+  const group = page.locator(assets)
+  const add = group.getByText('Add asset')
+  await group.locator('> summary').click()
+  await add.click()
+  await group.locator('[data-path="Assets.1.Type"]').selectOption('pension')
+  await group.getByText('Estimate Social Security').click()
+  await group.getByLabel('Average annual earnings').fill('60000')
+  await add.click()
+  await group.locator('[data-path="Assets.2.Amount"]').fill('30000')
+  const equity = await group.locator('[data-asset="2"]').innerText()
+
+  const pending = Promise.withResolvers()
+  await page.route('**/benefit?*', route => pending.resolve(route))
+  await group.getByText('Use estimate').click()
+  const request = await pending.promise
+  await group.locator('[data-asset="0"]').click()
+  page.once('dialog', dialog => dialog.accept())
+  await group.getByLabel('Remove asset 1').click()
+  await request.continue()
+  const pension = group.locator('[data-asset="0"]')
+  await expect(pension).toContainText(/\$[1-9].*\/yr/)
+  await expect(page.getByRole('status')).toHaveText('Saved')
+  await page.reload()
+  await group.locator('> summary').click()
+  await expect(pension).toContainText(/\$[1-9].*\/yr/)
+  await expect(group.locator('[data-asset="1"]')).toHaveText(equity, { useInnerText: true })
+})
+
 for (const width of [1440, 390]) {
   test(`single-line portfolio at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 })

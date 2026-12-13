@@ -435,14 +435,15 @@ $('inputs').onclick=async e=>{
       if(!confirm(`Remove “${plan[remove][index].Name}”?`))return
       plan[remove].splice(Number(index),1)
     }else if(estimate!==undefined){
+      const pension=plan.Assets[estimate]
       const inputs=Array.from(button.parentElement.querySelectorAll('input'))
       if(!inputs.every(el=>el.reportValidity()))return
       const [earnings,years,age]=inputs.map(el=>el.valueAsNumber)
       const data=await api(`benefit?earnings=${Math.round(earnings*100)}&years=${years}&age=${age}`)
-      if(!button.isConnected)return
+      if(!plan.Assets.includes(pension)||pension.Type!=='pension')return
       checkInputs()
-      plan.Assets[estimate].Amount=data.Amount
-      plan.Assets[estimate].Start=Math.max(plan.Year,plan.Year+age-plan.People[0].Age)
+      pension.Amount=data.Amount
+      pension.Start=Math.max(plan.Year,plan.Year+age-plan.People[0].Age)
     }else return
     renderInputs()
     notify()
