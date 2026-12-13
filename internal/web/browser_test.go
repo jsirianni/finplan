@@ -33,7 +33,7 @@ func TestAuthBrowserServer(t *testing.T) {
 	}))
 	defer provider.Close()
 	// The other hostname exercises Chrome's real cross-site callback behavior.
-	app.Config.Handler = Hosted(db, origin, time.Hour, fixture{strings.Replace(provider.URL, "127.0.0.1", "localhost", 1)})
+	app.Config.Handler = Hosted(db, origin, time.Minute, fixture{strings.Replace(provider.URL, "127.0.0.1", "localhost", 1)})
 	app.Start()
 	defer app.Close()
 	fmt.Println(app.URL)

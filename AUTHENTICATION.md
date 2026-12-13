@@ -2,13 +2,13 @@
 
 ## Choose how to run
 
-With no authentication settings, Finplan listens on IPv4 loopback for one local user. Any process or person able to access that listener can work with the local plans. Keep it private. Local mode needs no network connection. Never expose an unauthenticated listener through a proxy.
+By default, Finplan listens on IPv4 loopback for one local user. Any process or person able to access that listener can work with the local plans. Keep it private. Local mode needs no network connection. Keep the listener private or restrict access at a trusted proxy.
 
 Hosted mode requires Google sign-in. Anonymous visitors can see the sign-in page, stylesheet and sign-in routes. A signed-in user can run calculations, change their own settings and manage their own plans. There are no administrator, sharing or cross-account access permissions. Anyone Google permits to sign in to this OAuth client can create their own account. Use the Google app's audience settings to limit who can sign in.
 
 ## Environment
 
-All five settings are read at startup. Omit unused variables. Empty values or surrounding whitespace fail startup. The existing `--port` and `--db` flags control the loopback listener and database file.
+All five settings are read at startup. Omit unused variables. Empty authentication values or surrounding whitespace fail startup. See [server configuration](CONFIGURATION.md) for the listener and database settings. Local mode also supports `FINPLAN_PUBLIC_URL` for container port mapping.
 
 | Variable | Type and allowed values | Default and requirement | Example |
 | --- | --- | --- | --- |
@@ -18,12 +18,12 @@ All five settings are read at startup. Omit unused variables. Empty values or su
 | `FINPLAN_GOOGLE_CLIENT_SECRET` | Nonempty secret from the same client | Required with Google. Inject from your secret store. | `<secret from Google>` |
 | `FINPLAN_SESSION_TTL` | Go duration from `1m` to `168h` | Absolute session lifetime, defaults to `12h` | `8h` |
 
-An incomplete Google configuration, a public URL or Google settings in local mode, or failed discovery stops startup. Invalid credentials will fail during sign-in. There is no fallback to local plans.
+An incomplete Google configuration, Google credentials or a session lifetime in local mode, or failed discovery stops startup. Invalid credentials will fail during sign-in. There is no fallback to local plans.
 
 ## Google setup and local smoke test
 
 1. Follow [Google's OpenID Connect setup](https://developers.google.com/identity/openid-connect/openid-connect) to configure the consent screen and audience in Google Cloud. Add test users if the app is in testing. Create an OAuth client of type **Web application**. Finplan uses the `openid` and `email` scopes.
-2. Register the exact authorized redirect URI **`FINPLAN_PUBLIC_URL` followed by `/auth/callback`**. For this local smoke test, use `http://localhost:9090/auth/callback`. For production, use a separate client and register the production URL, for example `https://plans.example.com/auth/callback`.
+2. Register the public origin followed by `/auth/callback`. Finplan lowercases the host and omits the default port (443 for HTTPS or 80 for HTTP) in both the browser origin and the redirect URI. For this local smoke test, use `http://localhost:9090/auth/callback`. For production, use a separate client and register the production URL, for example `https://plans.example.com/auth/callback`.
 3. Set the client ID and secret using the environment or your secret store. With both already injected, start a test instance from the repository in PowerShell.
 
    ```powershell
@@ -40,9 +40,11 @@ An incomplete Google configuration, a public URL or Google settings in local mod
 
 Run one Finplan process behind a TLS reverse proxy on the same host. Set the public HTTPS origin, preserve the browser's Host and Origin headers, and proxy all routes to the private loopback listener. Forwarded headers cannot change the trusted origin. Disable caching. Do not record callback query strings, cookies, authorization headers or request bodies in proxy logs. Allow outbound HTTPS for Google discovery, token exchange and signing keys. Use a dedicated hostname for the app.
 
-Login uses a one-use, five-minute browser-bound state, a nonce, PKCE and verified ID tokens. The server uses an opaque HttpOnly, SameSite=Lax session cookie scoped to the host and root path. HTTPS adds Secure and the `__Host-` prefix. HTTP is reserved for loopback tests. Sessions live in memory. A restart signs everyone out, and signing out revokes that session immediately. Sign-out does not sign the user out of Google. Use a single process until sessions and pending logins can be shared.
+Login uses a one-use, five-minute browser-bound state, a nonce, PKCE and verified ID tokens. The server uses an opaque HttpOnly, SameSite=Lax session cookie scoped to the host and root path. HTTPS adds Secure and the `__Host-` prefix. HTTP is reserved for loopback tests. Sessions live in memory. A restart signs everyone out. Signing out revokes that session and cancels any pending sign-in from that browser, including verification already in progress. Sign-out does not sign the user out of Google. Use a single process until sessions and pending logins can be shared.
 
-Authenticated API clients first GET `/api/v1/session` and send the returned public `View` value in `X-Finplan-View` on subsequent API calls. This lets the server reject requests from a stale page after account changes. The session cookie authenticates the request. Include the exact public Origin on writes, including POST `/api/v1/logout`. Missing credentials or a stale view return 401. A foreign plan ID gives the same 404 as an unknown ID.
+Each process retains up to 4,096 pending sign-ins and 4,096 sessions. A full pool returns HTTP 429 for new sign-ins. Login attempts trigger cleanup at most once per minute. Each request still checks expiry immediately.
+
+Authenticated API clients first GET `/api/v1/session` and send the returned public `View` value in `X-Finplan-View` on subsequent API calls. This lets the server reject requests from a stale page after account changes. The session cookie authenticates the request. Use the server's `RemainingMS` for expiry timers and recheck the session when a tab becomes visible. Include the exact public Origin on writes, including POST `/api/v1/logout`. Missing credentials or a stale view return 401. A foreign plan ID gives the same 404 as an unknown ID.
 
 ## Development data
 

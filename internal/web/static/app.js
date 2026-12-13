@@ -314,7 +314,21 @@ function showAccount(){
   }
   channel.onmessage=e=>{if(e.data!==session.View)leave()}
   channel.postMessage(session.View)
-  setTimeout(leave,session.Expires*1000-Date.now())
+  let expiry=setTimeout(leave,session.RemainingMS), check=0
+  // A suspended tab may have missed both expiry and an account change.
+  document.addEventListener('visibilitychange',async()=>{
+    const request=++check
+    document.documentElement.hidden=true
+    if(document.hidden||leaving)return
+    try{
+      const current=await api('session')
+      if(request!==check||leaving)return
+      if(current.View!==session.View||!current.RemainingMS)return leave()
+      clearTimeout(expiry)
+      expiry=setTimeout(leave,current.RemainingMS)
+      document.documentElement.hidden=false
+    }catch{leave()}
+  })
   // Never restore an old account's DOM from the back/forward cache.
   window.addEventListener('pagehide',()=>{document.documentElement.hidden=true})
   window.addEventListener('pageshow',e=>{if(e.persisted)leave()})

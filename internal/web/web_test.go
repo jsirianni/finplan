@@ -38,6 +38,7 @@ func TestPlans(t *testing.T) {
 			}
 		}
 	}
+	call("GET", "session", nil, 200, nil)
 	var plans []storage.Summary
 	call("GET", "plans", nil, 200, &plans)
 	if len(plans) != 1 {

@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -185,10 +187,127 @@ func TestLogin(t *testing.T) {
 	a = c.login("alice")
 	h.now = func() time.Time { return time.Now().Add(time.Hour) }
 	a.api("GET", "plans", nil, 401, nil)
-	for i := range 4096 {
+	for i := range maxPending {
 		h.pending[string(rune(i+1))] = pending{expires: h.now().Add(loginTTL)}
 	}
 	c.request("GET", "/auth/login", nil, 429)
+}
+
+type pausedProvider struct {
+	fixture
+	started, resume chan struct{}
+}
+
+func (p pausedProvider) Verify(ctx context.Context, code, nonce, verifier string) (Identity, error) {
+	close(p.started)
+	<-p.resume
+	return p.fixture.Verify(ctx, code, nonce, verifier)
+}
+
+func TestLogoutDuringVerification(t *testing.T) {
+	h := testServer(t)
+	c := client{t: t, handler: boundary(h.serve)}.login("alice")
+	p := pausedProvider{fixture{"https://id.example/login"}, make(chan struct{}), make(chan struct{})}
+	h.provider = p
+	flow, cb := c.start()
+	req := httptest.NewRequest("GET", origin+cb+"bob", nil)
+	req.AddCookie(c.cookie)
+	req.AddCookie(flow.cookie)
+	result := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.handler.ServeHTTP(result, req)
+	}()
+	resume := sync.OnceFunc(func() { close(p.resume) })
+	defer func() { resume(); <-done }()
+	select {
+	case <-p.started:
+	case <-done:
+		t.Fatal("callback returned before verification")
+	}
+	// A duplicate callback must neither verify twice nor clear the cookie
+	// that lets the other tab cancel the original callback.
+	if w := flow.request("GET", cb+"bob", nil, 400); len(w.Result().Cookies()) != 0 {
+		t.Fatal("duplicate callback changed cookies")
+	}
+	logout := httptest.NewRequest("POST", origin+"/api/v1/logout", nil)
+	logout.AddCookie(c.cookie)
+	logout.AddCookie(flow.cookie)
+	logout.Header.Set("Origin", origin)
+	logout.Header.Set("X-Finplan-View", c.view)
+	w := httptest.NewRecorder()
+	c.handler.ServeHTTP(w, logout)
+	if w.Code != 204 {
+		t.Fatal("logout", w.Code)
+	}
+	resume()
+	<-done
+	if result.Code != 400 || len(h.sessions) != 0 || len(h.pending) != 0 {
+		t.Fatal("cancelled callback", result.Code, len(h.sessions), len(h.pending))
+	}
+	for _, cookie := range result.Result().Cookies() {
+		if cookie.Name == c.cookie.Name && cookie.MaxAge >= 0 {
+			t.Fatal("issued session after logout")
+		}
+	}
+	c.api("GET", "session", nil, 401, nil)
+}
+
+func TestSessionLifetime(t *testing.T) {
+	h := testServer(t)
+	now := time.Now()
+	h.now = func() time.Time { return now }
+	c := client{t: t, handler: boundary(h.serve)}.login("alice")
+	now = now.Add(h.ttl - 1500*time.Millisecond)
+	var info sessionInfo
+	c.api("GET", "session", nil, 200, &info)
+	if info.RemainingMS != 1500 {
+		t.Fatal(info)
+	}
+	now = now.Add(1500 * time.Millisecond)
+	c.api("GET", "session", nil, 401, nil)
+}
+
+func TestBoundedSignIns(t *testing.T) {
+	h := testServer(t)
+	now := time.Now()
+	h.now = func() time.Time { return now }
+	anon := client{t: t, handler: boundary(h.serve)}
+	c := anon.login("alice")
+	for i := 1; i < maxSessions; i++ {
+		h.sessions[strconv.Itoa(i)] = session{expires: now.Add(time.Hour)}
+	}
+	h.sessions["1"] = session{expires: now}
+	h.pending["expired"] = pending{expires: now}
+	// Requests between sweeps should leave unrelated expired entries alone.
+	var wg sync.WaitGroup
+	for _, path := range []string{"/auth/login", "/api/v1/session"} {
+		wg.Go(func() {
+			for range 100 {
+				r := httptest.NewRequest("GET", origin+path, nil)
+				r.AddCookie(c.cookie)
+				w := httptest.NewRecorder()
+				c.handler.ServeHTTP(w, r)
+				if (path == "/auth/login" && w.Code != 302) || (path == "/api/v1/session" && w.Code != 200) {
+					t.Errorf("%s returned %d", path, w.Code)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	flow, cb := anon.start()
+	flow.request("GET", cb+"bob", nil, 429)
+	if _, ok := h.pending["expired"]; !ok || len(h.sessions) != maxSessions {
+		t.Fatal("unexpected sweep or session count")
+	}
+	c.api("GET", "session", nil, 200, nil)
+	now = now.Add(time.Minute)
+	anon.login("bob")
+	if _, ok := h.pending["expired"]; ok || len(h.sessions) != maxSessions {
+		t.Fatal("expired records were not reclaimed")
+	}
 }
 
 func TestOwnership(t *testing.T) {

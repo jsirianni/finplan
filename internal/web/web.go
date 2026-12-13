@@ -47,7 +47,7 @@ func NewWithOrigin(store PlanStore, port int, publicURL string) http.Handler {
 		_, host, _ := strings.Cut(publicURL, "://")
 		allowed = map[string]string{host: publicURL}
 	}
-	app := application(store, sessionInfo{})
+	app := application(store, func() sessionInfo { return sessionInfo{} })
 	return boundary(func(w http.ResponseWriter, r *http.Request) {
 		expected, ok := allowed[strings.ToLower(r.Host)]
 		if !ok || !sameOrigin(r, expected) {
@@ -73,13 +73,13 @@ func boundary(next http.HandlerFunc) http.Handler {
 	})
 }
 
-func application(store PlanStore, info sessionInfo) http.Handler {
+func application(store PlanStore, info func() sessionInfo) http.Handler {
 	mux := http.NewServeMux()
 	for path, file := range map[string]string{"/{$}": "index.html", "/style.css": "style.css", "/app.js": "app.js"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, files, "static/"+file) })
 	}
 	const base = "/api/v1/"
-	mux.HandleFunc("GET "+base+"session", endpoint(func(*http.Request) (any, error) { return info, nil }))
+	mux.HandleFunc("GET "+base+"session", endpoint(func(*http.Request) (any, error) { return info(), nil }))
 	mux.HandleFunc("GET "+base+"plans", endpoint(func(*http.Request) (any, error) { return store.List() }))
 	mux.HandleFunc("GET "+base+"plans/{id}", endpoint(func(r *http.Request) (any, error) { return store.Get(r.PathValue("id")) }))
 	mux.HandleFunc("DELETE "+base+"plans/{id}", endpoint(func(r *http.Request) (any, error) { return nil, store.Delete(r.PathValue("id")) }))

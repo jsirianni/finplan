@@ -6,6 +6,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,8 @@ func TestAuthConfig(t *testing.T) {
 		{"FINPLAN_AUTH_MODE", "local"}, {"FINPLAN_AUTH_MODE", "other"}, {"FINPLAN_PUBLIC_URL", "http://plans.example"}, {"FINPLAN_PUBLIC_URL", "http://localhost:0"},
 		{"FINPLAN_PUBLIC_URL", "http://127.0.0.1:65536"}, {"FINPLAN_PUBLIC_URL", "https://me:private@example.com"}, {"FINPLAN_PUBLIC_URL", "https://example.com/"},
 		{"FINPLAN_PUBLIC_URL", "https://example.com?token=private"}, {"FINPLAN_PUBLIC_URL", "not a URL"}, {"FINPLAN_SESSION_TTL", "0s"}, {"FINPLAN_SESSION_TTL", "169h"},
+		{"FINPLAN_PUBLIC_URL", "https://plans.example:443:443"}, {"FINPLAN_PUBLIC_URL", "https://2001:db8::1"},
+		{"FINPLAN_PUBLIC_URL", "https://plans.example:0443"}, {"FINPLAN_PUBLIC_URL", "http://EXAMPLE.com:80"},
 		{"FINPLAN_SESSION_TTL", "nonsense"}, {"FINPLAN_GOOGLE_CLIENT_SECRET", " private"}, {"FINPLAN_GOOGLE_CLIENT_SECRET", ""},
 	} {
 		v := maps.Clone(valid)
@@ -66,7 +69,33 @@ func TestAuthConfig(t *testing.T) {
 			t.Fatal(origin, err)
 		}
 	}
-	for _, v := range []map[string]string{nil, {"FINPLAN_AUTH_MODE": "local"}} {
+	for raw, public := range map[string]string{
+		"https://Plans.Example:443":  "https://plans.example",
+		"https://PLANS.example:8443": "https://plans.example:8443",
+		"http://LOCALHOST:80":        "http://localhost",
+		"https://[2001:0db8::1]:443": "https://[2001:db8::1]",
+	} {
+		v := maps.Clone(valid)
+		v["FINPLAN_PUBLIC_URL"] = raw
+		cfg, err := parse(v)
+		if err != nil {
+			t.Fatal(raw, err)
+		}
+		ctx := oidc.ClientContext(context.Background(), &http.Client{Transport: discovery(true)})
+		handler, err := cfg.hosted(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("GET", public+"/auth/login", nil)
+		req.Header.Set("Origin", public)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		location, err := w.Result().Location()
+		if w.Code != 302 || err != nil || location.Query().Get("redirect_uri") != public+"/auth/callback" {
+			t.Fatal(raw, w.Code, location, err)
+		}
+	}
+	for _, v := range []map[string]string{nil, {"FINPLAN_AUTH_MODE": "local"}, {"FINPLAN_PUBLIC_URL": "http://127.0.0.1:8080"}, {"FINPLAN_PUBLIC_URL": ""}} {
 		if cfg, err := parse(v); err != nil || cfg.origin != nil {
 			t.Fatal(err)
 		}

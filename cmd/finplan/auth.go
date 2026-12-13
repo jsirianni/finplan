@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +23,9 @@ func parseAuth(lookup func(string) (string, bool)) (authConfig, error) {
 	values := make(map[string]string)
 	for _, name := range []string{"FINPLAN_AUTH_MODE", "FINPLAN_PUBLIC_URL", "FINPLAN_GOOGLE_CLIENT_ID", "FINPLAN_GOOGLE_CLIENT_SECRET", "FINPLAN_SESSION_TTL"} {
 		if value, ok := lookup(name); ok {
+			if name == "FINPLAN_PUBLIC_URL" && value == "" {
+				continue
+			}
 			if value == "" || strings.TrimSpace(value) != value {
 				return cfg, errors.New(name + " must be nonempty without surrounding whitespace")
 			}
@@ -33,8 +35,9 @@ func parseAuth(lookup func(string) (string, bool)) (authConfig, error) {
 	mode := values["FINPLAN_AUTH_MODE"]
 	if mode == "" || mode == "local" {
 		delete(values, "FINPLAN_AUTH_MODE")
+		delete(values, "FINPLAN_PUBLIC_URL")
 		if len(values) > 0 {
-			return cfg, errors.New("set FINPLAN_AUTH_MODE=google when configuring a public URL or authentication")
+			return cfg, errors.New("set FINPLAN_AUTH_MODE=google when configuring authentication")
 		}
 		return cfg, nil
 	}
@@ -45,16 +48,9 @@ func parseAuth(lookup func(string) (string, bool)) (authConfig, error) {
 	if cfg.clientID == "" || cfg.secret == "" {
 		return cfg, errors.New("Google authentication requires FINPLAN_GOOGLE_CLIENT_ID and FINPLAN_GOOGLE_CLIENT_SECRET")
 	}
-	raw := values["FINPLAN_PUBLIC_URL"]
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || u.User != nil || strings.HasSuffix(u.Host, ":") || raw != u.Scheme+"://"+u.Host ||
-		(u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost"))) {
+	u, err := parseOrigin(values["FINPLAN_PUBLIC_URL"])
+	if err != nil || (u.Scheme != "https" && u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost") {
 		return cfg, errors.New("FINPLAN_PUBLIC_URL must be an HTTPS origin without path or trailing slash (HTTP allowed only for localhost or 127.0.0.1)")
-	}
-	if port := u.Port(); port != "" {
-		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
-			return cfg, errors.New("FINPLAN_PUBLIC_URL needs a port from 1 to 65535")
-		}
 	}
 	cfg.origin = u
 	cfg.ttl = 12 * time.Hour

@@ -17,11 +17,16 @@ import (
 // Callback is the sole cross-site entry point.
 const Callback = "/auth/callback"
 
-const loginTTL = 5 * time.Minute
+const (
+	loginTTL    = 5 * time.Minute
+	maxPending  = 4096
+	maxSessions = 4096
+)
 
 type pending struct {
 	state, nonce, verifier string
 	expires                time.Time
+	verifying              bool
 }
 
 // View is a public generation marker, never a credential. It prevents a page
@@ -29,22 +34,25 @@ type pending struct {
 type sessionInfo struct {
 	Label, View string
 	Expires     int64
+	RemainingMS int64
 }
 
 type session struct {
-	info sessionInfo
-	app  http.Handler
+	view    string
+	expires time.Time
+	app     http.Handler
 }
 
 type hosted struct {
-	store    *storage.Store
-	origin   url.URL
-	provider Provider
-	ttl      time.Duration
-	now      func() time.Time
-	mu       sync.Mutex
-	pending  map[string]pending
-	sessions map[string]session
+	store     *storage.Store
+	origin    url.URL
+	provider  Provider
+	ttl       time.Duration
+	now       func() time.Time
+	mu        sync.Mutex
+	nextSweep time.Time
+	pending   map[string]pending
+	sessions  map[string]session
 }
 
 // Hosted protects every route except the sign-in page and provider round trip.
@@ -97,24 +105,28 @@ func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 	key := h.cookie(r, "session")
 	h.mu.Lock()
 	current, ok := h.sessions[key]
-	if ok && h.now().Unix() >= current.info.Expires {
+	if ok && !h.now().Before(current.expires) {
 		delete(h.sessions, key)
 		ok = false
+	}
+	if strings.HasPrefix(path, "/api/") && path != "/api/v1/session" && r.Header.Get("X-Finplan-View") != current.view {
+		ok = false
+	}
+	logout := ok && r.Method == "POST" && path == "/api/v1/logout"
+	if logout {
+		delete(h.sessions, key)
+		delete(h.pending, h.cookie(r, "flow"))
 	}
 	h.mu.Unlock()
 	if !ok && r.Method == "GET" && path == "/" {
 		http.ServeFileFS(w, r, files, "static/login.html")
 		return
 	}
-	if !ok || strings.HasPrefix(path, "/api/") && path != "/api/v1/session" && r.Header.Get("X-Finplan-View") != current.info.View {
+	if !ok {
 		http.Error(w, "sign in required", http.StatusUnauthorized)
 		return
 	}
-	if r.Method == "POST" && path == "/api/v1/logout" {
-		h.mu.Lock()
-		delete(h.sessions, key)
-		delete(h.pending, h.cookie(r, "flow"))
-		h.mu.Unlock()
+	if logout {
 		h.setCookie(w, "session", "", -time.Second)
 		h.setCookie(w, "flow", "", -time.Second)
 		w.WriteHeader(http.StatusNoContent)
@@ -126,12 +138,17 @@ func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 func (h *hosted) start(w http.ResponseWriter, r *http.Request) {
 	key := rand.Text()
 	now := h.now()
-	flow := pending{rand.Text(), rand.Text(), oauth2.GenerateVerifier(), now.Add(loginTTL)}
+	flow := pending{state: rand.Text(), nonce: rand.Text(), verifier: oauth2.GenerateVerifier(), expires: now.Add(loginTTL)}
 	h.mu.Lock()
 	delete(h.pending, h.cookie(r, "flow"))
-	maps.DeleteFunc(h.pending, func(_ string, f pending) bool { return !now.Before(f.expires) })
-	maps.DeleteFunc(h.sessions, func(_ string, s session) bool { return now.Unix() >= s.info.Expires })
-	if len(h.pending) >= 4096 {
+	// Sweep on demand at most once per minute. Both maps are capped, and
+	// lookups always enforce expiry even between sweeps.
+	if !now.Before(h.nextSweep) {
+		h.nextSweep = now.Add(time.Minute)
+		maps.DeleteFunc(h.pending, func(_ string, f pending) bool { return !now.Before(f.expires) })
+		maps.DeleteFunc(h.sessions, func(_ string, s session) bool { return !now.Before(s.expires) })
+	}
+	if len(h.pending) >= maxPending {
 		h.mu.Unlock()
 		http.Error(w, "too many pending logins", http.StatusTooManyRequests)
 		return
@@ -146,11 +163,24 @@ func (h *hosted) finish(w http.ResponseWriter, r *http.Request) {
 	key := h.cookie(r, "flow")
 	h.mu.Lock()
 	flow, ok := h.pending[key]
-	delete(h.pending, key)
+	if !ok || flow.verifying {
+		h.mu.Unlock()
+		http.Error(w, "invalid or expired sign-in", http.StatusBadRequest)
+		return
+	}
+	// Claim the callback once, but leave it cancellable by logout or a
+	// replacement login while the provider and database are busy.
+	flow.verifying = true
+	h.pending[key] = flow
 	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(h.pending, key)
+		h.mu.Unlock()
+	}()
 	h.setCookie(w, "flow", "", -time.Second)
 	q, err := url.ParseQuery(r.URL.RawQuery)
-	if !ok || !h.now().Before(flow.expires) || err != nil || q.Has("error") || len(q["state"]) != 1 || q.Get("state") != flow.state ||
+	if !h.now().Before(flow.expires) || err != nil || q.Has("error") || len(q["state"]) != 1 || q.Get("state") != flow.state ||
 		len(q["code"]) != 1 || q.Get("code") == "" {
 		http.Error(w, "invalid or expired sign-in", http.StatusBadRequest)
 		return
@@ -167,12 +197,25 @@ func (h *hosted) finish(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "account unavailable", http.StatusInternalServerError)
 		return
 	}
-	info := sessionInfo{id.Label, rand.Text(), h.now().Add(h.ttl).Unix()}
-	current := session{info, application(owner, info)}
-	token := rand.Text()
+	view, token := rand.Text(), rand.Text()
+	expires := h.now().Add(h.ttl)
+	app := application(owner, func() sessionInfo {
+		return sessionInfo{Label: id.Label, View: view, Expires: expires.Unix(),
+			RemainingMS: max(0, expires.Sub(h.now()).Milliseconds())}
+	})
 	h.mu.Lock()
+	if _, ok := h.pending[key]; !ok || !h.now().Before(flow.expires) {
+		h.mu.Unlock()
+		http.Error(w, "cancelled or expired sign-in", http.StatusBadRequest)
+		return
+	}
 	delete(h.sessions, h.cookie(r, "session"))
-	h.sessions[token] = current
+	if len(h.sessions) >= maxSessions {
+		h.mu.Unlock()
+		http.Error(w, "too many sessions", http.StatusTooManyRequests)
+		return
+	}
+	h.sessions[token] = session{view: view, expires: expires, app: app}
 	h.mu.Unlock()
 	h.setCookie(w, "session", token, h.ttl)
 	// End the cross-site navigation chain before requesting the private UI.
