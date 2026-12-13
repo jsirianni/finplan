@@ -107,6 +107,8 @@ main{min-width:0;padding:24px clamp(18px,2.5vw,44px) 40px;display:flex;flex-dire
 .seg button:hover{color:var(--teal)}
 .seg button[aria-pressed=true]{background:var(--card);color:var(--teal);box-shadow:0 1px 4px #133a4721}
 .card{background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);padding:20px 22px}
+#results{display:contents}
+#retry-preview{align-self:flex-start}
 #metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
 .metric{padding:17px 18px;display:flex;flex-direction:column;gap:3px;min-width:0}
 .metric div{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-weight:500;font-size:13px;gap:5px}
