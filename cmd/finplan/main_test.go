@@ -142,3 +142,28 @@ func TestCommandRedactionAndHelp(t *testing.T) {
 		t.Fatal(err, out.String())
 	}
 }
+
+func TestCompletionRequestsCannotEchoSecrets(t *testing.T) {
+	// Cobra's hidden completion handlers bypass the command's error writer.
+	stderr, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := os.Stderr
+	os.Stderr = stderr
+	defer func() { os.Stderr = saved; stderr.Close() }()
+	for _, args := range [][]string{
+		{"__complete", "--auth-google-client-secret=EXAMPLE", "--bad", "abc"},
+		{"__completeNoDesc", "--database-url=postgres://EXAMPLE@host/db", "--bad", "abc"},
+	} {
+		var out bytes.Buffer
+		err := run(t.Context(), args, &out, &out, nil)
+		if err == nil || strings.Contains(err.Error()+out.String(), "EXAMPLE") {
+			t.Error("completion request succeeded or leaked arguments")
+		}
+	}
+	raw, err := os.ReadFile(stderr.Name())
+	if err != nil || len(raw) != 0 {
+		t.Error("completion wrote directly to stderr", err)
+	}
+}

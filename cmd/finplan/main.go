@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log"
 	"net"
@@ -50,6 +51,14 @@ func startWithDatabase(ctx context.Context, args []string, output, diagnostics i
 	root.SetOut(output)
 	root.SetErr(diagnostics)
 	root.CompletionOptions.DisableDefaultCmd = true
+	// Cobra still registers a hidden command for both completion request names.
+	// Its parser can write raw arguments directly to process stderr.
+	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
+		if cmd.Name() == cobra.ShellCompRequestCmd {
+			return errors.New("shell completion is disabled")
+		}
+		return nil
+	}
 	config.Flags(root.PersistentFlags(), root.Flags())
 	// Separate command parsing failures (which may quote secret arguments)
 	// from sanitized application errors already reported through runtimeLogs.
