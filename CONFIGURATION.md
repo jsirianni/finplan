@@ -1,6 +1,6 @@
 # Server configuration
 
-Run `go run ./cmd/finplan` and open http://127.0.0.1:8080/ for a local session. At startup a nonempty flag overrides a nonempty environment variable, then the default applies. Empty strings count as unset. Restart after changing settings. Plan values live in SQLite.
+Run `go run ./cmd/finplan` and open http://127.0.0.1:8080/ for a local session. At startup a nonempty flag overrides a nonempty environment variable, then the default applies. Empty strings count as unset for the settings in this table. See [authentication settings](AUTHENTICATION.md) for Google sign-in, session lifetime and stricter origin requirements. Restart after changing settings. Plan values live in SQLite.
 
 | Variable | Type and purpose | Default and requirements | Example |
 | --- | --- | --- | --- |
@@ -22,10 +22,10 @@ docker run --rm -p 127.0.0.1:9090:8080 -v finplan-data:/data \
 
 Open http://127.0.0.1:9090/. Save a plan, stop the container and run the same command again to confirm persistence.
 
-**Access is unauthenticated.** Any client that can reach the listener can supply matching headers and read or change every plan. Keep the network private, including access from other containers. SQLite files contain unencrypted financial data.
+**This example uses unauthenticated local mode.** Any client that can reach the listener can supply matching headers and read or change every local plan. Keep the network private, including access from other containers. SQLite files contain unencrypted financial data.
 
 ## Reverse proxy
 
-For a protected proxy at `https://plans.example.org`, set `FINPLAN_PUBLIC_URL=https://plans.example.org`. Terminate TLS and enforce authentication at the proxy. Preserve the browser Host (including a nonstandard port) and Origin, serve at the root path and restrict upstream traffic to the proxy. Forwarded headers do not override validation. The upstream speaks HTTP. Requests without Origin still require the allowed Host. Cross-site browser requests are rejected.
+For a protected proxy at `https://plans.example.org`, set `FINPLAN_PUBLIC_URL=https://plans.example.org`. Terminate TLS at the proxy and configure [Google sign-in](AUTHENTICATION.md) for separate user accounts. In local mode the proxy must enforce access and all clients share one account. Preserve the browser Host (including a nonstandard port) and Origin, serve at the root path and restrict upstream traffic to the proxy. Forwarded headers do not override validation. The upstream speaks HTTP. Requests without Origin still require the allowed Host. Cross-site browser requests are rejected.
 
 For future server settings, use the same `FINPLAN_` prefix and startup parser. Add the type, allowed values, default, requirements and an example to this table. Keep secret values out of errors and examples.

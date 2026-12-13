@@ -291,8 +291,53 @@ function renderInputs(){
   document.querySelector('aside').scrollTop=top
 }
 
+let session, leaving=false
+function leave(){
+  if(leaving)return
+  leaving=true
+  clearTimeout(timer)
+  document.documentElement.hidden=true
+  location.replace('/')
+}
+function showAccount(){
+  if(!session.View)return
+  $('identity').textContent=session.Label
+  $('account').hidden=false
+  const channel=new BroadcastChannel('finplan-session')
+  $('logout').onclick=async()=>{
+    if(changed!==saved&&!confirm('Sign out and discard unsaved edits?'))return
+    try{
+      await api('logout','POST')
+      channel.postMessage('')
+      leave()
+    }catch(e){error(e)}
+  }
+  channel.onmessage=e=>{if(e.data!==session.View)leave()}
+  channel.postMessage(session.View)
+  let expiry=setTimeout(leave,session.RemainingMS), check=0
+  // A suspended tab may have missed both expiry and an account change.
+  document.addEventListener('visibilitychange',async()=>{
+    const request=++check
+    document.documentElement.hidden=true
+    if(document.hidden||leaving)return
+    try{
+      const current=await api('session')
+      if(request!==check||leaving)return
+      if(current.View!==session.View||!current.RemainingMS)return leave()
+      clearTimeout(expiry)
+      expiry=setTimeout(leave,current.RemainingMS)
+      document.documentElement.hidden=false
+    }catch{leave()}
+  })
+  // Never restore an old account's DOM from the back/forward cache.
+  window.addEventListener('pagehide',()=>{document.documentElement.hidden=true})
+  window.addEventListener('pageshow',e=>{if(e.persisted)leave()})
+}
 async function api(path,method='GET',body){
-  const r=await fetch('/api/v1/'+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+  const headers={'Content-Type':'application/json'}
+  if(session?.View)headers['X-Finplan-View']=session.View
+  const r=await fetch('/api/v1/'+path,{method,headers,body:JSON.stringify(body)})
+  if(r.status===401){leave();throw new Error('Sign in again.')}
   if(r.status===204)return
   const value=await r.json()
   if(!r.ok)throw new Error(value.error||'Unable to complete request.')
@@ -642,7 +687,7 @@ $('inputs').onclick=async e=>{
   }catch(err){error(err)}
 }
 window.addEventListener('beforeunload',e=>{
-  if(changed!==saved){e.preventDefault();e.returnValue=true}
+  if(!leaving&&changed!==saved){e.preventDefault();e.returnValue=true}
 })
 
 const compact = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',notation:'compact',maximumFractionDigits:1})
@@ -809,6 +854,8 @@ function renderResults(){
   renderRecords()
 }
 lock(async()=>{
+  session=await api('session')
+  showAccount()
   prefs=await api('preferences')
   setPreferences()
   const list=await refresh()

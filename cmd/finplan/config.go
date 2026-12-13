@@ -53,32 +53,11 @@ func parseConfig(args []string, output io.Writer, env func(string) string, confi
 		return c, errors.New("FINPLAN_BIND must be an IPv4 address")
 	}
 	if raw := env("FINPLAN_PUBLIC_URL"); raw != "" {
-		c.publicURL = strings.TrimSuffix(strings.ToLower(raw), "/")
-		u, err := url.Parse(c.publicURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.Scheme+"://"+u.Host != c.publicURL || strings.HasSuffix(u.Host, ":") {
-			return c, errors.New("FINPLAN_PUBLIC_URL must be an HTTP or HTTPS origin without credentials, path, query or fragment")
+		u, err := parseOrigin(strings.TrimSuffix(raw, "/"))
+		if err != nil {
+			return c, err
 		}
-		// net/url recognizes only the last port. Any other colon must
-		// belong to a bracketed IPv6 literal.
-		port := u.Port()
-		host := strings.TrimSuffix(u.Host, ":"+port)
-		if strings.ContainsAny(host, ":[]") {
-			addr, err := netip.ParseAddr(u.Hostname())
-			if err != nil || !addr.Is6() || addr.Zone() != "" || host != "["+u.Hostname()+"]" {
-				return c, errors.New("FINPLAN_PUBLIC_URL requires a hostname or bracketed IPv6 address")
-			}
-			host = "[" + addr.String() + "]"
-		}
-		c.publicURL = u.Scheme + "://" + host
-		if port != "" {
-			n, err := strconv.ParseUint(port, 10, 16)
-			if err != nil || n == 0 || strconv.Itoa(int(n)) != port {
-				return c, errors.New("FINPLAN_PUBLIC_URL requires a valid port from 1 to 65535")
-			}
-			if (u.Scheme == "http" && n != 80) || (u.Scheme == "https" && n != 443) {
-				c.publicURL += ":" + port
-			}
-		}
+		c.publicURL = u.String()
 	} else if c.bind != "127.0.0.1" {
 		return c, errors.New("set FINPLAN_PUBLIC_URL when binding outside 127.0.0.1")
 	}
@@ -96,4 +75,34 @@ func parseConfig(args []string, output io.Writer, env func(string) string, confi
 		return c, errors.New("FINPLAN_DB_PATH or --db must be a SQLite file path")
 	}
 	return c, nil
+}
+
+func parseOrigin(raw string) (*url.URL, error) {
+	raw = strings.ToLower(raw)
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.Scheme+"://"+u.Host != raw || strings.HasSuffix(u.Host, ":") {
+		return nil, errors.New("FINPLAN_PUBLIC_URL must be an HTTP or HTTPS origin without credentials, path, query or fragment")
+	}
+	// net/url recognizes only the last port. Any other colon must
+	// belong to a bracketed IPv6 literal.
+	port := u.Port()
+	host := strings.TrimSuffix(u.Host, ":"+port)
+	if strings.ContainsAny(host, ":[]") {
+		addr, err := netip.ParseAddr(u.Hostname())
+		if err != nil || !addr.Is6() || addr.Zone() != "" || host != "["+u.Hostname()+"]" {
+			return nil, errors.New("FINPLAN_PUBLIC_URL requires a hostname or bracketed IPv6 address")
+		}
+		host = "[" + addr.String() + "]"
+	}
+	u.Host = host
+	if port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 || strconv.Itoa(int(n)) != port {
+			return nil, errors.New("FINPLAN_PUBLIC_URL requires a valid port from 1 to 65535")
+		}
+		if (u.Scheme == "http" && n != 80) || (u.Scheme == "https" && n != 443) {
+			u.Host += ":" + port
+		}
+	}
+	return u, nil
 }

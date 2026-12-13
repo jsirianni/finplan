@@ -1,4 +1,4 @@
-// Finplan serves an offline financial planner on IPv4.
+// Finplan serves a financial planner on IPv4.
 package main
 
 import (
@@ -43,6 +43,10 @@ func start(ctx context.Context, args []string, output io.Writer, configDir func(
 	if err != nil {
 		return err
 	}
+	auth, err := parseAuth(os.LookupEnv)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(c.db), 0700); err != nil {
 		return errors.New("cannot create SQLite directory, check FINPLAN_DB_PATH and permissions")
 	}
@@ -55,7 +59,17 @@ func start(ctx context.Context, args []string, output io.Writer, configDir func(
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: web.NewWithOrigin(store, ln.Addr().(*net.TCPAddr).Port, c.publicURL),
+	defer ln.Close()
+	var handler http.Handler
+	if auth.origin != nil {
+		handler, err = auth.hosted(ctx, store)
+		if err != nil {
+			return err
+		}
+	} else {
+		handler = web.NewWithOrigin(store, ln.Addr().(*net.TCPAddr).Port, c.publicURL)
+	}
+	srv := &http.Server{Handler: handler,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute}
 	if c.publicURL == "" {
 		c.publicURL = "http://" + ln.Addr().String()
