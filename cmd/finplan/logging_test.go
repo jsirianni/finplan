@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,13 +17,28 @@ import (
 	"finplan/internal/web"
 )
 
+func TestLogTimestampUTC(t *testing.T) {
+	var out bytes.Buffer
+	logs := newLogs(&out, &out)
+	when := time.Date(2026, 1, 31, 23, 30, 0, 123456789, time.FixedZone("test", -5*3600))
+	record := slog.NewRecord(when, slog.LevelInfo, "timestamp", 0)
+	if err := logs.out.Handler().Handle(t.Context(), record); err != nil {
+		t.Fatal(err)
+	}
+	var got struct{ Time string }
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if want := when.UTC().Format(time.RFC3339Nano); got.Time != want {
+		t.Fatalf("timestamp = %q, want %q", got.Time, want)
+	}
+}
+
 func TestRuntimeLogs(t *testing.T) {
-	for _, key := range []string{"FINPLAN_PORT", "FINPLAN_DB_PATH", "FINPLAN_PUBLIC_URL", "FINPLAN_BIND"} {
+	clearDatabaseEnv(t)
+	for _, key := range []string{"FINPLAN_PORT", "FINPLAN_PUBLIC_URL", "FINPLAN_BIND"} {
 		t.Setenv(key, "")
 	}
-	old := time.Local
-	time.Local = time.FixedZone("test", -5*3600)
-	defer func() { time.Local = old }()
 	var out, diag bytes.Buffer
 	check := func(b *bytes.Buffer, level string, messages ...string) {
 		t.Helper()
