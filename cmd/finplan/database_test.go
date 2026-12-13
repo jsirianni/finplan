@@ -136,6 +136,12 @@ func TestOwnerCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	dir := filepath.Dir(path)
+	t.Setenv("FINPLAN_DB_PATH", dir+"/../"+filepath.Base(dir)+"/hosted.db")
+	if command("suspend", "subject") == nil || owner.CheckAccess(ctx) != nil {
+		t.Fatal("accepted parent traversal in owner database path")
+	}
+	t.Setenv("FINPLAN_DB_PATH", path)
 	if command("suspend", "unknown") == nil || command("remove", "subject") == nil {
 		t.Fatal("invalid operation")
 	}
