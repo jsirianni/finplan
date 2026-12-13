@@ -785,15 +785,7 @@
             "$ref": "#/components/responses/Internal"
           },
           "503": {
-            "description": "All four projection slots are busy. Wait at least one second before retrying. No save was attempted.",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 1
-              }
-            }
+            "$ref": "#/components/responses/ProjectionBusy"
           },
           "504": {
             "$ref": "#/components/responses/Timeout"
@@ -1242,15 +1234,7 @@
             "$ref": "#/components/responses/Internal"
           },
           "503": {
-            "description": "All four projection slots are busy. Wait at least one second before retrying. No save was attempted.",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "integer"
-                },
-                "example": 1
-              }
-            }
+            "$ref": "#/components/responses/ProjectionBusy"
           },
           "504": {
             "$ref": "#/components/responses/Timeout"
@@ -2201,6 +2185,27 @@
               "type": "string"
             },
             "example": "authentication unavailable\n"
+          }
+        }
+      },
+      "ProjectionBusy": {
+        "description": "All four projection slots are busy. Wait at least one second before retrying. No save was attempted.",
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "integer"
+            },
+            "example": 1
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": "Projections are busy. Please retry in one second."
+            }
           }
         }
       },
