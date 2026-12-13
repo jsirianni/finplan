@@ -18,6 +18,7 @@ import (
 const Callback = "/auth/callback"
 
 const (
+	logoutRoute = "POST " + base + "logout"
 	loginTTL    = 5 * time.Minute
 	maxPending  = 4096
 	maxSessions = 4096
@@ -56,7 +57,7 @@ type hosted struct {
 	sessions  map[string]session
 }
 
-// Hosted protects every route except the sign-in page and provider round trip.
+// Hosted protects every route except docs, the sign-in page and provider round trip.
 // Sessions and pending flows belong to this process and vanish on restart.
 func Hosted(store *storage.Store, origin url.URL, ttl time.Duration, provider Provider) http.Handler {
 	h := &hosted{store: store, origin: origin, ttl: ttl, provider: provider, now: time.Now,
@@ -99,6 +100,9 @@ func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 		h.bearer(w, r, auth)
 		return
 	}
+	if serveDocs(w, r) {
+		return
+	}
 	switch {
 	case callback:
 		h.finish(w, r)
@@ -120,7 +124,7 @@ func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(path, "/api/") && path != "/api/v1/session" && r.Header.Get("X-Finplan-View") != current.view {
 		ok = false
 	}
-	logout := ok && r.Method == "POST" && path == "/api/v1/logout"
+	logout := ok && r.Method+" "+path == logoutRoute
 	if logout {
 		delete(h.sessions, key)
 		delete(h.pending, h.cookie(r, "flow"))

@@ -33,6 +33,18 @@ Each runtime line is a JSON object with UTC time, level and message. Standard ou
 
 The logger omits the database path and raw errors. Server diagnostics report their source without request data or panic text. Ctrl+C and SIGTERM trigger graceful shutdown.
 
+## REST API
+
+With Finplan running, open the [Swagger UI reference](http://127.0.0.1:8080/docs/) or fetch the [OpenAPI 3.1 document](http://127.0.0.1:8080/openapi.json). Use the running server origin followed by `/docs/` or `/openapi.json` if the port or host differs. Paste the address directly into the browser if a cross-site link returns 403. Both are public in local and hosted modes. Fetch them without credentials. The read-only reference loads the same JSON and all assets from the binary, including when offline.
+
+For automation on a hosted HTTPS deployment, create a [personal API key](AUTHENTICATION.md#api-keys). Follow the [Node.js walkthrough](AUTHENTICATION.md#add-an-asset-from-nodejs) to run [the example client](scripts/add-asset.mjs) against a disposable plan. It discovers the operations by ID, fetches the current plan, appends a $100 cash asset, saves the complete snapshot and checks that all other inputs survived. On HTTP 409, review the latest revision and reapply only changes that are still needed.
+
+### Updating the API reference
+
+Edit the descriptions, examples and schemas in [operations.json](internal/web/openapi/operations.json) and [reference.json](internal/web/openapi/reference.json). Use the registered Go method and path for each operation. The generator derives paths and authentication rules from the router and runs the projection and benefit handlers to calculate their response examples.
+
+Run `make generate-api` (or `go generate ./internal/web` with Go alone) and commit [the generated document](internal/web/static/openapi.json) with the source changes. Swagger UI reads this same file. The **API documentation** CI job runs `make check-api` to regenerate and compare it to the committed version. Ordinary Go tests check the document without writing to disk.
+
 ## Your first two plans
 
 1. Fill in **Baseline**. Enter current age, annual take-home income and spending. For gross income toggle **Use gross income** and choose the state. Joint plans use separate earnings and phase ages, with shared spending following the first person's age.
@@ -82,7 +94,7 @@ make build ARCH=arm64      # dist/finplan-linux-arm64
 make browser               # build a native binary, install Playwright and test in Chromium
 ```
 
-On a fresh Ubuntu runner use `make browser PLAYWRIGHT_FLAGS=--with-deps` to install Chromium's system dependencies. Revive and gosec versions are pinned in the Makefile. Playwright and its dependencies are locked in `browser/package-lock.json`. The browser tests start a separate server on a free loopback port with a temporary database for each test. The strict coverage check above remains local.
+On a fresh Ubuntu runner use `make browser PLAYWRIGHT_FLAGS=--with-deps` to install Chromium's system dependencies. Revive and gosec versions are pinned in the Makefile. Playwright and its dependencies are locked in `browser/package-lock.json`. The browser tests start a separate server on a free loopback port with a temporary database for each test. The browser suite also validates the embedded specification and its examples, loads the offline reference and tests the asset workflow. Go tests compare registered routes and authentication requirements with the specification. The strict coverage check above remains local.
 
 ## Internal interfaces
 

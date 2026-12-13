@@ -2,7 +2,17 @@ ARCH ?= amd64
 REVIVE := github.com/mgechev/revive@v1.13.0
 GOSEC := github.com/securego/gosec/v2/cmd/gosec@v2.22.11
 
-.PHONY: check lint security test-race build browser
+.PHONY: check lint security test-race build browser generate-api check-api
+
+generate-api:
+	go generate ./internal/web
+
+check-api: generate-api
+	@git ls-files --error-unmatch internal/web/static/openapi.json >/dev/null && \
+		git diff --exit-code HEAD -- internal/web/static/openapi.json || { \
+		echo 'API documentation is stale. Run make generate-api and commit internal/web/static/openapi.json.' >&2; \
+		exit 1; \
+	}
 
 check: lint security
 	go vet ./...
