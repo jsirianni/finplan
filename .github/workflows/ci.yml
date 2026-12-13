@@ -30,6 +30,9 @@ jobs:
           cache: true
       - run: make check
       - run: make test-race
+      - name: Exercise signing key recovery under the race detector
+        run: |
+          go test -race -cover -v ./internal/web -run '^TestGoogle$/^signing_key_refresh_recovers$' -count=100
 
   api-docs:
     name: API documentation

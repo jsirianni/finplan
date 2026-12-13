@@ -67,11 +67,13 @@ func TestGoogle(t *testing.T) {
 		tokens[field] = sign(c)
 	}
 	var stall atomic.Bool
+	var exchanges, keys, cancelled, healthy atomic.Int32
 	stopped := make(chan struct{})
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/keys" {
+			keys.Add(1)
 			if stall.Swap(false) {
 				// Return headers but never finish the body. The HTTP client
 				// must stop the read independently of the verification context.
@@ -79,11 +81,13 @@ func TestGoogle(t *testing.T) {
 				w.(http.Flusher).Flush()
 				select {
 				case <-r.Context().Done():
+					cancelled.Add(1)
 					close(stopped)
 				case <-release:
 				}
 				return
 			}
+			healthy.Add(1)
 			fmt.Fprintf(w, `{"keys":[{"kty":"RSA","kid":"one","alg":"RS256","n":"%s","e":"AQAB"}]}`, enc(key.N.Bytes()))
 			return
 		}
@@ -91,6 +95,7 @@ func TestGoogle(t *testing.T) {
 			http.Error(w, "private response", 400)
 			return
 		}
+		exchanges.Add(1)
 		_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "private", "token_type": "Bearer", "id_token": tokens[r.FormValue("code")]})
 	}))
 	defer server.Close()
@@ -106,6 +111,9 @@ func TestGoogle(t *testing.T) {
 			t.Fatal(err)
 		}
 		stall.Store(true)
+		defer func() {
+			t.Logf("exchanges=%d keys=%d cancelled=%d healthy=%d", exchanges.Load(), keys.Load(), cancelled.Load(), healthy.Load())
+		}()
 		bounded, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 		if _, err := p.Verify(bounded, "ok", "once", verifier); err != errLogin {
