@@ -112,7 +112,11 @@ func dataRoutes(mux routeRegistrar, store PlanStore) {
 	mux.HandleFunc("POST "+base+"plans/{id}/duplicate", body(func(r *http.Request, n named) (any, error) {
 		return store.Duplicate(r.Context(), r.PathValue("id"), n.Name)
 	}))
-	mux.HandleFunc("PUT "+base+"plans/{id}", body(func(r *http.Request, p finance.Plan) (any, error) {
+	mux.HandleFunc("PUT "+base+"plans/{id}", body(func(r *http.Request, raw json.RawMessage) (any, error) {
+		p, err := replacementPlan(raw)
+		if err != nil {
+			return nil, err
+		}
 		if p.ID != r.PathValue("id") {
 			return nil, fmt.Errorf("%w: plan ID mismatch", storage.ErrInvalid)
 		}

@@ -616,7 +616,7 @@
         ],
         "operationId": "savePlan",
         "summary": "Replace a plan",
-        "description": "Send the entire getPlan result. Keep ID equal to the path id and keep Revision unchanged. Edit only intended fields. Preserve People, Assets, Liabilities, their ordering and all unrelated values. Missing fields can reset to zero values or fail validation. A successful save increments Revision by one. On 409, fetch again, review concurrent changes and reapply only the intended edit.",
+        "description": "Send the entire getPlan result. Keep ID equal to the path id and keep Revision unchanged. Edit only intended fields. Preserve People, Assets, Liabilities, their ordering and all unrelated values. Every property must be present exactly once using the documented case, including fields on every person, asset and liability. Missing, duplicate, unknown or null fields return 400 without saving. Send explicit zeroes, false, or empty Assets and Liabilities arrays to clear values. A successful save increments Revision by one. On 409, fetch again, review concurrent changes and reapply only the intended edit.",
         "security": [
           {
             "BearerAuth": []
