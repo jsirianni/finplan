@@ -1,4 +1,14 @@
-import { test, expect } from './fixtures.mjs'
+import { test, expect, serverEnv } from './fixtures.mjs'
+
+test('the browser server ignores inherited Finplan settings', () => {
+  const env = Object.freeze({
+    FINPLAN_PUBLIC_URL: 'http://127.0.0.1:8080',
+    FinPlan_DB: 'production.db',
+    FINPLAN_FUTURE_OPTION: 'enabled',
+    PATH: 'bin',
+  })
+  expect(serverEnv(env)).toEqual({ PATH: 'bin' })
+})
 
 async function enterExample(page) {
   const field = path => page.locator('[data-path="' + path + '"]')

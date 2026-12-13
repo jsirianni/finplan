@@ -6,6 +6,10 @@ import { test as base, expect } from '@playwright/test'
 
 export { expect }
 
+export function serverEnv(env) {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !/^FINPLAN_/i.test(name)))
+}
+
 function readyURL(server) {
   return new Promise((resolve, reject) => {
     let output = ''
@@ -28,7 +32,7 @@ export const test = base.extend({
     const binary = process.platform === 'win32' ? 'finplan.exe' : 'finplan'
     const server = spawn(join(import.meta.dirname, '..', 'dist', binary),
       ['--port', '0', '--db', join(dir, 'test.db')],
-      { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true })
+      { env: serverEnv(process.env), stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true })
     const closed = new Promise(resolve => server.once('close', resolve))
     const timeout = setTimeout(() => server.kill(), 10_000)
     try {
