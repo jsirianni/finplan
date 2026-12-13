@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"maps"
 	"net/http"
 	"net/netip"
@@ -43,6 +44,7 @@ type sessionInfo struct {
 }
 
 type session struct {
+	owner   *storage.Store
 	issuing *sync.WaitGroup
 	view    string
 	expires time.Time
@@ -156,6 +158,22 @@ func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	// Suspension is durable across processes. Do not hold the session
+	// lock while checking the owner's current access generation.
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	err := current.owner.CheckAccess(ctx)
+	cancel()
+	if errors.Is(err, storage.ErrAccessRevoked) {
+		h.mu.Lock()
+		delete(h.sessions, key)
+		h.mu.Unlock()
+		http.Error(w, "sign in required", http.StatusUnauthorized)
+		return
+	}
+	if err != nil {
+		http.Error(w, "authentication unavailable", http.StatusInternalServerError)
+		return
+	}
 	current.app.ServeHTTP(w, r)
 }
 
@@ -258,6 +276,10 @@ func (h *hosted) finish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, err := h.store.ForIdentity(ctx, id.Provider, id.Issuer, id.Subject)
+	if errors.Is(err, storage.ErrAccessRevoked) {
+		http.Error(w, "sign-in failed", http.StatusUnauthorized)
+		return
+	}
 	if err != nil {
 		http.Error(w, "account unavailable", http.StatusInternalServerError)
 		return
@@ -285,7 +307,7 @@ func (h *hosted) finish(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too many sessions", http.StatusTooManyRequests)
 		return
 	}
-	h.sessions[token] = session{view: view, expires: expires, app: app, issuing: new(sync.WaitGroup)}
+	h.sessions[token] = session{owner: owner, view: view, expires: expires, app: app, issuing: new(sync.WaitGroup)}
 	h.mu.Unlock()
 	if old.issuing != nil {
 		old.issuing.Wait()

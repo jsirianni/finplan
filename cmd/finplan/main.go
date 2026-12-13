@@ -41,6 +41,9 @@ type databaseOpener func(string) (*storage.Store, string, error)
 
 func startWithDatabase(ctx context.Context, args []string, output, diagnostics io.Writer, configDir func() (string, error), listen func(string, string) (net.Listener, error), open databaseOpener) error {
 	logs := newLogs(output, diagnostics)
+	if len(args) > 0 && args[0] == "owner" {
+		return manageOwner(ctx, args[1:], logs)
+	}
 	c, err := parseConfig(args, output, os.Getenv, configDir)
 	if errors.Is(err, flag.ErrHelp) {
 		return nil

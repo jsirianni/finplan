@@ -33,10 +33,14 @@ var initialSchema string
 //go:embed 003_api_keys.sql
 var apiKeySchema string
 
+//go:embed 004_owner_access.sql
+var ownerAccessSchema string
+
 // Store is bound to one owner for its lifetime. All owners share a connection pool.
 type Store struct {
-	db    *sql.DB
-	owner string
+	db          *sql.DB
+	owner       string
+	authVersion int64
 }
 
 // Summary identifies a plan and its latest revision in the plan list.
@@ -111,14 +115,21 @@ func migrate(ctx context.Context, tx *sql.Tx) error {
 	case 2:
 		// Existing owners and their data need no changes.
 	case 3:
+		// API keys are already present.
+	case 4:
 		return nil
 	default:
 		return fmt.Errorf("%w %d", errUnsupported, version)
 	}
-	if _, err := tx.ExecContext(ctx, apiKeySchema); err != nil {
+	if version < 3 {
+		if _, err := tx.ExecContext(ctx, apiKeySchema); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, ownerAccessSchema); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations (version) VALUES (3)")
+	_, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations (version) VALUES (4)")
 	return err
 }
 
@@ -132,7 +143,10 @@ func (s *Store) ForIdentity(ctx context.Context, provider, issuer, subject strin
 	err := s.transact(ctx, nil, func(tx *sql.Tx) error {
 		var err error
 		scoped.owner, err = user(ctx, tx, rand.Text(), provider, issuer, subject)
-		return err
+		if err != nil {
+			return err
+		}
+		return accessResult(tx.QueryRowContext(ctx, "SELECT auth_version FROM users WHERE id=$1 AND NOT suspended", scoped.owner).Scan(&scoped.authVersion))
 	})
 	if err != nil {
 		return nil, err

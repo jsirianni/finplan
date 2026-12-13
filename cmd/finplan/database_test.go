@@ -114,3 +114,38 @@ func TestPostgresStartup(t *testing.T) {
 		t.Fatal("expected listening log to identify PostgreSQL")
 	}
 }
+
+func TestOwnerCommand(t *testing.T) {
+	clearDatabaseEnv(t)
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "hosted.db")
+	t.Setenv("FINPLAN_DB_PATH", path)
+	t.Setenv("FINPLAN_AUTH_MODE", "invalid")
+	command := func(args ...string) error {
+		return run(ctx, append([]string{"owner"}, args...), io.Discard, io.Discard, nil)
+	}
+	if command("suspend", "subject") == nil {
+		t.Fatal("missing database")
+	}
+	db, err := storage.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	owner, err := db.ForIdentity(ctx, "google", "https://accounts.google.com", "subject")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if command("suspend", "unknown") == nil || command("remove", "subject") == nil {
+		t.Fatal("invalid operation")
+	}
+	if command("suspend", "subject") != nil || owner.CheckAccess(ctx) != storage.ErrAccessRevoked {
+		t.Fatal("suspension failed")
+	}
+	if command("enable", "subject") != nil || owner.CheckAccess(ctx) != storage.ErrAccessRevoked {
+		t.Fatal("old session restored")
+	}
+	if _, err = db.ForIdentity(ctx, "google", "https://accounts.google.com", "subject"); err != nil {
+		t.Fatal(err)
+	}
+}

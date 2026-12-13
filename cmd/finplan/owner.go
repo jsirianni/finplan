@@ -1,0 +1,40 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"time"
+
+	"finplan/internal/storage"
+)
+
+func manageOwner(ctx context.Context, args []string, logs runtimeLogs) error {
+	if len(args) != 2 || (args[0] != "suspend" && args[0] != "enable") || strings.TrimSpace(args[1]) == "" {
+		return logs.failure("usage: finplan owner suspend|enable GOOGLE_SUBJECT")
+	}
+	path := os.Getenv("FINPLAN_DB_PATH")
+	if os.Getenv("FINPLAN_DB_DRIVER") != "postgres" {
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			return logs.failure("set FINPLAN_DB_PATH to the existing SQLite database")
+		}
+	}
+	db, label, err := openDatabase(path)
+	if err != nil {
+		return logs.failure(err.Error())
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	err = db.SetSuspended(ctx, "google", "https://accounts.google.com", args[1], args[0] == "suspend")
+	if errors.Is(err, storage.ErrUnknownOwner) {
+		return logs.failure("unknown Google subject in this database")
+	}
+	if err != nil {
+		return logs.failure("cannot update owner access")
+	}
+	logs.out.Info("owner access updated", "operation", args[0], "database", label)
+	return nil
+}

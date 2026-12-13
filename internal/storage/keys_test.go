@@ -18,6 +18,8 @@ func TestAPIKeyPersistence(t *testing.T) {
 		settings := prefs(t, owner)
 
 		// Reopen an occupied v2 schema, including a local and a hosted user.
+		runSQL(t, db.db, "ALTER TABLE users DROP COLUMN suspended")
+		runSQL(t, db.db, "ALTER TABLE users DROP COLUMN auth_version")
 		runSQL(t, db.db, "DROP TABLE api_keys")
 		runSQL(t, db.db, "UPDATE schema_migrations SET version=2")
 		check(t, db.Close())

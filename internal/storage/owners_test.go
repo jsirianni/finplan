@@ -90,3 +90,32 @@ func TestIdentityRollback(t *testing.T) {
 		load(t, view, prefs(t, view).Selected)
 	}
 }
+
+func TestOwnerAccessGeneration(t *testing.T) {
+	withDatabases(t, func(t *testing.T, open func() *Store) {
+		db := open()
+		ctx := t.Context()
+		change := func(suspend bool) error { return db.SetSuspended(ctx, "test", "issuer", "1", suspend) }
+		expect(t, change(true), ErrUnknownOwner)
+		expect(t, db.SetSuspended(ctx, "local", "local", "local", true), ErrInvalid)
+		stale, err := db.ForIdentity(ctx, "test", "issuer", "1")
+		check(t, err)
+		check(t, change(true))
+		check(t, db.Close())
+		db = open()
+		_, err = db.ForIdentity(ctx, "test", "issuer", "1")
+		expect(t, err, ErrAccessRevoked)
+		check(t, change(false))
+		fresh, err := db.ForIdentity(ctx, "test", "issuer", "1")
+		check(t, err)
+		check(t, fresh.CheckAccess(ctx))
+		check(t, change(true))
+		check(t, change(false))
+		expect(t, fresh.CheckAccess(ctx), ErrAccessRevoked)
+		_, secret, err := fresh.CreateAPIKey(ctx, "pending", func() error { return nil })
+		expect(t, err, ErrAccessRevoked)
+		if secret != "" || stale.owner != fresh.owner {
+			t.Fatal("stale session issued key or owner changed")
+		}
+	})
+}
