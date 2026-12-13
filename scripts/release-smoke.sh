@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd dist/release
+sha256sum --check checksums.txt
+mkdir -p context/rootfs/data
+touch context/rootfs/data/.keep
+for arch in amd64 arm64; do
+  mkdir -p "context/linux_$arch"
+  tar -xzf finplan_*_linux_"$arch".tar.gz -C "context/linux_$arch" finplan
+done
+
+docker buildx build --platform linux/amd64,linux/arm64 --provenance=false \
+  --output type=oci,dest=image.tar -f ../../Dockerfile context
+skopeo inspect --raw oci-archive:image.tar | tee index.json | jq -e '
+  [.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]'
+
+smoke() (
+  arch=$1
+  image="finplan-smoke:$$-$arch"
+  skopeo --override-os linux --override-arch "$arch" copy oci-archive:image.tar "docker-daemon:$image"
+  volume=$(docker volume create)
+  container=
+  cleanup() {
+    if [[ -n $container ]]; then docker rm -f "$container" >/dev/null; fi
+    docker volume rm "$volume" >/dev/null
+    docker image rm "$image" >/dev/null
+  }
+  trap cleanup EXIT
+  for pass in save reload; do
+    container=$(docker run -d --platform "linux/$arch" -p 127.0.0.1::8080 -v "$volume:/data" "$image")
+    url="http://$(docker port "$container" 8080/tcp)"
+    headers=(-H 'Host: 127.0.0.1:8080' -H 'Origin: http://127.0.0.1:8080')
+    curl -fsS --retry 20 --retry-connrefused --retry-delay 1 "${headers[@]}" "$url/" -o page.html
+    grep -q 'app.js' page.html
+    if [[ $pass == save ]]; then
+      curl -fsS "${headers[@]}" --json '{"Name":"Smoke"}' "$url/api/v1/plans" | jq -e '.Name == "Smoke"'
+    else
+      curl -fsS "${headers[@]}" "$url/api/v1/plans" | jq -e 'any(.[]; .Name == "Smoke")'
+    fi
+    docker rm -f "$container" >/dev/null
+    container=
+  done
+)
+
+smoke amd64
+smoke arm64
