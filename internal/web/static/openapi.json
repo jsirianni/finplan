@@ -28,6 +28,7 @@
         "parameters": [
           {
             "name": "offset",
+            "example": 100,
             "in": "query",
             "description": "Skip this many entries. Advance by 100 until a page has fewer than 100 items.",
             "schema": {
@@ -137,6 +138,9 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "API key limit reached. Revoke a key before creating another"
                 }
               }
             }
@@ -343,6 +347,7 @@
         "parameters": [
           {
             "name": "offset",
+            "example": 100,
             "in": "query",
             "description": "Skip this many entries. Advance by 100 until a page has fewer than 100 items.",
             "schema": {
@@ -484,6 +489,9 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "plan limit reached. Delete a plan before creating another"
                 }
               }
             }
@@ -965,6 +973,9 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "plan limit reached. Delete a plan before creating another"
                 }
               }
             }
