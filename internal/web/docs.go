@@ -7,6 +7,8 @@ import (
 	"github.com/vearutop/statigz"
 )
 
+//go:generate go test -run=^TestOpenAPIDocument$ -count=1 -update-openapi
+
 var swaggerUI = http.StripPrefix("/docs", statigz.FileServer(static.FS))
 
 // Serve only these public files, after the host and origin checks. Never route

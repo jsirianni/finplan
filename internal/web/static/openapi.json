@@ -11,6 +11,291 @@
     }
   ],
   "paths": {
+    "/api/v1/api-keys": {
+      "get": {
+        "tags": [
+          "API keys"
+        ],
+        "operationId": "listApiKeys",
+        "summary": "List API keys",
+        "description": "HTTPS browser session only. Returns active keys for the signed-in owner, newest first. Secrets cannot be recovered.",
+        "security": [
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public metadata, empty array when no keys exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Key"
+                  }
+                },
+                "example": [
+                  {
+                    "ID": "demo1234-key",
+                    "Name": "Scenario import",
+                    "Masked": "fp_demo1234…",
+                    "CreatedAt": "2027-01-10T17:15:00Z"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "API keys"
+        ],
+        "operationId": "createApiKey",
+        "summary": "Create an API key",
+        "description": "HTTPS browser session only. Choose a descriptive label of 1–80 characters after trimming, without control characters. Store the secret securely now. Each key gives full read, write and delete access to the owner’s data.",
+        "security": [
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeyName"
+              },
+              "example": {
+                "Name": "Scenario import"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "New metadata and one-time secret.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewKey"
+                },
+                "example": {
+                  "ID": "demo1234-key",
+                  "Name": "Scenario import",
+                  "Masked": "fp_demo1234…",
+                  "CreatedAt": "2027-01-10T17:15:00Z",
+                  "Secret": "fp_demo1234_fictional-example-only"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
+    "/api/v1/api-keys/{id}": {
+      "delete": {
+        "tags": [
+          "API keys"
+        ],
+        "operationId": "revokeApiKey",
+        "summary": "Revoke an API key",
+        "description": "HTTPS browser session only. Permanently revoke your key by its ID. Its next authentication attempt will fail.",
+        "security": [
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "description": "Key ID from listApiKeys.",
+              "minLength": 1
+            },
+            "example": "demo1234-key",
+            "required": true,
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Completed. No response body."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/KeyNotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
+    "/api/v1/benefit": {
+      "get": {
+        "tags": [
+          "Calculations"
+        ],
+        "operationId": "estimateBenefit",
+        "summary": "Estimate Social Security",
+        "description": "Estimate annual income from earnings, years worked and claiming age. No saved plan is required.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "earnings",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000000000,
+              "description": "Annual earnings in USD cents."
+            },
+            "example": 5000000,
+            "required": true,
+            "in": "query"
+          },
+          {
+            "name": "years",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 80,
+              "description": "Years worked. Up to 35 count."
+            },
+            "example": 35,
+            "required": true,
+            "in": "query"
+          },
+          {
+            "name": "age",
+            "schema": {
+              "type": "integer",
+              "minimum": 62,
+              "maximum": 70,
+              "description": "Claim age in whole years."
+            },
+            "example": 67,
+            "required": true,
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Annual benefit in USD cents.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "Amount": 2495100
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Benefit"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or out-of-range query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "invalid input: enter nonnegative earnings, 0–80 working years and claim age 62–70"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/api/v1/logout": {
+      "post": {
+        "tags": [
+          "Session"
+        ],
+        "operationId": "logout",
+        "summary": "Sign out",
+        "description": "Invalidate the current hosted browser session and clear its cookies. Existing API keys remain active.",
+        "security": [
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Completed. No response body."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
     "/api/v1/plans": {
       "get": {
         "tags": [
@@ -159,6 +444,69 @@
       }
     },
     "/api/v1/plans/{id}": {
+      "delete": {
+        "tags": [
+          "Plans"
+        ],
+        "operationId": "deletePlan",
+        "summary": "Delete a plan",
+        "description": "Permanently removes this plan and all its inputs without checking Revision. Keep at least one plan. Deleting the active plan selects the first remaining plan in list order.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "description": "Plan ID from listPlans.",
+              "minLength": 1
+            },
+            "example": "plan-example",
+            "required": true,
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Completed. No response body."
+          },
+          "400": {
+            "description": "Cannot delete your only plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "invalid input: keep at least one plan"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlanNotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      },
       "get": {
         "tags": [
           "Plans"
@@ -432,69 +780,6 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
-          },
-          "500": {
-            "$ref": "#/components/responses/Internal"
-          },
-          "504": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "Plans"
-        ],
-        "operationId": "deletePlan",
-        "summary": "Delete a plan",
-        "description": "Permanently removes this plan and all its inputs without checking Revision. Keep at least one plan. Deleting the active plan selects the first remaining plan in list order.",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "BrowserSession": [],
-            "View": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "schema": {
-              "type": "string",
-              "description": "Plan ID from listPlans.",
-              "minLength": 1
-            },
-            "example": "plan-example",
-            "required": true,
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Completed. No response body."
-          },
-          "400": {
-            "description": "Cannot delete your only plan.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "error": "invalid input: keep at least one plan"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/PlanNotFound"
           },
           "500": {
             "$ref": "#/components/responses/Internal"
@@ -823,9 +1108,6 @@
             "description": "Opening snapshot, annual results and milestones.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Projection"
-                },
                 "example": {
                   "Rows": [
                     {
@@ -929,106 +1211,15 @@
                     "RetirementWorth": 12000000,
                     "EndingWorth": 11460000
                   }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Projection"
                 }
               }
             }
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "500": {
-            "$ref": "#/components/responses/Internal"
-          }
-        }
-      }
-    },
-    "/api/v1/benefit": {
-      "get": {
-        "tags": [
-          "Calculations"
-        ],
-        "operationId": "estimateBenefit",
-        "summary": "Estimate Social Security",
-        "description": "Estimate annual income from earnings, years worked and claiming age. No saved plan is required.",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "BrowserSession": [],
-            "View": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "earnings",
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 1000000000000000,
-              "description": "Annual earnings in USD cents."
-            },
-            "example": 5000000,
-            "required": true,
-            "in": "query"
-          },
-          {
-            "name": "years",
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 80,
-              "description": "Years worked. Up to 35 count."
-            },
-            "example": 35,
-            "required": true,
-            "in": "query"
-          },
-          {
-            "name": "age",
-            "schema": {
-              "type": "integer",
-              "minimum": 62,
-              "maximum": 70,
-              "description": "Claim age in whole years."
-            },
-            "example": 67,
-            "required": true,
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Annual benefit in USD cents.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Benefit"
-                },
-                "example": {
-                  "Amount": 2495100
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Missing or out-of-range query parameter.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "error": "invalid input: enter nonnegative earnings, 0–80 working years and claim age 62–70"
-                }
-              }
-            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -1081,197 +1272,6 @@
           },
           "500": {
             "$ref": "#/components/responses/Internal"
-          }
-        }
-      }
-    },
-    "/api/v1/logout": {
-      "post": {
-        "tags": [
-          "Session"
-        ],
-        "operationId": "logout",
-        "summary": "Sign out",
-        "description": "Invalidate the current hosted browser session and clear its cookies. Existing API keys remain active.",
-        "security": [
-          {
-            "BrowserSession": [],
-            "View": []
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Completed. No response body."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "500": {
-            "$ref": "#/components/responses/Internal"
-          }
-        }
-      }
-    },
-    "/api/v1/api-keys": {
-      "get": {
-        "tags": [
-          "API keys"
-        ],
-        "operationId": "listApiKeys",
-        "summary": "List API keys",
-        "description": "HTTPS browser session only. Returns active keys for the signed-in owner, newest first. Secrets cannot be recovered.",
-        "security": [
-          {
-            "BrowserSession": [],
-            "View": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Public metadata, empty array when no keys exist.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Key"
-                  }
-                },
-                "example": [
-                  {
-                    "ID": "demo1234-key",
-                    "Name": "Scenario import",
-                    "Masked": "fp_demo1234…",
-                    "CreatedAt": "2027-01-10T17:15:00Z"
-                  }
-                ]
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "500": {
-            "$ref": "#/components/responses/Internal"
-          },
-          "504": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "API keys"
-        ],
-        "operationId": "createApiKey",
-        "summary": "Create an API key",
-        "description": "HTTPS browser session only. Choose a descriptive label of 1–80 characters after trimming, without control characters. Store the secret securely now. Each key gives full read, write and delete access to the owner’s data.",
-        "security": [
-          {
-            "BrowserSession": [],
-            "View": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/KeyName"
-              },
-              "example": {
-                "Name": "Scenario import"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "New metadata and one-time secret.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NewKey"
-                },
-                "example": {
-                  "ID": "demo1234-key",
-                  "Name": "Scenario import",
-                  "Masked": "fp_demo1234…",
-                  "CreatedAt": "2027-01-10T17:15:00Z",
-                  "Secret": "fp_demo1234_fictional-example-only"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "500": {
-            "$ref": "#/components/responses/Internal"
-          },
-          "504": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        }
-      }
-    },
-    "/api/v1/api-keys/{id}": {
-      "delete": {
-        "tags": [
-          "API keys"
-        ],
-        "operationId": "revokeApiKey",
-        "summary": "Revoke an API key",
-        "description": "HTTPS browser session only. Permanently revoke your key by its ID. Its next authentication attempt will fail.",
-        "security": [
-          {
-            "BrowserSession": [],
-            "View": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "schema": {
-              "type": "string",
-              "description": "Key ID from listApiKeys.",
-              "minLength": 1
-            },
-            "example": "demo1234-key",
-            "required": true,
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Completed. No response body."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/KeyNotFound"
-          },
-          "500": {
-            "$ref": "#/components/responses/Internal"
-          },
-          "504": {
-            "$ref": "#/components/responses/Timeout"
           }
         }
       }

@@ -2,3 +2,4 @@
 go.mod text eol=lf
 go.sum text eol=lf
 Makefile text eol=lf
+internal/web/static/openapi.json text eol=lf
