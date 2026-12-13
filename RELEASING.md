@@ -51,7 +51,7 @@ sudo apt install ./finplan_1.2.3_linux_amd64.deb
 sudo dnf install ./finplan_1.2.3_linux_amd64.rpm
 ```
 
-The package creates a locked `finplan` account with a non-login shell. Review [the packaged defaults](package/config.yaml) in `/etc/finplan/config.yaml` before enabling the service. It serves http://127.0.0.1:8080/ on the same machine. Any local user who can reach it shares access to the plans. Configure [authentication](AUTHENTICATION.md) before exposing the service. Keep the file owned by root with group finplan and mode 0640.
+The package creates a locked `finplan` account with a non-login shell. It requires a private `finplan` group because that group can read configuration secrets. An existing account and group must belong exclusively to this service. Review [the packaged defaults](package/config.yaml) in `/etc/finplan/config.yaml` before enabling the service. It serves http://127.0.0.1:8080/ on the same machine. Any local user who can reach it shares access to the plans. Configure [authentication](AUTHENTICATION.md) before exposing the service. Keep the file owned by root with group finplan and mode 0640.
 
 ```sh
 sudo systemctl enable --now finplan
