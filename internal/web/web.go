@@ -84,18 +84,26 @@ func boundary(next http.HandlerFunc) http.Handler {
 
 func application(store PlanStore, info func() sessionInfo) *http.ServeMux {
 	mux := http.NewServeMux()
+	browserRoutes(mux, store, info)
+	return mux
+}
+
+type routeRegistrar interface {
+	HandleFunc(string, func(http.ResponseWriter, *http.Request))
+}
+
+func browserRoutes(mux routeRegistrar, store PlanStore, info func() sessionInfo) {
 	for path, file := range map[string]string{"/{$}": "index.html", "/style.css": "style.css", "/app.js": "app.js"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, files, "static/"+file) })
 	}
 	mux.HandleFunc("GET "+base+"session", endpoint(func(*http.Request) (any, error) { return info(), nil }))
 	dataRoutes(mux, store)
-	return mux
 }
 
 const base = "/api/v1/"
 
 // Only these routes are shared between browser sessions and API keys.
-func dataRoutes(mux *http.ServeMux, store PlanStore) {
+func dataRoutes(mux routeRegistrar, store PlanStore) {
 	mux.HandleFunc("GET "+base+"plans", endpoint(func(r *http.Request) (any, error) { return store.List(r.Context()) }))
 	mux.HandleFunc("GET "+base+"plans/{id}", endpoint(func(r *http.Request) (any, error) { return store.Get(r.Context(), r.PathValue("id")) }))
 	mux.HandleFunc("DELETE "+base+"plans/{id}", endpoint(func(r *http.Request) (any, error) { return nil, store.Delete(r.Context(), r.PathValue("id")) }))

@@ -11,7 +11,7 @@ import (
 )
 
 // keyRoutes is mounted only on an HTTPS browser session's mux.
-func keyRoutes(mux *http.ServeMux, owner *storage.Store) {
+func keyRoutes(mux routeRegistrar, owner *storage.Store) {
 	const path = base + "api-keys"
 	mux.HandleFunc("GET "+path, endpoint(func(r *http.Request) (any, error) {
 		return owner.APIKeys(r.Context())

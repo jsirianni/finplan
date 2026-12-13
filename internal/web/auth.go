@@ -18,6 +18,7 @@ import (
 const Callback = "/auth/callback"
 
 const (
+	logoutRoute = "POST " + base + "logout"
 	loginTTL    = 5 * time.Minute
 	maxPending  = 4096
 	maxSessions = 4096
@@ -123,7 +124,7 @@ func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(path, "/api/") && path != "/api/v1/session" && r.Header.Get("X-Finplan-View") != current.view {
 		ok = false
 	}
-	logout := ok && r.Method == "POST" && path == "/api/v1/logout"
+	logout := ok && r.Method+" "+path == logoutRoute
 	if logout {
 		delete(h.sessions, key)
 		delete(h.pending, h.cookie(r, "flow"))

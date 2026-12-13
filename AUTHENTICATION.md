@@ -4,7 +4,7 @@
 
 By default, Finplan listens on IPv4 loopback for one local user. Any process or person able to access that listener can work with the local plans. Keep it private. Local mode needs no network connection. Keep the listener private or restrict access at a trusted proxy.
 
-Hosted mode requires Google sign-in. Anonymous visitors can see the sign-in page, stylesheet and sign-in routes. A signed-in user can run calculations, change their own settings and manage their own plans. There are no administrator, sharing or cross-account access permissions. Anyone Google permits to sign in to this OAuth client can create their own account. Use the Google app's audience settings to limit who can sign in.
+Hosted mode requires Google sign-in. Anonymous visitors can see the sign-in page, stylesheet, sign-in routes and [API reference](README.md#rest-api). A signed-in user can run calculations, change their own settings and manage their own plans. There are no administrator, sharing or cross-account access permissions. Anyone Google permits to sign in to this OAuth client can create their own account. Use the Google app's audience settings to limit who can sign in.
 
 ## Environment
 
@@ -54,7 +54,7 @@ Use keys only with Google sign-in and an HTTPS `FINPLAN_PUBLIC_URL`. The proxy m
 2. Copy the secret into a secret manager before dismissing it. Finplan displays it once. Inject it into the tool's environment. Keep it out of URLs, command arguments, shell history, source files, prompts and logs. If you lose the key, revoke it and create a replacement.
 3. Select **Revoke** next to the matching name, masked prefix and creation date to block its next request. Other keys remain active. Keys survive sign-out and restart. Revoke an exposed key immediately. For routine rotation, create and test its replacement before revoking the old one.
 
-Send one `Authorization: Bearer <api-key>` header on [v1 data requests](README.md) for plans, preferences, projections and benefits. Omit browser cookies and `X-Finplan-View`. No Origin is required. Invalid, revoked or mixed credentials return 401. A valid key cannot start a login, access browser sessions or manage keys (403). Another owner's plan or key ID looks missing (404).
+Send one `Authorization: Bearer <api-key>` header on [v1 data requests](README.md#rest-api) for plans, preferences, projections and benefits. Omit browser cookies and `X-Finplan-View`. No Origin is required. Invalid, revoked or mixed credentials return 401. A valid key cannot start a login, access browser sessions or manage keys (403). Another owner's plan or key ID looks missing (404).
 
 Only a signed-in HTTPS browser session with the normal view and origin checks can use `/api/v1/api-keys`. GET lists `ID`, `Name`, `Masked` and `CreatedAt` (UTC). POST JSON `{"Name":"Import"}` with a 1–80 character name returns the metadata plus `Secret`. DELETE `/api/v1/api-keys/{id}` revokes the key. Use the public ID for deletion.
 
