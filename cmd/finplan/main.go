@@ -3,8 +3,6 @@ package main
 
 import (
 	"context"
-	"errors"
-	"flag"
 	"io"
 	"log"
 	"net"
@@ -12,11 +10,14 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
+	"finplan/internal/config"
 	"finplan/internal/storage"
 	"finplan/internal/web"
+	"github.com/spf13/cobra"
 )
 
 var exit = os.Exit
@@ -37,62 +38,87 @@ func start(ctx context.Context, args []string, output, diagnostics io.Writer, co
 	return startWithDatabase(ctx, args, output, diagnostics, configDir, listen, openDatabase)
 }
 
-type databaseOpener func(string) (*storage.Store, string, error)
+type databaseOpener func(config.Database) (*storage.Store, string, error)
 
 func startWithDatabase(ctx context.Context, args []string, output, diagnostics io.Writer, configDir func() (string, error), listen func(string, string) (net.Listener, error), open databaseOpener) error {
 	logs := newLogs(output, diagnostics)
-	if len(args) > 0 && args[0] == "owner" {
-		return manageOwner(ctx, args[1:], logs)
+	root := &cobra.Command{
+		Use: "finplan", Short: "Serve the Finplan financial planner", Args: cobra.NoArgs,
+		SilenceUsage: true, SilenceErrors: true,
 	}
-	c, err := parseConfig(args, output, os.Getenv, configDir)
-	if errors.Is(err, flag.ErrHelp) {
-		return nil
-	}
-	if err != nil {
-		return logs.failure(err.Error())
-	}
-	auth, err := parseAuth(os.LookupEnv)
-	if err != nil {
-		return logs.failure(err.Error())
-	}
-	if auth.origin == nil && !net.ParseIP(c.bind).IsLoopback() {
-		if os.Getenv("FINPLAN_AUTH_MODE") != "local" {
-			return logs.failure("network listeners require FINPLAN_AUTH_MODE=google or explicit FINPLAN_AUTH_MODE=local to share one unauthenticated account")
+	root.SetArgs(append([]string{}, args...))
+	root.SetOut(output)
+	root.SetErr(diagnostics)
+	root.CompletionOptions.DisableDefaultCmd = true
+	config.Flags(root.PersistentFlags(), root.Flags())
+	// Separate command parsing failures (which may quote secret arguments)
+	// from sanitized application errors already reported through runtimeLogs.
+	var result error
+	root.Run = func(cmd *cobra.Command, _ []string) {
+		c, err := config.Load(cmd.Flags(), configDir)
+		if err != nil {
+			result = logs.failure(err.Error())
+			return
 		}
-		logs.err.Warn("anyone who can reach this listener can read and change the shared local account", "bind", c.bind)
+		result = runServer(ctx, c, logs, listen, open)
+	}
+	owner := &cobra.Command{Use: "owner", Short: "Manage hosted owner access", Run: func(*cobra.Command, []string) {
+		result = logs.failure("usage: finplan owner suspend|enable GOOGLE_SUBJECT")
+	}}
+	for _, op := range []string{"suspend", "enable"} {
+		owner.AddCommand(&cobra.Command{Use: op + " GOOGLE_SUBJECT", Args: cobra.ExactArgs(1), Run: func(cmd *cobra.Command, args []string) {
+			if strings.TrimSpace(args[0]) == "" {
+				result = logs.failure("Google subject must be nonempty")
+				return
+			}
+			d, err := config.LoadDatabase(cmd.Flags())
+			if err != nil {
+				result = logs.failure(err.Error())
+				return
+			}
+			result = manageOwner(ctx, op, args[0], d, logs)
+		}})
+	}
+	root.AddCommand(owner)
+	if err := root.ExecuteContext(ctx); err != nil {
+		return logs.failure("invalid command or flags, see finplan --help")
+	}
+	return result
+}
+
+func runServer(ctx context.Context, cfg config.Config, logs runtimeLogs, listen func(string, string) (net.Listener, error), open databaseOpener) error {
+	c, auth := cfg.Server, cfg.Auth
+	if auth.Origin == nil && !net.ParseIP(c.Bind).IsLoopback() {
+		logs.err.Warn("anyone who can reach this listener can read and change the shared local account", "bind", c.Bind)
 	}
 	logs.out.Info("starting")
-	store, label, err := open(c.db)
+	store, label, err := open(cfg.Database)
 	if err != nil {
 		return logs.failure(err.Error())
 	}
 	defer store.Close()
-	ln, err := listen("tcp4", net.JoinHostPort(c.bind, strconv.Itoa(c.port)))
+	ln, err := listen("tcp4", net.JoinHostPort(c.Bind, strconv.Itoa(c.Port)))
 	if err != nil {
 		return logs.failure("cannot bind listener")
 	}
 	defer ln.Close()
 	var handler http.Handler
-	if auth.origin != nil {
-		limits, err := hostedLimits(os.LookupEnv)
-		if err != nil {
-			return logs.failure(err.Error())
-		}
-		handler, err = auth.hosted(ctx, store.WithLimits(limits))
+	if auth.Origin != nil {
+		handler, err = hosted(ctx, auth, store.WithLimits(cfg.Limits))
 		if err != nil {
 			return logs.failure("cannot initialize Google sign-in, check provider availability and configuration")
 		}
 	} else {
-		handler = web.NewWithOrigin(store, ln.Addr().(*net.TCPAddr).Port, c.publicURL)
+		handler = web.NewWithOrigin(store, ln.Addr().(*net.TCPAddr).Port, c.PublicURL)
 	}
 	srv := &http.Server{
 		ErrorLog:          log.New(serverDiagnostics{logs.err}, "", 0),
 		Handler:           logs.logServerErrors(handler),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute}
-	if c.publicURL == "" {
-		c.publicURL = "http://" + ln.Addr().String()
+	if c.PublicURL == "" {
+		c.PublicURL = "http://" + ln.Addr().String()
 	}
-	logs.out.Info("listening", "address", ln.Addr().String(), "url", c.publicURL+"/", "database", label)
+	logs.out.Info("listening", "address", ln.Addr().String(), "url", c.PublicURL+"/", "database", label)
 	return logs.finish(serve(ctx, srv, ln))
 }
 

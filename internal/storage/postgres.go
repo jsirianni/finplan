@@ -27,7 +27,7 @@ func OpenPostgres(raw string) (*Store, error) {
 	defer cancel()
 	if err := db.PingContext(ctx); err != nil {
 		_ = db.Close() // Keep the original failure and redact driver details.
-		return nil, errors.New("cannot connect to PostgreSQL: check FINPLAN_DB_URL, credentials, TLS and network access")
+		return nil, errors.New("cannot connect to PostgreSQL: check FINPLAN_DATABASE_URL, credentials, TLS and network access")
 	}
 	s := &Store{db: db, owner: "local", limits: DefaultLimits()}
 	if err := s.transact(ctx, nil, func(tx *sql.Tx) error {
@@ -51,11 +51,11 @@ func postgresConfig(raw string) (*pgx.ConnConfig, error) {
 	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") ||
 		u.Hostname() == "" || strings.TrimSpace(u.User.Username()) == "" ||
 		strings.Trim(u.Path, "/ ") == "" || u.Fragment != "" {
-		return nil, fmt.Errorf("%w: FINPLAN_DB_URL needs a postgres URL with user, host and database", ErrInvalid)
+		return nil, fmt.Errorf("%w: FINPLAN_DATABASE_URL needs a postgres URL with user, host and database", ErrInvalid)
 	}
 	q, err := url.ParseQuery(u.RawQuery)
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid FINPLAN_DB_URL query", ErrInvalid)
+		return nil, fmt.Errorf("%w: invalid FINPLAN_DATABASE_URL query", ErrInvalid)
 	}
 	for key, values := range q {
 		switch key {
@@ -64,19 +64,19 @@ func postgresConfig(raw string) (*pgx.ConnConfig, error) {
 				continue
 			}
 		}
-		return nil, fmt.Errorf("%w: unsupported, empty or repeated FINPLAN_DB_URL parameter", ErrInvalid)
+		return nil, fmt.Errorf("%w: unsupported, empty or repeated FINPLAN_DATABASE_URL parameter", ErrInvalid)
 	}
 	switch q.Get("sslmode") {
 	case "":
 		q.Set("sslmode", "verify-full")
 	case "verify-full", "require", "disable":
 	default:
-		return nil, fmt.Errorf("%w: FINPLAN_DB_URL sslmode must be verify-full, require or disable", ErrInvalid)
+		return nil, fmt.Errorf("%w: FINPLAN_DATABASE_URL sslmode must be verify-full, require or disable", ErrInvalid)
 	}
 	u.RawQuery = q.Encode()
 	config, err := pgx.ParseConfig(u.String())
 	if err != nil {
-		return nil, fmt.Errorf("%w: check FINPLAN_DB_URL port and TLS settings", ErrInvalid)
+		return nil, fmt.Errorf("%w: check FINPLAN_DATABASE_URL port and TLS settings", ErrInvalid)
 	}
 	config.ConnectTimeout = 5 * time.Second
 	config.RuntimeParams["statement_timeout"] = "30000"

@@ -1,13 +1,55 @@
 # Server configuration
 
-Run `go run ./cmd/finplan` and open http://127.0.0.1:8080/ for a local session. At startup a nonempty flag overrides a nonempty environment variable, then the default applies. Empty strings count as unset for the settings in this table. See [authentication settings](AUTHENTICATION.md) for Google sign-in, session lifetime and stricter origin requirements. Restart after changing settings. SQLite is the default. See [database configuration](DATABASE.md) for PostgreSQL settings and the release image override.
+Run `finplan` with no arguments to serve http://127.0.0.1:8080/ using local SQLite. Run `finplan --help` for a list of flags. Restart after changing settings.
+
+## Sources and precedence
+
+Use `finplan --config /path/to/config.yaml` or set `FINPLAN_CONFIG`. The flag selects the file when both are present. Without a path Finplan skips file loading. Use one YAML mapping with unique, known keys. Quote strings that could look like YAML nulls. Relative paths resolve from the working directory.
+
+Finplan resolves each setting independently. An explicit flag wins over the environment, which wins over YAML, followed by the built-in default. An empty string clears a lower-priority value. Server and database settings then use their defaults. Empty authentication and quota settings fail validation. Use an explicit `server.port` of 0 to select an available port.
+
+```yaml
+server:
+  bind: 127.0.0.1
+  port: 8080
+database:
+  driver: sqlite
+  path: ./data/finplan.db
+limits:
+  max_plans: 50
+  max_api_keys: 10
+```
+
+For example, `FINPLAN_SERVER_PORT=9090 finplan --config config.yaml --server-port 8081` serves on port 8081. Keep credentials out of command histories and process listings. Prefer a secret manager or a restricted configuration file. The `owner` commands accept the same file and database options and require an explicit existing SQLite database or PostgreSQL settings.
+
+**Upgrading** — The old `--port`, `--db` and ungrouped runtime variable names have been removed. Update service files, environment variables, container manifests and scripts together. In particular, check the database path and authentication settings before starting an upgraded deployment.
+
+| YAML key | Flag | Environment variable |
+| --- | --- | --- |
+| `server.bind` | `--server-bind` | `FINPLAN_SERVER_BIND` |
+| `server.port` | `--server-port` | `FINPLAN_SERVER_PORT` |
+| `server.public_url` | `--server-public-url` | `FINPLAN_SERVER_PUBLIC_URL` |
+| `database.driver` | `--database-driver` | `FINPLAN_DATABASE_DRIVER` |
+| `database.path` | `--database-path` | `FINPLAN_DATABASE_PATH` |
+| `database.url` | `--database-url` | `FINPLAN_DATABASE_URL` |
+| `auth.mode` | `--auth-mode` | `FINPLAN_AUTH_MODE` |
+| `auth.google.client_id` | `--auth-google-client-id` | `FINPLAN_AUTH_GOOGLE_CLIENT_ID` |
+| `auth.google.client_secret` | `--auth-google-client-secret` | `FINPLAN_AUTH_GOOGLE_CLIENT_SECRET` |
+| `auth.session_ttl` | `--auth-session-ttl` | `FINPLAN_AUTH_SESSION_TTL` |
+| `auth.login_proxy` | `--auth-login-proxy` | `FINPLAN_AUTH_LOGIN_PROXY` |
+| `limits.max_plans` | `--limits-max-plans` | `FINPLAN_LIMITS_MAX_PLANS` |
+| `limits.max_api_keys` | `--limits-max-api-keys` | `FINPLAN_LIMITS_MAX_API_KEYS` |
+
+See [authentication and quotas](AUTHENTICATION.md) for Google sign-in, session lifetime, limits and origin requirements. See [database setup](DATABASE.md) for PostgreSQL settings and the release image override.
+
+## Listener and SQLite defaults
 
 | Variable | Type and purpose | Default and requirements | Example |
 | --- | --- | --- | --- |
-| `FINPLAN_BIND` | IPv4 address to listen on | Optional, `127.0.0.1` | `0.0.0.0` inside a container |
-| `FINPLAN_PORT` | Decimal TCP port 0–65535, 0 picks a free port | Optional, `8080`. Flag `--port` | `8081` |
-| `FINPLAN_DB_PATH` | SQLite file path in a writable directory. Avoid URI syntax and query parameters. `:memory:` is temporary. | Optional if the OS user config directory is available. Defaults to `finplan/finplan.db` under that directory. Flag `--db` | `/data/finplan.db` |
-| `FINPLAN_PUBLIC_URL` | Browser HTTP or HTTPS origin with optional port and trailing slash. No credentials, paths, query or fragment. | Required for any bind address other than `127.0.0.1`. Otherwise accepts HTTP on localhost or 127.0.0.1 at the actual port. Setting this replaces both defaults. | `http://127.0.0.1:9090` |
+| `FINPLAN_SERVER_BIND` | IPv4 address to listen on | Optional, `127.0.0.1` | `0.0.0.0` inside a container |
+| `FINPLAN_SERVER_PORT` | Decimal TCP port 0–65535, 0 picks a free port | Optional, `8080`. Flag `--server-port` | `8081` |
+| `FINPLAN_DATABASE_PATH` | SQLite file path in a writable directory. Avoid URI syntax and query parameters. `:memory:` is temporary. | Optional if the OS user config directory is available. Defaults to `finplan/finplan.db` under that directory. Flag `--database-path` | `/data/finplan.db` |
+| `FINPLAN_SERVER_PUBLIC_URL` | Browser HTTP or HTTPS origin with optional port and trailing slash. No credentials, paths, query or fragment. | Required for any bind address other than `127.0.0.1`. Otherwise accepts HTTP on localhost or 127.0.0.1 at the actual port. Setting this replaces both defaults. | `http://127.0.0.1:9090` |
 
 ## Run in a container
 
@@ -15,9 +57,9 @@ The image binds to all IPv4 interfaces. For any non-loopback listener choose `FI
 
 ```sh
 docker run --rm -p 127.0.0.1:9090:8080 -v finplan-data:/data \
-  -e FINPLAN_AUTH_MODE=local -e FINPLAN_BIND=0.0.0.0 -e FINPLAN_PORT=8080 \
-  -e FINPLAN_DB_PATH=/data/finplan.db \
-  -e FINPLAN_PUBLIC_URL=http://127.0.0.1:9090 "$IMAGE"
+  -e FINPLAN_AUTH_MODE=local -e FINPLAN_SERVER_BIND=0.0.0.0 -e FINPLAN_SERVER_PORT=8080 \
+  -e FINPLAN_DATABASE_PATH=/data/finplan.db \
+  -e FINPLAN_SERVER_PUBLIC_URL=http://127.0.0.1:9090 "$IMAGE"
 ```
 
 Open http://127.0.0.1:9090/. Save a plan, stop the container and run the same command again to confirm persistence.
@@ -32,6 +74,4 @@ Run `go test ./internal/web -run '^$' -bench BenchmarkFullPlanPreview -benchmem`
 
 ## Reverse proxy
 
-For a protected proxy at `https://plans.example.org`, set `FINPLAN_PUBLIC_URL=https://plans.example.org`. Terminate TLS at the proxy and configure [Google sign-in](AUTHENTICATION.md) for separate user accounts. In local mode the proxy must enforce access and all clients share one account. Preserve the browser Host (including a nonstandard port) and Origin, serve at the root path and restrict upstream traffic to the proxy. Forwarded headers do not override validation. The upstream speaks HTTP. Requests without Origin still require the allowed Host. Cross-site browser requests are rejected.
-
-For future server settings, use the same `FINPLAN_` prefix and startup parser. Add the type, allowed values, default, requirements and an example to this table. Keep secret values out of errors and examples.
+For a protected proxy at `https://plans.example.org`, set `FINPLAN_SERVER_PUBLIC_URL=https://plans.example.org`. Terminate TLS at the proxy and configure [Google sign-in](AUTHENTICATION.md) for separate user accounts. In local mode the proxy must enforce access and all clients share one account. Preserve the browser Host (including a nonstandard port) and Origin, serve at the root path and restrict upstream traffic to the proxy. Forwarded headers do not override validation. The upstream speaks HTTP. Requests without Origin still require the allowed Host. Cross-site browser requests are rejected.

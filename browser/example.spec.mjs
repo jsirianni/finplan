@@ -12,7 +12,7 @@ test('the asset example discovers operations from OpenAPI and verifies a bearer-
   const { Secret } = await created.json()
   const run = (id = '') => promisify(execFile)(process.execPath, ['../scripts/add-asset.mjs'], {
     cwd: import.meta.dirname,
-    env: { ...process.env, NODE_EXTRA_CA_CERTS: ca, FINPLAN_PUBLIC_URL: url, FINPLAN_API_KEY: Secret, FINPLAN_PLAN_ID: id }
+    env: { ...process.env, NODE_EXTRA_CA_CERTS: ca, FINPLAN_SERVER_PUBLIC_URL: url, FINPLAN_API_KEY: Secret, FINPLAN_PLAN_ID: id }
   })
 
   const { stdout } = await run()
@@ -36,7 +36,7 @@ test('plan listing stops at the last page and rejects repeated pages', async () 
   const run = (mode, id = '') => promisify(execFile)(process.execPath,
     ['--import', './plan-list-fixture.mjs', '../scripts/add-asset.mjs'], {
       cwd: import.meta.dirname, timeout: 5000,
-      env: { ...process.env, LIST_MODE: mode, FINPLAN_PUBLIC_URL: 'https://fixture.invalid',
+      env: { ...process.env, LIST_MODE: mode, FINPLAN_SERVER_PUBLIC_URL: 'https://fixture.invalid',
         FINPLAN_API_KEY: 'fake', FINPLAN_PLAN_ID: id }
     })
 

@@ -8,7 +8,7 @@ Still check the chart views, hover details and dollar modes by hand. Also verify
 
 ## Full walkthrough
 
-Use a disposable database with fictional data. On Windows run `./finplan.exe --port 18763 --db dist/demo.db` and open [the test server](http://127.0.0.1:18763/). Use a new file name for each clean run.
+Use a disposable database with fictional data. On Windows run `./finplan.exe --server-port 18763 --database-path dist/demo.db` and open [the test server](http://127.0.0.1:18763/). Use a new file name for each clean run.
 
 1. The new plan is Baseline, with zero financial amounts. Set take-home income to $90,000, spending to $62,000, FI spending to $60,000 and retirement spending to $53,000. Use $64,500 in equities returning 5.8%. Keep the other defaults. Wait for **Saved**.
 2. Verify the opening balance is $64,500 and the first annual close is $96,241. Expand the first year and verify $3,741 growth and $28,000 contributions. Review all three chart views, hover points and select today's dollars.

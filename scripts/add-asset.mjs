@@ -1,8 +1,8 @@
-// Node 24+. Set FINPLAN_PUBLIC_URL and FINPLAN_API_KEY. Leave FINPLAN_PLAN_ID
+// Node 24+. Set FINPLAN_SERVER_PUBLIC_URL and FINPLAN_API_KEY. Leave FINPLAN_PLAN_ID
 // unset to list choices, then choose a disposable plan for this example.
 import { isDeepStrictEqual } from 'node:util'
 
-const { FINPLAN_PUBLIC_URL: origin, FINPLAN_API_KEY: key, FINPLAN_PLAN_ID: id } = process.env
+const { FINPLAN_SERVER_PUBLIC_URL: origin, FINPLAN_API_KEY: key, FINPLAN_PLAN_ID: id } = process.env
 
 function stop(message) {
   console.error(message)
@@ -11,7 +11,7 @@ function stop(message) {
 
 if (!key || !origin || !URL.canParse(origin) || !origin.startsWith('https://') ||
     new URL(origin).origin !== origin) {
-  stop('Set FINPLAN_API_KEY and FINPLAN_PUBLIC_URL (an HTTPS origin without a trailing slash).')
+  stop('Set FINPLAN_API_KEY and FINPLAN_SERVER_PUBLIC_URL (an HTTPS origin without a trailing slash).')
 }
 
 // Discover the requests by operationId. No cookie or key is needed for the spec.

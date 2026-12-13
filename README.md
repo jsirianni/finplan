@@ -12,11 +12,11 @@ On Windows, launch `finplan.exe` or use PowerShell.
 .\finplan.exe
 ```
 
-On Linux, run `./finplan`. Open [127.0.0.1:8080](http://127.0.0.1:8080/) in a browser on the same computer. Keep the process running while editing. Press Ctrl+C after the status says **Saved** to stop the server. If the port is busy, use `--port 9090` or `--port 0` for a free port and follow the printed address.
+On Linux, run `./finplan`. Use `--config config.yaml` for a [YAML configuration file and the complete environment and flag mapping](CONFIGURATION.md#sources-and-precedence). Open [127.0.0.1:8080](http://127.0.0.1:8080/) in a browser on the same computer. Keep the process running while editing. Press Ctrl+C after the status says **Saved** to stop the server. If the port is busy, use `--server-port 9090` or `--server-port 0` for a free port and follow the printed address.
 
-The database path defaults to `%APPDATA%\finplan\finplan.db` on Windows and `$XDG_CONFIG_HOME/finplan/finplan.db` (usually `~/.config/finplan/finplan.db`) on Linux. Override with `--db "D:\Finance\finplan.db"`. To back up, stop the app and copy that file. To review a backup, run with `--db` pointing at a separate copy.
+The database path defaults to `%APPDATA%\finplan\finplan.db` on Windows and `$XDG_CONFIG_HOME/finplan/finplan.db` (usually `~/.config/finplan/finplan.db`) on Linux. Override with `--database-path "D:\Finance\finplan.db"`. To back up, stop the app and copy that file. To review a backup, run with `--database-path` pointing at a separate copy.
 
-For an external PostgreSQL server, see [Database setup and integration testing](DATABASE.md). Set `FINPLAN_DB_DRIVER=postgres` and `FINPLAN_DB_URL` together. In the release image, also clear the inherited SQLite path with `-e FINPLAN_DB_PATH=`. SQLite remains the default.
+For an external PostgreSQL server, see [Database setup and integration testing](DATABASE.md). Set `FINPLAN_DATABASE_DRIVER=postgres` and `FINPLAN_DATABASE_URL` together. In the release image, also clear the inherited SQLite path with `-e FINPLAN_DATABASE_PATH=`. SQLite remains the default.
 
 **Development data.** The new schema separates plan owners. Back up any old version 1 file and use a fresh database. Finplan refuses to assign unowned data to an account.
 
@@ -94,7 +94,7 @@ make build ARCH=arm64      # dist/finplan-linux-arm64
 make browser               # build a native binary, install Playwright and test in Chromium
 ```
 
-On a fresh Ubuntu runner use `make browser PLAYWRIGHT_FLAGS=--with-deps` to install Chromium's system dependencies. Revive and gosec versions are pinned in the Makefile. Playwright and its dependencies are locked in `browser/package-lock.json`. The browser tests start a separate server on a free loopback port with a temporary database for each test. The browser suite also validates the embedded specification and its examples, loads the offline reference and tests the asset workflow. Go tests compare registered routes and authentication requirements with the specification. The strict coverage check above remains local.
+On a fresh Ubuntu runner use `make browser PLAYWRIGHT_FLAGS=--with-deps` to install Chromium's system dependencies. Revive and gosec versions are pinned in the Makefile. Playwright and its dependencies are locked in `browser/package-lock.json`. The browser tests start a separate server on a free loopback port with a temporary database for each test. The browser suite also validates the embedded specification and its examples, loads the offline reference and tests the asset workflow. Go tests compare registered routes and authentication requirements with the specification. PostgreSQL CI enforces full statement coverage for the CLI and configuration packages. The full application coverage check above remains available locally.
 
 ## Internal interfaces
 

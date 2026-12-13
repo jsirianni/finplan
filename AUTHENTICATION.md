@@ -8,16 +8,16 @@ Hosted mode requires Google sign-in. Anonymous visitors can see the sign-in page
 
 ## Environment
 
-All settings are read at startup. Omit unused variables. Empty authentication values or surrounding whitespace fail startup. See [server configuration](CONFIGURATION.md) for the listener and database settings. Local mode also supports `FINPLAN_PUBLIC_URL` for container port mapping.
+All settings are read at startup. Omit unused variables. Empty authentication values or surrounding whitespace fail startup. See [server configuration](CONFIGURATION.md) for the listener and database settings. Local mode also supports `FINPLAN_SERVER_PUBLIC_URL` for container port mapping.
 
 | Variable | Type and allowed values | Default and requirement | Example |
 | --- | --- | --- | --- |
 | `FINPLAN_AUTH_MODE` | Enum, `local` or `google` | Defaults to `local` on loopback only. Required on other listeners, including the release image. Set `google` to enable all settings below. | `google` |
-| `FINPLAN_PUBLIC_URL` | Browser origin, HTTPS without credentials, path, query, fragment or trailing slash. HTTP only on localhost or 127.0.0.1. | Required with Google. Use the browser's exact host and non-default port. | `https://plans.example.com` |
-| `FINPLAN_GOOGLE_CLIENT_ID` | Nonempty Google web client ID | Required with Google | `123-example.apps.googleusercontent.com` |
-| `FINPLAN_GOOGLE_CLIENT_SECRET` | Nonempty secret from the same client | Required with Google. Inject from your secret store. | `<secret from Google>` |
-| `FINPLAN_SESSION_TTL` | Go duration from `1m` to `168h` | Absolute session lifetime, defaults to `12h` | `8h` |
-| `FINPLAN_LOGIN_PROXY` | IPv4 peer address of the only trusted TLS proxy | Defaults to `127.0.0.1`. Only set for hosted HTTPS. | `10.0.0.2` |
+| `FINPLAN_SERVER_PUBLIC_URL` | Browser origin, HTTPS without credentials, path, query, fragment or trailing slash. HTTP only on localhost or 127.0.0.1. | Required with Google. Use the browser's exact host and non-default port. | `https://plans.example.com` |
+| `FINPLAN_AUTH_GOOGLE_CLIENT_ID` | Nonempty Google web client ID | Required with Google | `123-example.apps.googleusercontent.com` |
+| `FINPLAN_AUTH_GOOGLE_CLIENT_SECRET` | Nonempty secret from the same client | Required with Google. Inject from your secret store. | `<secret from Google>` |
+| `FINPLAN_AUTH_SESSION_TTL` | Go duration from `1m` to `168h` | Absolute session lifetime, defaults to `12h` | `8h` |
+| `FINPLAN_AUTH_LOGIN_PROXY` | IPv4 peer address of the only trusted TLS proxy | Defaults to `127.0.0.1`. Only set for hosted HTTPS. | `10.0.0.2` |
 
 An incomplete Google configuration, Google credentials or a session lifetime in local mode, or failed discovery stops startup. Invalid credentials will fail during sign-in. There is no fallback to local plans.
 
@@ -29,9 +29,9 @@ An incomplete Google configuration, Google credentials or a session lifetime in 
 
    ```powershell
    $env:FINPLAN_AUTH_MODE = 'google'
-   $env:FINPLAN_PUBLIC_URL = 'http://localhost:9090'
-   $env:FINPLAN_SESSION_TTL = '10m'
-   go run ./cmd/finplan --port 9090 --db ':memory:'
+   $env:FINPLAN_SERVER_PUBLIC_URL = 'http://localhost:9090'
+   $env:FINPLAN_AUTH_SESSION_TTL = '10m'
+   go run ./cmd/finplan --server-port 9090 --database-path ':memory:'
    ```
 
 4. Visit [the local test instance](http://localhost:9090/). Choose **Sign in with Google**, approve consent and check the displayed address under **…**. Create a named plan, switch to dark mode and open the planner in another tab.
@@ -43,7 +43,7 @@ Run one Finplan process behind a TLS reverse proxy on the same host. Set the pub
 
 Login uses a one-use, five-minute browser-bound state, a nonce, PKCE and verified ID tokens. The server uses an opaque HttpOnly, SameSite=Lax session cookie scoped to the host and root path. HTTPS adds Secure and the `__Host-` prefix. HTTP is reserved for loopback tests. Sessions live in memory. A restart signs everyone out. Signing out revokes that session and cancels any pending sign-in from that browser, including verification already in progress. Sign-out does not sign the user out of Google. Use a single process until sessions and pending logins can be shared.
 
-For HTTPS, restrict backend access to the trusted proxy. On every login start the proxy must **overwrite** `X-Finplan-Client-IP` with the single client IP it observed. For example, at an nginx edge directly serving clients, use `proxy_set_header X-Finplan-Client-IP $remote_addr;` in the proxied location. Never copy a browser-supplied value. If the proxy connects from another address, set `FINPLAN_LOGIN_PROXY` to its exact IPv4 address. A missing or invalid address or unexpected peer on the plaintext HTTPS upstream returns 403 on login starts. Direct HTTP loopback tests use the TCP peer. Standard forwarded headers are ignored.
+For HTTPS, restrict backend access to the trusted proxy. On every login start the proxy must **overwrite** `X-Finplan-Client-IP` with the single client IP it observed. For example, at an nginx edge directly serving clients, use `proxy_set_header X-Finplan-Client-IP $remote_addr;` in the proxied location. Never copy a browser-supplied value. If the proxy connects from another address, set `FINPLAN_AUTH_LOGIN_PROXY` to its exact IPv4 address. A missing or invalid address or unexpected peer on the plaintext HTTPS upstream returns 403 on login starts. Direct HTTP loopback tests use the TCP peer. Standard forwarded headers are ignored.
 
 One IPv4 address or IPv6 /64 may hold up to 32 pending sign-ins. New attempts over the limit return 429 until a callback finishes or a five-minute flow expires. Existing sessions and callbacks remain usable. A browser can replace its own pending flow. Each process retains up to 4,096 pending sign-ins and 4,096 sessions. A full pool returns HTTP 429 for new sign-ins. Login attempts trigger cleanup at most once per minute. Each request still checks expiry immediately.
 
@@ -51,13 +51,13 @@ Browser sessions first GET `/api/v1/session` and send the returned public `View`
 
 ## Hosted collection limits
 
-Set `FINPLAN_MAX_PLANS` (default 50 including Baseline) and `FINPLAN_MAX_API_KEYS` (default 10 active keys) to integers from 1 through 1000. Restart to apply changes. Local plans have no creation quota. Browser and bearer writes share each hosted owner's quota. Plan creation, duplication and key issuance return HTTP 409 with a JSON `error` at the limit. Delete plans or revoke keys to get below the limit before retrying. Lowering a limit leaves existing data and credentials intact.
+Set `FINPLAN_LIMITS_MAX_PLANS` (default 50 including Baseline) and `FINPLAN_LIMITS_MAX_API_KEYS` (default 10 active keys) to integers from 1 through 1000. Restart to apply changes. Local plans have no creation quota. Browser and bearer writes share each hosted owner's quota. Plan creation, duplication and key issuance return HTTP 409 with a JSON `error` at the limit. Delete plans or revoke keys to get below the limit before retrying. Lowering a limit leaves existing data and credentials intact.
 
 The plan and key lists return up to 100 items. Request `?offset=100`, then `?offset=200` and so on until a page has fewer than 100 items. Restart from the first page after changes that may reorder entries. The browser offers more results on demand, including for accounts already above a limit.
 
 ## API keys
 
-Use keys only with Google sign-in and an HTTPS `FINPLAN_PUBLIC_URL`. The proxy must accept API traffic exclusively over TLS, preserve Host and Authorization, and keep the backend listener private. The configured origin determines transport policy. Finplan ignores forwarded headers. Exclude credentials and response bodies from proxy traces and logs.
+Use keys only with Google sign-in and an HTTPS `FINPLAN_SERVER_PUBLIC_URL`. The proxy must accept API traffic exclusively over TLS, preserve Host and Authorization, and keep the backend listener private. The configured origin determines transport policy. Finplan ignores forwarded headers. Exclude credentials and response bodies from proxy traces and logs.
 
 1. Sign in, open **… → API keys** and enter a name for one trusted tool. Select **Create key**. Each key has **full access to all your financial data**, including future plans, edits, deletions and preferences. There are no scopes or per-plan grants.
 2. Copy the secret into a secret manager before dismissing it. Finplan displays it once. Inject it into the tool's environment. Keep it out of URLs, command arguments, shell history, source files, prompts and logs. If you lose the key, revoke it and create a replacement.
@@ -69,10 +69,10 @@ Only a signed-in HTTPS browser session with the normal view and origin checks ca
 
 ### Add an asset from Node.js
 
-From the repository root with Node 24 or later, inject `FINPLAN_API_KEY` from your secret manager for this shell. Set `FINPLAN_PUBLIC_URL` to the exact HTTPS origin. Leave `FINPLAN_PLAN_ID` unset for the first run. The [example](scripts/add-asset.mjs) lists plan IDs and names. Choose a disposable plan for the second run, which adds a real $100 cash asset named **Example cash**.
+From the repository root with Node 24 or later, inject `FINPLAN_API_KEY` from your secret manager for this shell. Set `FINPLAN_SERVER_PUBLIC_URL` to the exact HTTPS origin. Leave `FINPLAN_PLAN_ID` unset for the first run. The [example](scripts/add-asset.mjs) lists plan IDs and names. Choose a disposable plan for the second run, which adds a real $100 cash asset named **Example cash**.
 
 ```sh
-export FINPLAN_PUBLIC_URL=https://plans.example.com
+export FINPLAN_SERVER_PUBLIC_URL=https://plans.example.com
 unset FINPLAN_PLAN_ID
 node scripts/add-asset.mjs
 export FINPLAN_PLAN_ID='replace-with-your-plan-id'
@@ -84,7 +84,7 @@ The script fetches the complete plan, appends to `Assets`, sends the whole docum
 
 ## Suspend or restore a hosted owner
 
-Changing Google's app audience affects Google sign-in. Existing Finplan sessions and API keys have their own lifetimes. When offboarding someone, suspend the owner in Finplan and remove their Google access. Use a trusted administrative shell with this deployment's `FINPLAN_DB_PATH` set to the existing SQLite file, or its PostgreSQL driver and URL settings. The command runs migrations and exits without starting a listener or contacting Google.
+Changing Google's app audience affects Google sign-in. Existing Finplan sessions and API keys have their own lifetimes. When offboarding someone, suspend the owner in Finplan and remove their Google access. Use a trusted administrative shell with this deployment's `FINPLAN_DATABASE_PATH` set to the existing SQLite file, or its PostgreSQL driver and URL settings. You can also pass `--config /path/to/config.yaml` or the [database flags](CONFIGURATION.md#sources-and-precedence). The command runs migrations and exits without starting a listener or contacting Google.
 
 Verify the exact Google subject against your identity records. You can inspect the stored subjects with `SELECT subject, suspended FROM users WHERE provider='google' AND issuer='https://accounts.google.com'`. Email is a display label and cannot identify an owner here.
 
@@ -98,7 +98,7 @@ To restore access, run `finplan owner enable "$GOOGLE_SUBJECT"` and confirm Goog
 
 ## Development data
 
-Use a fresh SQLite file via `--db` in a private, persistent directory or an empty [PostgreSQL schema](DATABASE.md). The app initializes schema version 4 on startup and automatically upgrades versions 2 and 3 while preserving owners, plans and preferences. Back up any existing v1 database before upgrading. Startup refuses v1 files because their plans have no owner. Keep the backup separate and use the old version offline to inspect it if needed. There is no automatic assignment or import to the first account. Local mode has its own separate owner in the same database.
+Use a fresh SQLite file via `--database-path` in a private, persistent directory or an empty [PostgreSQL schema](DATABASE.md). The app initializes schema version 4 on startup and automatically upgrades versions 2 and 3 while preserving owners, plans and preferences. Back up any existing v1 database before upgrading. Startup refuses v1 files because their plans have no owner. Keep the backup separate and use the old version offline to inspect it if needed. There is no automatic assignment or import to the first account. Local mode has its own separate owner in the same database.
 
 The database stores a stable internal user ID for each provider, issuer and subject combination. Email is used only as a display label. Every new user receives an independent Baseline, selected plan, theme and dollar display mode.
 
