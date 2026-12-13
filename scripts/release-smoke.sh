@@ -31,7 +31,10 @@ smoke() (
     container=$(docker run -d --platform "linux/$arch" -p 127.0.0.1::8080 -v "$volume:/data" "$image")
     url="http://$(docker port "$container" 8080/tcp)"
     headers=(-H 'Host: 127.0.0.1:8080' -H 'Origin: http://127.0.0.1:8080')
-    curl -fsS --retry 20 --retry-connrefused --retry-delay 1 "${headers[@]}" "$url/" -o page.html
+    # The proxy may reset or close connections until the container is ready.
+    # Retry only the idempotent probe, bounding both each attempt and the retry window.
+    curl -fsS --max-time 3 --retry 20 --retry-delay 1 --retry-max-time 30 --retry-all-errors \
+      "${headers[@]}" "$url/" -o page.html
     grep -q 'app.js' page.html
     if [[ $pass == save ]]; then
       curl -fsS "${headers[@]}" --json '{"Name":"Smoke"}' "$url/api/v1/plans" | jq -e '.Name == "Smoke"'
