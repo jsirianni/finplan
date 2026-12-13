@@ -1,0 +1,1021 @@
+{
+  "GET /api/v1/plans": {
+    "tags": [
+      "Plans"
+    ],
+    "operationId": "listPlans",
+    "summary": "List your plans",
+    "description": "Returns the owner’s plans sorted by name and then ID. Use an ID to read the complete plan.",
+    "responses": {
+      "200": {
+        "description": "Plans and their latest revisions.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/PlanSummary"
+              }
+            },
+            "example": [
+              {
+                "ID": "plan-example",
+                "Name": "Coast scenario",
+                "Revision": 3
+              }
+            ]
+          }
+        }
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "POST /api/v1/plans": {
+    "tags": [
+      "Plans"
+    ],
+    "operationId": "createPlan",
+    "summary": "Create a plan",
+    "description": "Creates and selects a plan for the current calendar year at revision 1. Amounts start at zero, with one person aged 32, FI at 55, retirement at 67 and 3% earnings growth. One equity account starts with an 8% return. See Plan for the other initial values.",
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/PlanName"
+          },
+          "example": {
+            "Name": "Second scenario"
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "New active plan, illustrated for 2027.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Plan"
+            },
+            "example": {
+              "ID": "plan-new",
+              "Name": "Second scenario",
+              "Revision": 1,
+              "Year": 2027,
+              "LifeAge": 100,
+              "FIEnabled": true,
+              "Gross": false,
+              "State": "",
+              "Inflation": 300,
+              "WithdrawalRate": 400,
+              "DebtRate": 1500,
+              "Spending": 0,
+              "FISpending": 0,
+              "RetirementSpending": 0,
+              "People": [
+                {
+                  "Age": 32,
+                  "FIAge": 55,
+                  "RetirementAge": 67,
+                  "Growth": 300,
+                  "Income": 0,
+                  "FIIncome": 0,
+                  "RetirementIncome": 0
+                }
+              ],
+              "Assets": [
+                {
+                  "Name": "General investments",
+                  "Type": "equity",
+                  "Amount": 0,
+                  "Start": 2027,
+                  "Return": 800
+                }
+              ],
+              "Liabilities": []
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "GET /api/v1/plans/{id}": {
+    "tags": [
+      "Plans"
+    ],
+    "operationId": "getPlan",
+    "summary": "Read a plan",
+    "description": "Fetch the latest complete snapshot, including all people, assets and liabilities. Start every edit here.",
+    "parameters": [
+      {
+        "name": "id",
+        "schema": {
+          "type": "string",
+          "description": "Plan ID from listPlans.",
+          "minLength": 1
+        },
+        "example": "plan-example",
+        "required": true,
+        "in": "path"
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "Current inputs and revision.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Plan"
+            },
+            "example": {
+              "ID": "plan-example",
+              "Name": "Coast scenario",
+              "Revision": 3,
+              "Year": 2027,
+              "LifeAge": 90,
+              "FIEnabled": true,
+              "Gross": false,
+              "State": "",
+              "Inflation": 300,
+              "WithdrawalRate": 400,
+              "DebtRate": 1500,
+              "Spending": 4800000,
+              "FISpending": 4100000,
+              "RetirementSpending": 4000000,
+              "People": [
+                {
+                  "Age": 40,
+                  "FIAge": 55,
+                  "RetirementAge": 67,
+                  "Growth": 300,
+                  "Income": 8200000,
+                  "FIIncome": 0,
+                  "RetirementIncome": 2500000
+                }
+              ],
+              "Assets": [
+                {
+                  "Name": "General investments",
+                  "Type": "equity",
+                  "Amount": 12000000,
+                  "Start": 2027,
+                  "Return": 800
+                }
+              ],
+              "Liabilities": [
+                {
+                  "Name": "Car loan",
+                  "Type": "loan",
+                  "Amount": 800000,
+                  "Start": 2027,
+                  "Duration": 3,
+                  "Rate": 500
+                }
+              ]
+            }
+          }
+        }
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "404": {
+        "$ref": "#/components/responses/PlanNotFound"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "PUT /api/v1/plans/{id}": {
+    "tags": [
+      "Plans"
+    ],
+    "operationId": "savePlan",
+    "summary": "Replace a plan",
+    "description": "Send the entire getPlan result. Keep ID equal to the path id and keep Revision unchanged. Edit only intended fields. Preserve People, Assets, Liabilities, their ordering and all unrelated values. Missing fields can reset to zero values or fail validation. A successful save increments Revision by one. On 409, fetch again, review concurrent changes and reapply only the intended edit.",
+    "parameters": [
+      {
+        "name": "id",
+        "schema": {
+          "type": "string",
+          "description": "Plan ID from listPlans.",
+          "minLength": 1
+        },
+        "example": "plan-example",
+        "required": true,
+        "in": "path"
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/Plan"
+          },
+          "example": {
+            "ID": "plan-example",
+            "Name": "Coast scenario",
+            "Revision": 3,
+            "Year": 2027,
+            "LifeAge": 90,
+            "FIEnabled": true,
+            "Gross": false,
+            "State": "",
+            "Inflation": 300,
+            "WithdrawalRate": 400,
+            "DebtRate": 1500,
+            "Spending": 4800000,
+            "FISpending": 4100000,
+            "RetirementSpending": 4000000,
+            "People": [
+              {
+                "Age": 40,
+                "FIAge": 55,
+                "RetirementAge": 67,
+                "Growth": 300,
+                "Income": 8200000,
+                "FIIncome": 0,
+                "RetirementIncome": 2500000
+              }
+            ],
+            "Assets": [
+              {
+                "Name": "General investments",
+                "Type": "equity",
+                "Amount": 12000000,
+                "Start": 2027,
+                "Return": 800
+              },
+              {
+                "Name": "Example cash",
+                "Type": "cash",
+                "Amount": 10000,
+                "Start": 2027,
+                "Return": 0
+              }
+            ],
+            "Liabilities": [
+              {
+                "Name": "Car loan",
+                "Type": "loan",
+                "Amount": 800000,
+                "Start": 2027,
+                "Duration": 3,
+                "Rate": 500
+              }
+            ]
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "Saved snapshot with incremented revision.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Plan"
+            },
+            "example": {
+              "ID": "plan-example",
+              "Name": "Coast scenario",
+              "Revision": 4,
+              "Year": 2027,
+              "LifeAge": 90,
+              "FIEnabled": true,
+              "Gross": false,
+              "State": "",
+              "Inflation": 300,
+              "WithdrawalRate": 400,
+              "DebtRate": 1500,
+              "Spending": 4800000,
+              "FISpending": 4100000,
+              "RetirementSpending": 4000000,
+              "People": [
+                {
+                  "Age": 40,
+                  "FIAge": 55,
+                  "RetirementAge": 67,
+                  "Growth": 300,
+                  "Income": 8200000,
+                  "FIIncome": 0,
+                  "RetirementIncome": 2500000
+                }
+              ],
+              "Assets": [
+                {
+                  "Name": "General investments",
+                  "Type": "equity",
+                  "Amount": 12000000,
+                  "Start": 2027,
+                  "Return": 800
+                },
+                {
+                  "Name": "Example cash",
+                  "Type": "cash",
+                  "Amount": 10000,
+                  "Start": 2027,
+                  "Return": 0
+                }
+              ],
+              "Liabilities": [
+                {
+                  "Name": "Car loan",
+                  "Type": "loan",
+                  "Amount": 800000,
+                  "Start": 2027,
+                  "Duration": 3,
+                  "Rate": 500
+                }
+              ]
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "404": {
+        "$ref": "#/components/responses/PlanNotFound"
+      },
+      "409": {
+        "$ref": "#/components/responses/Conflict"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "DELETE /api/v1/plans/{id}": {
+    "tags": [
+      "Plans"
+    ],
+    "operationId": "deletePlan",
+    "summary": "Delete a plan",
+    "description": "Permanently removes this plan and all its inputs without checking Revision. Keep at least one plan. Deleting the active plan selects the first remaining plan in list order.",
+    "parameters": [
+      {
+        "name": "id",
+        "schema": {
+          "type": "string",
+          "description": "Plan ID from listPlans.",
+          "minLength": 1
+        },
+        "example": "plan-example",
+        "required": true,
+        "in": "path"
+      }
+    ],
+    "responses": {
+      "204": {
+        "description": "Completed. No response body."
+      },
+      "400": {
+        "description": "Cannot delete your only plan.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": "invalid input: keep at least one plan"
+            }
+          }
+        }
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "404": {
+        "$ref": "#/components/responses/PlanNotFound"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "POST /api/v1/plans/{id}/duplicate": {
+    "tags": [
+      "Plans"
+    ],
+    "operationId": "duplicatePlan",
+    "summary": "Copy a plan",
+    "description": "Copies the latest stored inputs under a new ID and name, selects the copy and starts it at revision 1.",
+    "parameters": [
+      {
+        "name": "id",
+        "schema": {
+          "type": "string",
+          "description": "Plan ID from listPlans.",
+          "minLength": 1
+        },
+        "example": "plan-example",
+        "required": true,
+        "in": "path"
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/PlanName"
+          },
+          "example": {
+            "Name": "Later retirement"
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "New independent copy.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Plan"
+            },
+            "example": {
+              "ID": "plan-copy",
+              "Name": "Later retirement",
+              "Revision": 1,
+              "Year": 2027,
+              "LifeAge": 90,
+              "FIEnabled": true,
+              "Gross": false,
+              "State": "",
+              "Inflation": 300,
+              "WithdrawalRate": 400,
+              "DebtRate": 1500,
+              "Spending": 4800000,
+              "FISpending": 4100000,
+              "RetirementSpending": 4000000,
+              "People": [
+                {
+                  "Age": 40,
+                  "FIAge": 55,
+                  "RetirementAge": 67,
+                  "Growth": 300,
+                  "Income": 8200000,
+                  "FIIncome": 0,
+                  "RetirementIncome": 2500000
+                }
+              ],
+              "Assets": [
+                {
+                  "Name": "General investments",
+                  "Type": "equity",
+                  "Amount": 12000000,
+                  "Start": 2027,
+                  "Return": 800
+                }
+              ],
+              "Liabilities": [
+                {
+                  "Name": "Car loan",
+                  "Type": "loan",
+                  "Amount": 800000,
+                  "Start": 2027,
+                  "Duration": 3,
+                  "Rate": 500
+                }
+              ]
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "404": {
+        "$ref": "#/components/responses/PlanNotFound"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "GET /api/v1/preferences": {
+    "tags": [
+      "Preferences"
+    ],
+    "operationId": "getPreferences",
+    "summary": "Read preferences",
+    "description": "Get the owner’s active plan ID and display settings.",
+    "responses": {
+      "200": {
+        "description": "Current selection and display settings.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Preferences"
+            },
+            "example": {
+              "Selected": "plan-example",
+              "Theme": "dark",
+              "Real": true
+            }
+          }
+        }
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "PUT /api/v1/preferences": {
+    "tags": [
+      "Preferences"
+    ],
+    "operationId": "savePreferences",
+    "summary": "Replace preferences",
+    "description": "Send all three fields. Preserve any settings you are not changing. The selected plan must be yours. There is no revision check.",
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/Preferences"
+          },
+          "example": {
+            "Selected": "plan-example",
+            "Theme": "dark",
+            "Real": true
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "Saved selection and settings.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Preferences"
+            },
+            "example": {
+              "Selected": "plan-example",
+              "Theme": "dark",
+              "Real": true
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "404": {
+        "$ref": "#/components/responses/PlanNotFound"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "POST /api/v1/project": {
+    "tags": [
+      "Calculations"
+    ],
+    "operationId": "projectPlan",
+    "summary": "Preview a projection",
+    "description": "Calculate a full plan without saving. ID and Revision are ignored. The example uses a one-year horizon with nominal values. Use real=true to report starting-year purchasing power.",
+    "parameters": [
+      {
+        "name": "real",
+        "schema": {
+          "type": "boolean",
+          "description": "Convert output to starting-year dollars. Only true enables conversion.",
+          "default": false
+        },
+        "example": false,
+        "required": false,
+        "in": "query"
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/Plan"
+          },
+          "example": {
+            "ID": "plan-example",
+            "Name": "One year estimate",
+            "Revision": 3,
+            "Year": 2027,
+            "LifeAge": 85,
+            "FIEnabled": true,
+            "Gross": false,
+            "State": "",
+            "Inflation": 300,
+            "WithdrawalRate": 400,
+            "DebtRate": 1500,
+            "Spending": 4800000,
+            "FISpending": 4100000,
+            "RetirementSpending": 4000000,
+            "People": [
+              {
+                "Age": 84,
+                "FIAge": 55,
+                "RetirementAge": 67,
+                "Growth": 0,
+                "Income": 0,
+                "FIIncome": 0,
+                "RetirementIncome": 2500000
+              }
+            ],
+            "Assets": [
+              {
+                "Name": "General investments",
+                "Type": "equity",
+                "Amount": 12000000,
+                "Start": 2027,
+                "Return": 800
+              }
+            ],
+            "Liabilities": []
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "Opening snapshot, annual results and milestones.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Projection"
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      }
+    }
+  },
+  "GET /api/v1/benefit": {
+    "tags": [
+      "Calculations"
+    ],
+    "operationId": "estimateBenefit",
+    "summary": "Estimate Social Security",
+    "description": "Estimate annual income from earnings, years worked and claiming age. No saved plan is required.",
+    "parameters": [
+      {
+        "name": "earnings",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000000000,
+          "description": "Annual earnings in USD cents."
+        },
+        "example": 5000000,
+        "required": true,
+        "in": "query"
+      },
+      {
+        "name": "years",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 80,
+          "description": "Years worked. Up to 35 count."
+        },
+        "example": 35,
+        "required": true,
+        "in": "query"
+      },
+      {
+        "name": "age",
+        "schema": {
+          "type": "integer",
+          "minimum": 62,
+          "maximum": 70,
+          "description": "Claim age in whole years."
+        },
+        "example": 67,
+        "required": true,
+        "in": "query"
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "Annual benefit in USD cents.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Benefit"
+            }
+          }
+        }
+      },
+      "400": {
+        "description": "Missing or out-of-range query parameter.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": "invalid input: enter nonnegative earnings, 0–80 working years and claim age 62–70"
+            }
+          }
+        }
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      }
+    }
+  },
+  "GET /api/v1/session": {
+    "tags": [
+      "Session"
+    ],
+    "operationId": "getSession",
+    "summary": "Read the browser session",
+    "description": "After sign-in, use this endpoint without a view header. Send View as X-Finplan-View with subsequent browser API requests. A local installation returns empty strings, zero times and APIKeys false.",
+    "responses": {
+      "200": {
+        "description": "Session details and key management availability.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Session"
+            },
+            "example": {
+              "Label": "alex@example.test",
+              "View": "example-view",
+              "Expires": 1800000000,
+              "RemainingMS": 3600000,
+              "APIKeys": true
+            }
+          }
+        }
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      }
+    }
+  },
+  "POST /api/v1/logout": {
+    "tags": [
+      "Session"
+    ],
+    "operationId": "logout",
+    "summary": "Sign out",
+    "description": "Invalidate the current hosted browser session and clear its cookies. Existing API keys remain active.",
+    "responses": {
+      "204": {
+        "description": "Completed. No response body."
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      }
+    }
+  },
+  "GET /api/v1/api-keys": {
+    "tags": [
+      "API keys"
+    ],
+    "operationId": "listApiKeys",
+    "summary": "List API keys",
+    "description": "HTTPS browser session only. Returns active keys for the signed-in owner, newest first. Secrets cannot be recovered.",
+    "responses": {
+      "200": {
+        "description": "Public metadata, empty array when no keys exist.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Key"
+              }
+            },
+            "example": [
+              {
+                "ID": "demo1234-key",
+                "Name": "Scenario import",
+                "Masked": "fp_demo1234…",
+                "CreatedAt": "2027-01-10T17:15:00Z"
+              }
+            ]
+          }
+        }
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "POST /api/v1/api-keys": {
+    "tags": [
+      "API keys"
+    ],
+    "operationId": "createApiKey",
+    "summary": "Create an API key",
+    "description": "HTTPS browser session only. Choose a descriptive label of 1–80 characters after trimming, without control characters. Store the secret securely now. Each key gives full read, write and delete access to the owner’s data.",
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/KeyName"
+          },
+          "example": {
+            "Name": "Scenario import"
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "New metadata and one-time secret.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/NewKey"
+            },
+            "example": {
+              "ID": "demo1234-key",
+              "Name": "Scenario import",
+              "Masked": "fp_demo1234…",
+              "CreatedAt": "2027-01-10T17:15:00Z",
+              "Secret": "fp_demo1234_fictional-example-only"
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "DELETE /api/v1/api-keys/{id}": {
+    "tags": [
+      "API keys"
+    ],
+    "operationId": "revokeApiKey",
+    "summary": "Revoke an API key",
+    "description": "HTTPS browser session only. Permanently revoke your key by its ID. Its next authentication attempt will fail.",
+    "parameters": [
+      {
+        "name": "id",
+        "schema": {
+          "type": "string",
+          "description": "Key ID from listApiKeys.",
+          "minLength": 1
+        },
+        "example": "demo1234-key",
+        "required": true,
+        "in": "path"
+      }
+    ],
+    "responses": {
+      "204": {
+        "description": "Completed. No response body."
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "404": {
+        "$ref": "#/components/responses/KeyNotFound"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  }
+}

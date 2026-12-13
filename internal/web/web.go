@@ -56,6 +56,13 @@ func NewWithOrigin(store PlanStore, port int, publicURL string) http.Handler {
 			http.Error(w, "untrusted host or origin", http.StatusForbidden)
 			return
 		}
+		if len(r.Header.Values("Authorization")) != 0 {
+			http.Error(w, "API keys require HTTPS and Google sign-in", http.StatusUnauthorized)
+			return
+		}
+		if serveDocs(w, r) {
+			return
+		}
 		app.ServeHTTP(w, r)
 	})
 }
@@ -75,13 +82,28 @@ func boundary(next http.HandlerFunc) http.Handler {
 	})
 }
 
-func application(store PlanStore, info func() sessionInfo) http.Handler {
+func application(store PlanStore, info func() sessionInfo) *http.ServeMux {
 	mux := http.NewServeMux()
+	browserRoutes(mux, store, info)
+	return mux
+}
+
+type routeRegistrar interface {
+	HandleFunc(string, func(http.ResponseWriter, *http.Request))
+}
+
+func browserRoutes(mux routeRegistrar, store PlanStore, info func() sessionInfo) {
 	for path, file := range map[string]string{"/{$}": "index.html", "/style.css": "style.css", "/app.js": "app.js"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, files, "static/"+file) })
 	}
-	const base = "/api/v1/"
 	mux.HandleFunc("GET "+base+"session", endpoint(func(*http.Request) (any, error) { return info(), nil }))
+	dataRoutes(mux, store)
+}
+
+const base = "/api/v1/"
+
+// Only these routes are shared between browser sessions and API keys.
+func dataRoutes(mux routeRegistrar, store PlanStore) {
 	mux.HandleFunc("GET "+base+"plans", endpoint(func(r *http.Request) (any, error) { return store.List(r.Context()) }))
 	mux.HandleFunc("GET "+base+"plans/{id}", endpoint(func(r *http.Request) (any, error) { return store.Get(r.Context(), r.PathValue("id")) }))
 	mux.HandleFunc("DELETE "+base+"plans/{id}", endpoint(func(r *http.Request) (any, error) { return nil, store.Delete(r.Context(), r.PathValue("id")) }))
@@ -105,7 +127,6 @@ func application(store PlanStore, info func() sessionInfo) http.Handler {
 	}))
 	mux.HandleFunc("POST "+base+"project", body(project))
 	mux.HandleFunc("GET "+base+"benefit", endpoint(benefit))
-	return mux
 }
 
 func endpoint(fn func(*http.Request) (any, error)) http.HandlerFunc {
@@ -123,7 +144,7 @@ func endpoint(fn func(*http.Request) (any, error)) http.HandlerFunc {
 				code, msg = http.StatusGatewayTimeout, "Request timed out. Please retry."
 			case errors.Is(err, storage.ErrInvalid):
 				code, msg = http.StatusBadRequest, err.Error()
-			case errors.Is(err, storage.ErrNotFound):
+			case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrAPIKeyNotFound):
 				code, msg = http.StatusNotFound, err.Error()
 			case errors.Is(err, storage.ErrConflict):
 				code, msg = http.StatusConflict, err.Error()

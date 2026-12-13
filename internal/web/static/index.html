@@ -29,6 +29,7 @@
         <div id="account" hidden>
           <small>Signed in as</small>
           <strong id="identity"></strong>
+          <button id="manage-keys" hidden>API keys</button>
           <button id="logout">Sign out</button>
         </div>
       </div>
@@ -95,6 +96,25 @@
       <button class="primary" id="submit"></button>
     </div>
   </form>
+</dialog>
+<dialog id="keys" aria-labelledby="keys-title">
+  <div class="row">
+    <h2 id="keys-title">API keys</h2>
+    <button id="close-keys" class="icon" aria-label="Close API keys"><span data-icon="close"></span></button>
+  </div>
+  <p>Each key grants <strong>full access to your financial data</strong>, including permission to edit and delete plans. Use a separate key for each trusted tool.</p>
+  <form id="key-form" class="row">
+    <label>Key name<input id="key-name" required maxlength="80" placeholder="Spreadsheet import" autocomplete="off"></label>
+    <button class="primary">Create key</button>
+  </form>
+  <div id="disclosure" hidden>
+    <strong>Save this key now</strong>
+    <p>Copy it into your secret manager. You won’t be able to see it again.</p>
+    <code id="secret"></code>
+    <button id="dismiss-key" class="primary">I saved it</button>
+  </div>
+  <p id="key-error" role="alert" class="danger"></p>
+  <ul id="key-list" aria-label="Active API keys"></ul>
 </dialog>
 <div id="years" role="listbox" aria-label="Suggestions" hidden></div>
 </body>

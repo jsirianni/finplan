@@ -57,7 +57,7 @@ The database connection does not change HTTP access. Both drivers support [local
 
 ## Initialization and upgrades
 
-Back up the database before upgrading. At startup Finplan reads `schema_migrations`, creates the shared schema and initial local Baseline in one transaction on a new database, and records schema version 2. Reopening version 2 preserves saved plans and preferences. PostgreSQL serializes concurrent migrations with a transaction-scoped advisory lock. If setup fails, correct the database permissions or schema conflict and restart. A failed transaction rolls back schema changes and seed data.
+Back up the database before upgrading. At startup Finplan reads `schema_migrations`, creates the shared schema and initial local Baseline in one transaction on a new database, and records schema version 3. Existing version 2 databases gain the `api_keys` table without changing owners, plans or preferences. Both drivers store only a SHA-256 verifier of each random key, its ID, owner, name and creation time. Restoring an old backup can reactivate keys revoked since the backup. Review and revoke them before reopening public access. PostgreSQL serializes concurrent migrations with a transaction-scoped advisory lock. If setup fails, correct the database permissions or schema conflict and restart. A failed transaction rolls back schema changes and seed data.
 
 **Version 1 development databases contain unowned data.** Finplan rejects them and unknown versions. Preserve the old file or take a database backup, then select a new SQLite path or an empty PostgreSQL schema. Each verified identity receives a separate Baseline and preferences. No existing data is assigned to a first login. Changing the driver selects a different database and does not copy data.
 

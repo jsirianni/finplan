@@ -18,6 +18,7 @@ import (
 const Callback = "/auth/callback"
 
 const (
+	logoutRoute = "POST " + base + "logout"
 	loginTTL    = 5 * time.Minute
 	maxPending  = 4096
 	maxSessions = 4096
@@ -35,6 +36,7 @@ type sessionInfo struct {
 	Label, View string
 	Expires     int64
 	RemainingMS int64
+	APIKeys     bool
 }
 
 type session struct {
@@ -55,7 +57,7 @@ type hosted struct {
 	sessions  map[string]session
 }
 
-// Hosted protects every route except the sign-in page and provider round trip.
+// Hosted protects every route except docs, the sign-in page and provider round trip.
 // Sessions and pending flows belong to this process and vanish on restart.
 func Hosted(store *storage.Store, origin url.URL, ttl time.Duration, provider Provider) http.Handler {
 	h := &hosted{store: store, origin: origin, ttl: ttl, provider: provider, now: time.Now,
@@ -85,10 +87,20 @@ func (h *hosted) setCookie(w http.ResponseWriter, kind, value string, ttl time.D
 
 func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
-	callback := r.Method == "GET" && r.URL.EscapedPath() == Callback
+	auth := r.Header.Values("Authorization")
+	callback := len(auth) == 0 && r.Method == "GET" && r.URL.EscapedPath() == Callback
+	browserWrite := len(auth) == 0 && r.Method != "GET" && r.Method != "HEAD"
 	if r.Host != h.origin.Host || !callback && (!sameOrigin(r, h.origin.String()) ||
-		(r.Method != "GET" && r.Method != "HEAD" && r.Header.Get("Origin") == "")) {
+		(browserWrite && r.Header.Get("Origin") == "")) {
 		http.Error(w, "untrusted request", http.StatusForbidden)
+		return
+	}
+	// Never fall back to browser authentication when a credential was supplied.
+	if len(auth) != 0 {
+		h.bearer(w, r, auth)
+		return
+	}
+	if serveDocs(w, r) {
 		return
 	}
 	switch {
@@ -112,7 +124,7 @@ func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(path, "/api/") && path != "/api/v1/session" && r.Header.Get("X-Finplan-View") != current.view {
 		ok = false
 	}
-	logout := ok && r.Method == "POST" && path == "/api/v1/logout"
+	logout := ok && r.Method+" "+path == logoutRoute
 	if logout {
 		delete(h.sessions, key)
 		delete(h.pending, h.cookie(r, "flow"))
@@ -200,9 +212,12 @@ func (h *hosted) finish(w http.ResponseWriter, r *http.Request) {
 	view, token := rand.Text(), rand.Text()
 	expires := h.now().Add(h.ttl)
 	app := application(owner, func() sessionInfo {
-		return sessionInfo{Label: id.Label, View: view, Expires: expires.Unix(),
+		return sessionInfo{Label: id.Label, View: view, Expires: expires.Unix(), APIKeys: h.origin.Scheme == "https",
 			RemainingMS: max(0, expires.Sub(h.now()).Milliseconds())}
 	})
+	if h.origin.Scheme == "https" {
+		keyRoutes(app, owner)
+	}
 	h.mu.Lock()
 	if _, ok := h.pending[key]; !ok || !h.now().Before(flow.expires) {
 		h.mu.Unlock()
