@@ -247,10 +247,11 @@ func (h *hosted) start(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *hosted) finish(w http.ResponseWriter, r *http.Request) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
 	key := h.cookie(r, "flow")
 	h.mu.Lock()
 	flow, ok := h.pending[key]
-	if !ok || flow.verifying {
+	if err != nil || !ok || flow.verifying || len(q["state"]) != 1 || q.Get("state") != flow.state {
 		h.mu.Unlock()
 		http.Error(w, "invalid or expired sign-in", http.StatusBadRequest)
 		return
@@ -266,9 +267,7 @@ func (h *hosted) finish(w http.ResponseWriter, r *http.Request) {
 		h.mu.Unlock()
 	}()
 	h.setCookie(w, "flow", "", -time.Second)
-	q, err := url.ParseQuery(r.URL.RawQuery)
-	if !h.now().Before(flow.expires) || err != nil || q.Has("error") || len(q["state"]) != 1 || q.Get("state") != flow.state ||
-		len(q["code"]) != 1 || q.Get("code") == "" {
+	if !h.now().Before(flow.expires) || q.Has("error") || len(q["code"]) != 1 || q.Get("code") == "" {
 		http.Error(w, "invalid or expired sign-in", http.StatusBadRequest)
 		return
 	}

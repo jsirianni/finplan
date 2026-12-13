@@ -434,3 +434,37 @@ func TestLoopbackProvider(t *testing.T) {
 		t.Fatal("loopback cookie")
 	}
 }
+
+func TestStaleCallbackKeepsCurrentLogin(t *testing.T) {
+	h := testServer(t)
+	anon := client{t: t, handler: boundary(h.serve)}
+	first, old := anon.start()
+	current, callback := first.start()
+	// Both tabs now send the second cookie, even when returning with the first state.
+	for _, path := range []string{old + "alice", callback + "bob&state=duplicate", Callback + "?code=alice", callback + "bob&state=%ZZ"} {
+		w := current.request("GET", path, nil, 400)
+		if len(w.Result().Cookies()) != 0 || len(h.pending) != 1 || len(h.sessions) != 0 {
+			t.Fatal("unrelated response changed browser or login state")
+		}
+	}
+	w := current.request("GET", callback+"bob", nil, 200)
+	cookies := w.Result().Cookies()
+	if len(cookies) != 2 || cookies[0].MaxAge >= 0 {
+		t.Fatal("matched callback did not consume the flow")
+	}
+	bob := anon
+	bob.cookie = cookies[1]
+	var info sessionInfo
+	bob.api("GET", "session", nil, 200, &info)
+	if info.Label != "bob@example.test" {
+		t.Fatal("wrong account")
+	}
+	current.request("GET", callback+"bob", nil, 400)
+	if len(h.sessions) != 1 || len(h.pending) != 0 {
+		t.Fatal("callback replay")
+	}
+
+	denied, cb := anon.start()
+	denied.request("GET", cb+"&error=access_denied", nil, 400)
+	denied.request("GET", cb+"alice", nil, 400)
+}
