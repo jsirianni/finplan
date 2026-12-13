@@ -74,7 +74,11 @@ func startWithDatabase(ctx context.Context, args []string, output, diagnostics i
 	defer ln.Close()
 	var handler http.Handler
 	if auth.origin != nil {
-		handler, err = auth.hosted(ctx, store)
+		limits, err := hostedLimits(os.LookupEnv)
+		if err != nil {
+			return logs.failure(err.Error())
+		}
+		handler, err = auth.hosted(ctx, store.WithLimits(limits))
 		if err != nil {
 			return logs.failure("cannot initialize Google sign-in, check provider availability and configuration")
 		}

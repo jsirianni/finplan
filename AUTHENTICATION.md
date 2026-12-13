@@ -49,6 +49,12 @@ One IPv4 address or IPv6 /64 may hold up to 32 pending sign-ins. New attempts ov
 
 Browser sessions first GET `/api/v1/session` and send the returned public `View` value in `X-Finplan-View` on subsequent API calls. This lets the server reject requests from a stale page after account changes. The session cookie authenticates the request. Use the server's `RemainingMS` for expiry timers and recheck the session when a tab becomes visible. Include the exact public Origin on writes, including POST `/api/v1/logout`. Missing credentials or a stale view return 401. A foreign plan ID gives the same 404 as an unknown ID.
 
+## Hosted collection limits
+
+Set `FINPLAN_MAX_PLANS` (default 50 including Baseline) and `FINPLAN_MAX_API_KEYS` (default 10 active keys) to integers from 1 through 1000. Restart to apply changes. Local plans have no creation quota. Browser and bearer writes share each hosted owner's quota. Plan creation, duplication and key issuance return HTTP 409 with a JSON `error` at the limit. Delete plans or revoke keys to get below the limit before retrying. Lowering a limit leaves existing data and credentials intact.
+
+The plan and key lists return up to 100 items. Request `?offset=100`, then `?offset=200` and so on until a page has fewer than 100 items. Restart from the first page after changes that may reorder entries. The browser offers more results on demand, including for accounts already above a limit.
+
 ## API keys
 
 Use keys only with Google sign-in and an HTTPS `FINPLAN_PUBLIC_URL`. The proxy must accept API traffic exclusively over TLS, preserve Host and Authorization, and keep the backend listener private. The configured origin determines transport policy. Finplan ignores forwarded headers. Exclude credentials and response bodies from proxy traces and logs.

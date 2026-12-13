@@ -28,13 +28,15 @@ async function discover() {
   return operations
 }
 
-async function request(operations, name, plan) {
+async function request(operations, name, plan, offset = 0) {
   const { method, path } = operations.get(name)
   // Send credentials only to the configured Finplan origin.
   if (!path.startsWith('/api/v1/')) stop('Unexpected API path.')
   const headers = { Authorization: 'Bearer ' + key }
   if (plan) headers['Content-Type'] = 'application/json'
-  const response = await fetch(origin + path.replace('{id}', encodeURIComponent(id)), {
+  const url = new URL(origin + path.replace('{id}', encodeURIComponent(id)))
+  if (offset) url.searchParams.set('offset', offset)
+  const response = await fetch(url, {
     method, headers, body: JSON.stringify(plan), redirect: 'error', signal: AbortSignal.timeout(30000)
   })
   if (response.status === 409) {
@@ -46,12 +48,21 @@ async function request(operations, name, plan) {
 
 async function main() {
   const operations = await discover()
-  const plans = await request(operations, 'listPlans')
+  const plans = []
+  const pageSize = 100
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await request(operations, 'listPlans', undefined, offset)
+    if (id && page.some(p => p.ID === id)) break
+    if (!id) plans.push(...page.map(({ ID, Name }) => ({ ID, Name })))
+    if (page.length < pageSize) {
+      if (id) stop('FINPLAN_PLAN_ID is not in your plan list.')
+      break
+    }
+  }
   if (!id) {
-    console.log(JSON.stringify(plans.map(({ ID, Name }) => ({ ID, Name })), null, 2))
+    console.log(JSON.stringify(plans, null, 2))
     return
   }
-  if (!plans.some(p => p.ID === id)) stop('FINPLAN_PLAN_ID is not in your plan list.')
 
   const plan = await request(operations, 'getPlan')
   // Amounts are cents and rates are basis points. Start in the plan's first year.

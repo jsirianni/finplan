@@ -15,7 +15,8 @@
               "type": "array",
               "items": {
                 "$ref": "#/components/schemas/PlanSummary"
-              }
+              },
+              "maxItems": 100
             },
             "example": [
               {
@@ -26,6 +27,9 @@
             ]
           }
         }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
       },
       "401": {
         "$ref": "#/components/responses/Unauthorized"
@@ -39,7 +43,20 @@
       "504": {
         "$ref": "#/components/responses/Timeout"
       }
-    }
+    },
+    "parameters": [
+      {
+        "name": "offset",
+        "in": "query",
+        "description": "Skip this many entries. Advance by 100 until a page has fewer than 100 items.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 0
+        }
+      }
+    ]
   },
   "POST /api/v1/plans": {
     "tags": [
@@ -117,6 +134,16 @@
       },
       "403": {
         "$ref": "#/components/responses/Forbidden"
+      },
+      "409": {
+        "description": "Plan limit reached. Delete plans before creating or duplicating another. No changes were saved.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
       },
       "500": {
         "$ref": "#/components/responses/Internal"
@@ -549,6 +576,16 @@
       "404": {
         "$ref": "#/components/responses/PlanNotFound"
       },
+      "409": {
+        "description": "Plan limit reached. Delete plans before creating or duplicating another. No changes were saved.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
       "500": {
         "$ref": "#/components/responses/Internal"
       },
@@ -902,7 +939,8 @@
               "type": "array",
               "items": {
                 "$ref": "#/components/schemas/Key"
-              }
+              },
+              "maxItems": 100
             },
             "example": [
               {
@@ -914,6 +952,9 @@
             ]
           }
         }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
       },
       "401": {
         "$ref": "#/components/responses/Unauthorized"
@@ -927,7 +968,20 @@
       "504": {
         "$ref": "#/components/responses/Timeout"
       }
-    }
+    },
+    "parameters": [
+      {
+        "name": "offset",
+        "in": "query",
+        "description": "Skip this many entries. Advance by 100 until a page has fewer than 100 items.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 0
+        }
+      }
+    ]
   },
   "POST /api/v1/api-keys": {
     "tags": [
@@ -975,6 +1029,16 @@
       },
       "403": {
         "$ref": "#/components/responses/Forbidden"
+      },
+      "409": {
+        "description": "Active key limit reached. Revoke keys before creating another. No changes were saved.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
       },
       "500": {
         "$ref": "#/components/responses/Internal"
