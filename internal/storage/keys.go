@@ -36,7 +36,8 @@ func verifier(secret string) string {
 }
 
 // CreateAPIKey returns the secret once. Only its SHA-256 digest goes to SQL.
-func (s *Store) CreateAPIKey(ctx context.Context, name string) (APIKey, string, error) {
+// authorize checks the issuing session immediately before commit.
+func (s *Store) CreateAPIKey(ctx context.Context, name string, authorize func() error) (APIKey, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > 80 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		return APIKey{}, "", fmt.Errorf("%w: enter a key name of 1–80 printable characters", ErrInvalid)
@@ -44,7 +45,13 @@ func (s *Store) CreateAPIKey(ctx context.Context, name string) (APIKey, string, 
 	id, created := rand.Text(), time.Now().UnixMilli()
 	// Each independent rand.Text call supplies at least 128 random bits.
 	secret := keyPrefix(id) + "_" + rand.Text() + rand.Text()
-	_, err := s.db.ExecContext(ctx, "INSERT INTO api_keys (id,owner_id,name,created_at,verifier) VALUES ($1,$2,$3,$4,$5)", id, s.owner, name, created, verifier(secret))
+	err := s.transact(ctx, nil, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO api_keys (id,owner_id,name,created_at,verifier) VALUES ($1,$2,$3,$4,$5)", id, s.owner, name, created, verifier(secret))
+		if err != nil {
+			return err
+		}
+		return authorize()
+	})
 	if err != nil {
 		return APIKey{}, "", err
 	}

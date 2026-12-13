@@ -53,7 +53,7 @@ func TestOpenAPIDocument(t *testing.T) {
 	// Logout is handled by the hosted middleware before session dispatch.
 	browser := routeSet{logoutRoute: true}
 	browserRoutes(browser, nil, nil)
-	keyRoutes(browser, nil)
+	new(hosted).keyRoutes(browser, nil, "")
 	bearer := routeSet{}
 	dataRoutes(bearer, nil)
 	for pattern := range browser {
