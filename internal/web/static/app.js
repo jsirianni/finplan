@@ -75,6 +75,31 @@ function field(path,label,kind='int',options){
 }
 const pair=(a,b)=>`<div class="pair">${a}${b}</div>`
 const hint=t=>`<small>${t}</small>`
+// Key by object identity so removal never shifts expansion to another account.
+const editingAssets=new WeakSet()
+// Preserve in-progress benefit estimates when another change rebuilds the form.
+const estimators=new WeakMap()
+function assetSummary(item){
+  const pension=item.Type==='pension'
+  const amount=usd(item.Amount)+(pension?'/yr':'')
+  const timing=item.Start===plan.Year?'':String(item.Start)
+  const rate=pension?'':`${item.Return/100}%`
+  const detail=[timing,rate].filter(Boolean).join(' · ')
+  return `<span class="asset-name">${html(item.Name.trim()||'Unnamed asset')}</span>
+    <span class="asset-type">${assets[item.Type]}</span>${detail?`<span class="asset-info">${html(detail)}</span>`:''}<strong>${amount}</strong>${icon('down')}`
+}
+function toggleAsset(button,open){
+  const item=plan.Assets[button.dataset.asset]
+  editingAssets[open?'add':'delete'](item)
+  button.setAttribute('aria-expanded',String(open))
+  button.nextElementSibling.hidden=!open
+}
+function showAsset(index){
+  const button=$('inputs').querySelector(`[data-asset="${index}"]`)
+  if(!button)return
+  button.closest('.group').open=true
+  toggleAsset(button,true)
+}
 function items(key){
   const asset=key==='Assets', label=asset?'asset':'liability'
   const contents=plan[key].map((item,i)=>{
@@ -82,7 +107,7 @@ function items(key){
     const f=(k,...args)=>field(path+k,...args)
     const loan=['loan','mortgage'].includes(item.Type)
     const pension=item.Type==='pension'
-    return `<article>
+    const editor=`<article>
       <div class="row"><strong>${asset?'Asset':'Liability'} ${i+1}</strong><button class="icon" data-remove="${key}" data-index="${i}" aria-label="Remove ${label} ${i+1}">${icon('close')}</button></div>
       ${f('Type','Type','select',asset?assets:liabilities)}${f('Name','Name','text')}
       ${pair(f('Start','Start year'),f('Start','At age','age'))}
@@ -94,6 +119,12 @@ function items(key){
        ${hint('Approximate annual benefit in today’s dollars. Check the start year after applying.')}</details>`:''}
       ${item.Type==='inheritance'?hint('Inflation-adjusted from today’s dollars at the start year.'):''}
     </article>`
+    if(!asset)return editor
+    const open=editingAssets.has(item)
+    return `<div class="asset-row">
+      <button class="asset-summary" data-asset="${i}" aria-controls="asset-${i}" aria-expanded="${open}">${assetSummary(item)}</button>
+      <div id="asset-${i}" ${open?'':'hidden'}>${editor}</div>
+    </div>`
   }).join('')
   return contents+`<button class="add" data-add="${key}">${icon('plus')}Add ${label}</button>`
 }
@@ -117,6 +148,13 @@ function renderInputs(){
     section('Assets','wallet',hint('Enter the value at the start year. Add purchases and loans separately.')+items('Assets'),plan.Assets.length)+
     section('Liabilities','debt',items('Liabilities'),plan.Liabilities.length)+
     section('Assumptions','gear',field('WithdrawalRate','Safe withdrawal rate','rate')+field('DebtRate','Shortfall interest','rate')+hint('Shortfalls draw from cash first, then other assets including real estate, then retirement accounts. Any uncovered amount becomes debt.'))
+  $('inputs').querySelectorAll('[data-estimate]').forEach(button=>{
+    const item=plan.Assets[button.dataset.estimate]
+    const previous=estimators.get(item)
+    if(previous)button.parentElement.replaceWith(previous)
+    else estimators.set(item,button.parentElement)
+    estimators.get(item).querySelector('button[data-estimate]').dataset.estimate=button.dataset.estimate
+  })
   document.querySelector('aside').scrollTop=top
   $('inputs').querySelectorAll('.group').forEach(group=>{
     const name=group.dataset.group
@@ -136,6 +174,8 @@ function message(msg=''){
   $('notice').textContent=msg
 }
 function error(e){
+  const match=/\basset (\d+):/.exec(e.message)
+  if(match)showAsset(Number(match[1])-1)
   message(e.message)
   if(changed!==saved)$('status').textContent='Unsaved'
 }
@@ -162,6 +202,8 @@ function checkInputs(){
   const invalid=$('inputs').querySelector('[aria-invalid="true"]')
   if(invalid){
     invalid.closest('.group').open=true
+    const row=invalid.closest('.asset-row')
+    if(row)showAsset(row.querySelector('[data-asset]').dataset.asset)
     throw new Error('Check the highlighted input. Enter a number with up to two decimal places for currency and rates.')
   }
 }
@@ -355,7 +397,13 @@ $('inputs').oninput=e=>{
       })
     }
   }
-  if(kind==='toggle'||k==='Type')renderInputs()
+  if(kind==='toggle'||k==='Type'){
+    renderInputs()
+    if(k==='Type')$('inputs').querySelector(`[data-path="${path}"]`).focus()
+  }else if(path.startsWith('Assets.')||k==='Year'){
+    const selector=k==='Year'?'[data-asset]':`[data-asset="${path.split('.')[1]}"]`
+    $('inputs').querySelectorAll(selector).forEach(b=>b.innerHTML=assetSummary(plan.Assets[b.dataset.asset]))
+  }
   notify()
 }
 $('inputs').addEventListener('focusout',e=>{
@@ -368,28 +416,38 @@ $('inputs').addEventListener('focusout',e=>{
 $('inputs').onclick=async e=>{
   const button=e.target.closest('button')
   if(!button)return
-  const {add,remove,index,estimate}=button.dataset
+  const {add,remove,index,estimate,asset}=button.dataset
+  if(asset!==undefined){
+    const open=button.getAttribute('aria-expanded')==='true'
+    const invalid=button.nextElementSibling.querySelector('[aria-invalid="true"]')
+    if(open&&invalid){invalid.focus();return}
+    toggleAsset(button,!open)
+    return
+  }
   try{
     checkInputs()
     if(add){
       const a=add==='Assets'
       plan[add].push(a?{Name:assets.equity,Type:'equity',Amount:0,Start:plan.Year,Return:800}:
         {Name:liabilities.loan,Type:'loan',Amount:0,Start:plan.Year,Duration:10,Rate:1500})
+      if(a)editingAssets.add(plan.Assets.at(-1))
     }else if(remove){
       if(!confirm(`Remove “${plan[remove][index].Name}”?`))return
       plan[remove].splice(Number(index),1)
     }else if(estimate!==undefined){
+      const pension=plan.Assets[estimate]
       const inputs=Array.from(button.parentElement.querySelectorAll('input'))
       if(!inputs.every(el=>el.reportValidity()))return
       const [earnings,years,age]=inputs.map(el=>el.valueAsNumber)
       const data=await api(`benefit?earnings=${Math.round(earnings*100)}&years=${years}&age=${age}`)
-      if(!button.isConnected)return
+      if(!plan.Assets.includes(pension)||pension.Type!=='pension')return
       checkInputs()
-      plan.Assets[estimate].Amount=data.Amount
-      plan.Assets[estimate].Start=Math.max(plan.Year,plan.Year+age-plan.People[0].Age)
+      pension.Amount=data.Amount
+      pension.Start=Math.max(plan.Year,plan.Year+age-plan.People[0].Age)
     }else return
     renderInputs()
     notify()
+    if(remove==='Assets')($('inputs').querySelector(`[data-asset="${index}"]`)||$('inputs').querySelector('[data-add="Assets"]')).focus()
     if(add)$('inputs').querySelector(`select[data-path="${add}.${plan[add].length-1}.Type"]`).focus()
   }catch(err){error(err)}
 }
