@@ -40,6 +40,7 @@ type sessionInfo struct {
 }
 
 type session struct {
+	issuing *sync.WaitGroup
 	view    string
 	expires time.Time
 	app     http.Handler
@@ -139,6 +140,7 @@ func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if logout {
+		current.issuing.Wait()
 		h.setCookie(w, "session", "", -time.Second)
 		h.setCookie(w, "flow", "", -time.Second)
 		w.WriteHeader(http.StatusNoContent)
@@ -216,7 +218,7 @@ func (h *hosted) finish(w http.ResponseWriter, r *http.Request) {
 			RemainingMS: max(0, expires.Sub(h.now()).Milliseconds())}
 	})
 	if h.origin.Scheme == "https" {
-		keyRoutes(app, owner)
+		h.keyRoutes(app, owner, token)
 	}
 	h.mu.Lock()
 	if _, ok := h.pending[key]; !ok || !h.now().Before(flow.expires) {
@@ -224,14 +226,19 @@ func (h *hosted) finish(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cancelled or expired sign-in", http.StatusBadRequest)
 		return
 	}
-	delete(h.sessions, h.cookie(r, "session"))
+	oldToken := h.cookie(r, "session")
+	old := h.sessions[oldToken]
+	delete(h.sessions, oldToken)
 	if len(h.sessions) >= maxSessions {
 		h.mu.Unlock()
 		http.Error(w, "too many sessions", http.StatusTooManyRequests)
 		return
 	}
-	h.sessions[token] = session{view: view, expires: expires, app: app}
+	h.sessions[token] = session{view: view, expires: expires, app: app, issuing: new(sync.WaitGroup)}
 	h.mu.Unlock()
+	if old.issuing != nil {
+		old.issuing.Wait()
+	}
 	h.setCookie(w, "session", token, h.ttl)
 	// End the cross-site navigation chain before requesting the private UI.
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

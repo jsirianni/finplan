@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"finplan/internal/finance"
 	"finplan/internal/storage"
@@ -180,4 +182,64 @@ func TestAPIKeyBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkBearer(t, anon.handler, r, 500, nil)
+}
+
+type pendingKeyBody struct {
+	*strings.Reader
+	interrupt func()
+}
+
+func (b pendingKeyBody) Read(p []byte) (int, error) {
+	b.interrupt()
+	return b.Reader.Read(p)
+}
+
+func TestPendingKeyCreation(t *testing.T) {
+	for _, action := range []string{"logout", "replace", "expire"} {
+		t.Run(action, func(t *testing.T) {
+			h := testServer(t)
+			now := time.Now()
+			h.now = func() time.Time { return now }
+			anon := client{t: t, handler: boundary(h.serve)}
+			alice := anon.login("alice")
+			existing := issue(t, alice, "Existing")
+			now = now.Add(time.Minute)
+			other := anon.login("alice")
+			interrupt := sync.OnceFunc(func() {
+				switch action {
+				case "logout":
+					alice.api("POST", "logout", nil, 204, nil)
+				case "replace":
+					flow, cb := alice.start()
+					r := httptest.NewRequest("GET", origin+cb+"bob", nil)
+					r.AddCookie(alice.cookie)
+					r.AddCookie(flow.cookie)
+					w := httptest.NewRecorder()
+					anon.handler.ServeHTTP(w, r)
+					if w.Code != 200 {
+						t.Fatal(w.Code)
+					}
+				case "expire":
+					now = now.Add(h.ttl - time.Minute)
+				}
+			})
+			r := httptest.NewRequest("POST", origin+base+"api-keys", pendingKeyBody{strings.NewReader(`{"Name":"Pending"}`), interrupt})
+			r.AddCookie(alice.cookie)
+			r.Header.Set("Origin", origin)
+			r.Header.Set("X-Finplan-View", alice.view)
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			anon.handler.ServeHTTP(w, r)
+			if w.Code != 401 || strings.Contains(w.Body.String(), "Secret") {
+				t.Fatal("expected rejection without a secret", w.Code)
+			}
+			alice.api("GET", "session", nil, 401, nil)
+			var keys []storage.APIKey
+			other.api("GET", "api-keys", nil, 200, &keys)
+			if len(keys) != 1 || keys[0] != existing.APIKey {
+				t.Fatal(keys)
+			}
+			checkBearer(t, anon.handler, bearerRequest("GET", base+"plans", existing.Secret, nil), 200, nil)
+		})
+	}
 }

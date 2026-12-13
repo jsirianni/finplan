@@ -28,7 +28,7 @@ func TestAPIKeyPersistence(t *testing.T) {
 		if prefs(t, owner) != settings {
 			t.Fatal("lost preferences on upgrade")
 		}
-		meta, secret, err := owner.CreateAPIKey(ctx, "  Example  ")
+		meta, secret, err := owner.CreateAPIKey(ctx, "  Example  ", func() error { return nil })
 		check(t, err)
 		if meta.Name != "Example" || meta.CreatedAt.IsZero() || !strings.HasPrefix(secret, strings.TrimSuffix(meta.Masked, "…")) {
 			t.Fatal("invalid metadata")
@@ -64,7 +64,7 @@ func TestAPIKeyPersistence(t *testing.T) {
 func TestAPIKeyFailure(t *testing.T) {
 	db := mustOpen(t, ":memory:")
 	ctx := t.Context()
-	_, _, err := db.CreateAPIKey(ctx, "  ")
+	_, _, err := db.CreateAPIKey(ctx, "  ", func() error { return nil })
 	expect(t, err, ErrInvalid)
 	runSQL(t, db.db, "INSERT INTO api_keys VALUES ('id','local','name','bad time','digest')")
 	if _, err := db.APIKeys(ctx); err == nil {
@@ -74,7 +74,7 @@ func TestAPIKeyFailure(t *testing.T) {
 	if _, err := db.APIKeys(ctx); err == nil {
 		t.Fatal("expected query error")
 	}
-	if _, secret, err := db.CreateAPIKey(ctx, "Example"); err == nil || secret != "" {
+	if _, secret, err := db.CreateAPIKey(ctx, "Example", func() error { return nil }); err == nil || secret != "" {
 		t.Fatal("issued a key on failed insert")
 	}
 	if _, err := db.ForAPIKey(ctx, "invalid"); err == nil {
@@ -89,5 +89,20 @@ func TestAPIKeyMigrationFailure(t *testing.T) {
 	check(t, db.Close())
 	if _, err := Open(path); err == nil {
 		t.Fatal("expected conflicting table to prevent migration")
+	}
+}
+
+func TestRejectKeyBeforeCommit(t *testing.T) {
+	db, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, secret, err := db.CreateAPIKey(t.Context(), "Pending", func() error { return ErrInvalid })
+	if err != ErrInvalid || secret != "" {
+		t.Fatal("issued a rejected key")
+	}
+	if keys, err := db.APIKeys(t.Context()); err != nil || len(keys) != 0 {
+		t.Fatal(keys, err)
 	}
 }

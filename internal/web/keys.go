@@ -10,14 +10,34 @@ import (
 	"finplan/internal/storage"
 )
 
+var errSessionExpired = errors.New("sign in required")
+
 // keyRoutes is mounted only on an HTTPS browser session's mux.
-func keyRoutes(mux routeRegistrar, owner *storage.Store) {
+func (h *hosted) keyRoutes(mux routeRegistrar, owner *storage.Store, token string) {
 	const path = base + "api-keys"
 	mux.HandleFunc("GET "+path, endpoint(func(r *http.Request) (any, error) {
 		return owner.APIKeys(r.Context())
 	}))
 	mux.HandleFunc("POST "+path, body(func(r *http.Request, input struct{ Name string }) (any, error) {
-		meta, secret, err := owner.CreateAPIKey(r.Context(), input.Name)
+		// Register after decoding. Removal prevents further registrations,
+		// and logout/replacement wait only on this session, outside h.mu.
+		h.mu.Lock()
+		current, ok := h.sessions[token]
+		if !ok || !h.now().Before(current.expires) {
+			h.mu.Unlock()
+			return nil, errSessionExpired
+		}
+		current.issuing.Add(1)
+		h.mu.Unlock()
+		defer current.issuing.Done()
+		meta, secret, err := owner.CreateAPIKey(r.Context(), input.Name, func() error {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if _, ok := h.sessions[token]; !ok || !h.now().Before(current.expires) {
+				return errSessionExpired
+			}
+			return nil
+		})
 		return struct {
 			storage.APIKey
 			Secret string
