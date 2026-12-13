@@ -42,6 +42,7 @@ type Store struct {
 	db          *sql.DB
 	owner       string
 	authVersion int64
+	limits      Limits
 }
 
 // Summary identifies a plan and its latest revision in the plan list.
@@ -98,7 +99,7 @@ func open(driver, dsn string) (*Store, error) {
 	}
 	// Serialize SQLite transactions and support :memory:.
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, owner: "local"}
+	s := &Store{db: db, owner: "local", limits: DefaultLimits()}
 	ctx := context.Background()
 	if err = s.transact(ctx, nil, func(tx *sql.Tx) error { return migrate(ctx, tx) }); err != nil {
 		return nil, fmt.Errorf("initialize database: %w", errors.Join(err, db.Close()))
@@ -166,7 +167,7 @@ func (s *Store) ForIdentity(ctx context.Context, provider, issuer, subject strin
 	if provider == "" || provider == "local" || issuer == "" || subject == "" {
 		return nil, fmt.Errorf("%w: incomplete or reserved identity", ErrInvalid)
 	}
-	scoped := &Store{db: s.db}
+	scoped := &Store{db: s.db, limits: s.limits}
 	err := s.transact(ctx, nil, func(tx *sql.Tx) error {
 		var err error
 		scoped.owner, err = user(ctx, tx, rand.Text(), provider, issuer, subject)
@@ -271,7 +272,18 @@ func (s *Store) Duplicate(ctx context.Context, id, name string) (finance.Plan, e
 }
 
 func (s *Store) create(ctx context.Context, p finance.Plan, name string) (finance.Plan, error) {
-	err := s.transact(ctx, nil, func(tx *sql.Tx) error {
+	// The selection lock serializes creates and duplicates across connections.
+	// A separate statement sees the previous writer's commit on PostgreSQL.
+	err := s.withSelectionLock(ctx, func(tx *sql.Tx) error {
+		if s.owner != "local" {
+			var full bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM plans WHERE owner_id=$1 LIMIT 1 OFFSET $2)`, s.owner, s.limits.Plans-1).Scan(&full); err != nil {
+				return err
+			}
+			if full {
+				return ErrPlanLimit
+			}
+		}
 		var err error
 		p, err = insert(ctx, tx, s.owner, p, name)
 		return err

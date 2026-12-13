@@ -53,6 +53,17 @@ func (s *Store) CreateAPIKey(ctx context.Context, name string, authorize func() 
             WHERE id=$1 AND NOT suspended AND auth_version=$2 RETURNING id`, s.owner, s.authVersion).Scan(&idCheck); err != nil {
 			return accessResult(err)
 		}
+		// The owner row is locked above, so competing issuers cannot
+		// both consume the last slot, even across server processes.
+		if s.owner != "local" {
+			var full bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM api_keys WHERE owner_id=$1 LIMIT 1 OFFSET $2)`, s.owner, s.limits.Keys-1).Scan(&full); err != nil {
+				return err
+			}
+			if full {
+				return ErrKeyLimit
+			}
+		}
 		_, err := tx.ExecContext(ctx, "INSERT INTO api_keys (id,owner_id,name,created_at,verifier) VALUES ($1,$2,$3,$4,$5)", id, s.owner, name, created, verifier(secret))
 		if err != nil {
 			return err
@@ -65,9 +76,14 @@ func (s *Store) CreateAPIKey(ctx context.Context, name string, authorize func() 
 	return keyInfo(id, name, created), secret, nil
 }
 
-// APIKeys lists this owner's keys, newest first.
+// APIKeys returns the first page of this owner's keys.
 func (s *Store) APIKeys(ctx context.Context) ([]APIKey, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id,name,created_at FROM api_keys WHERE owner_id=$1 ORDER BY created_at DESC,id", s.owner)
+	return s.APIKeysPage(ctx, 0)
+}
+
+// APIKeysPage returns at most PageSize active keys, newest first.
+func (s *Store) APIKeysPage(ctx context.Context, offset int) ([]APIKey, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id,name,created_at FROM api_keys WHERE owner_id=$1 ORDER BY created_at DESC,id LIMIT $2 OFFSET $3", s.owner, PageSize, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +111,7 @@ func (s *Store) RevokeAPIKey(ctx context.Context, id string) error {
 
 // ForAPIKey resolves the owner on every request, without a credential cache.
 func (s *Store) ForAPIKey(ctx context.Context, secret string) (*Store, error) {
-	scoped := &Store{db: s.db}
+	scoped := &Store{db: s.db, limits: s.limits}
 	err := s.db.QueryRowContext(ctx, `SELECT u.id,u.auth_version FROM api_keys k JOIN users u ON k.owner_id=u.id
         WHERE k.verifier=$1 AND NOT u.suspended`, verifier(secret)).Scan(&scoped.owner, &scoped.authVersion)
 	if errors.Is(err, sql.ErrNoRows) {

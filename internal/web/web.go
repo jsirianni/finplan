@@ -10,6 +10,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -23,7 +24,7 @@ var files embed.FS
 
 // PlanStore keeps request handling independent of the database driver and migrations.
 type PlanStore interface {
-	List(context.Context) ([]storage.Summary, error)
+	ListPage(context.Context, int) ([]storage.Summary, error)
 	Get(context.Context, string) (finance.Plan, error)
 	Create(context.Context, string) (finance.Plan, error)
 	Duplicate(context.Context, string, string) (finance.Plan, error)
@@ -102,9 +103,31 @@ func browserRoutes(mux routeRegistrar, store PlanStore, info func() sessionInfo)
 
 const base = "/api/v1/"
 
+func pageOffset(r *http.Request) (int, error) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return 0, fmt.Errorf("%w: malformed list query", storage.ErrInvalid)
+	}
+	values, ok := query["offset"]
+	if !ok {
+		return 0, nil
+	}
+	n, err := strconv.ParseUint(values[0], 10, 31)
+	if err != nil || len(values) != 1 {
+		return 0, fmt.Errorf("%w: offset must be a single nonnegative integer", storage.ErrInvalid)
+	}
+	return int(n), nil
+}
+
 // Only these routes are shared between browser sessions and API keys.
 func dataRoutes(mux routeRegistrar, store PlanStore) {
-	mux.HandleFunc("GET "+base+"plans", endpoint(func(r *http.Request) (any, error) { return store.List(r.Context()) }))
+	mux.HandleFunc("GET "+base+"plans", endpoint(func(r *http.Request) (any, error) {
+		offset, err := pageOffset(r)
+		if err != nil {
+			return nil, err
+		}
+		return store.ListPage(r.Context(), offset)
+	}))
 	mux.HandleFunc("GET "+base+"plans/{id}", endpoint(func(r *http.Request) (any, error) { return store.Get(r.Context(), r.PathValue("id")) }))
 	mux.HandleFunc("DELETE "+base+"plans/{id}", endpoint(func(r *http.Request) (any, error) { return nil, store.Delete(r.Context(), r.PathValue("id")) }))
 	type named struct{ Name string }
@@ -183,7 +206,7 @@ func endpoint(fn func(*http.Request) (any, error)) http.HandlerFunc {
 				code, msg = http.StatusBadRequest, err.Error()
 			case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrAPIKeyNotFound):
 				code, msg = http.StatusNotFound, err.Error()
-			case errors.Is(err, storage.ErrConflict):
+			case errors.Is(err, storage.ErrConflict), errors.Is(err, storage.ErrPlanLimit), errors.Is(err, storage.ErrKeyLimit):
 				code, msg = http.StatusConflict, err.Error()
 			}
 			w.WriteHeader(code)

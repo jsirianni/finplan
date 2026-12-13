@@ -16,7 +16,11 @@ var errSessionExpired = errors.New("sign in required")
 func (h *hosted) keyRoutes(mux routeRegistrar, owner *storage.Store, token string) {
 	const path = base + "api-keys"
 	mux.HandleFunc("GET "+path, endpoint(func(r *http.Request) (any, error) {
-		return owner.APIKeys(r.Context())
+		offset, err := pageOffset(r)
+		if err != nil {
+			return nil, err
+		}
+		return owner.APIKeysPage(r.Context(), offset)
 	}))
 	mux.HandleFunc("POST "+path, body(func(r *http.Request, input struct{ Name string }) (any, error) {
 		// Register after decoding. Removal prevents further registrations,

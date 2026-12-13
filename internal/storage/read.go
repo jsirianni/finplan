@@ -7,9 +7,14 @@ import (
 	"finplan/internal/finance"
 )
 
-// List returns plan summaries ordered by name and ID.
+// List returns the first page of plan summaries.
 func (s *Store) List(ctx context.Context) ([]Summary, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id,name,revision FROM plans WHERE owner_id=$1 ORDER BY name,id", s.owner)
+	return s.ListPage(ctx, 0)
+}
+
+// ListPage returns at most PageSize plans ordered by name and ID.
+func (s *Store) ListPage(ctx context.Context, offset int) ([]Summary, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id,name,revision FROM plans WHERE owner_id=$1 ORDER BY name,id LIMIT $2 OFFSET $3", s.owner, PageSize, offset)
 	return collect(rows, err, func(x *Summary) error { return rows.Scan(&x.ID, &x.Name, &x.Revision) })
 }
 

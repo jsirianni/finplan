@@ -334,6 +334,7 @@ function showAccount(){
   window.addEventListener('pagehide',()=>{document.documentElement.hidden=true})
   window.addEventListener('pageshow',e=>{if(e.persisted)leave()})
 }
+const pageSize=100
 function setupKeys(){
   const dialog=$('keys'), form=$('key-form'), list=$('key-list')
   const clearSecret=()=>{
@@ -363,12 +364,20 @@ function setupKeys(){
     }
     return row
   }
+  async function moreKeys(){
+    const offset=list.childElementCount
+    const page=await api(offset?'api-keys?offset='+offset:'api-keys')
+    list.append(...page.map(keyRow))
+    $('more-keys').hidden=page.length<pageSize
+  }
+  $('more-keys').onclick=()=>run(moreKeys)
   $('manage-keys').hidden=false
   $('manage-keys').onclick=()=>{
     $('manage').open=false
     list.replaceChildren()
+    $('more-keys').hidden=true
     dialog.showModal()
-    run(async()=>list.replaceChildren(...(await api('api-keys')).map(keyRow)))
+    run(moreKeys)
   }
   form.onsubmit=e=>{
     e.preventDefault()
@@ -512,6 +521,10 @@ async function load(p){
   for(const item of [...plan.Assets,...plan.Liabilities])setStart(item,item.Start)
   changed=saved=0
   expanded.clear()
+  // The saved selection or a newly created plan can be beyond the first page.
+  if(!Array.from($('plans').options).some(option=>option.value===p.ID)){
+    $('plans').prepend(new Option(p.Name,p.ID))
+  }
   $('plans').value=p.ID
   prefs.Selected=p.ID
   renderInputs()
@@ -519,10 +532,22 @@ async function load(p){
   // Retain the new selection even when its preview needs a retry.
   await preview().catch(error)
 }
-async function refresh(){
-  const list=await api('plans')
-  $('plans').replaceChildren(...list.map(p=>new Option(p.Name,p.ID)))
-  document.querySelector('[data-action="delete"]').disabled=list.length<=1
+let planOffset=0
+async function refresh(offset=0){
+  const list=await api(offset?'plans?offset='+offset:'plans')
+  const select=$('plans')
+  if(!offset){
+    select.replaceChildren()
+    document.querySelector('[data-action="delete"]').disabled=list.length<=1
+  }else{
+    select.lastElementChild.remove()
+  }
+  // Count server rows separately from the extra option for an off-page plan.
+  const known=new Set(Array.from(select.options,option=>option.value))
+  for(const p of list)if(!known.has(p.ID))select.add(new Option(p.Name,p.ID))
+  planOffset=offset+list.length
+  if(list.length===pageSize)select.add(new Option('Load more plans…',''))
+  if(offset)select.value=plan.ID
   return list
 }
 async function lock(fn){
@@ -543,6 +568,7 @@ async function lock(fn){
   }
 }
 $('plans').onchange=e=>lock(async()=>{
+  if(!e.target.value)return refresh(planOffset)
   const next=await api('plans/'+e.target.value)
   await load(next)
   await persistPrefs()

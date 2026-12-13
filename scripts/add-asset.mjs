@@ -22,19 +22,24 @@ async function discover() {
   const operations = new Map()
   for (const [path, item] of Object.entries(paths)) {
     for (const [verb, operation] of Object.entries(item)) {
-      if (operation.operationId) operations.set(operation.operationId, { method: verb.toUpperCase(), path })
+      if (operation.operationId) operations.set(operation.operationId, {
+        method: verb.toUpperCase(), path,
+        supportsOffset: operation.parameters?.some(p => p.in === 'query' && p.name === 'offset')
+      })
     }
   }
   return operations
 }
 
-async function request(operations, name, plan) {
+async function request(operations, name, plan, offset = 0) {
   const { method, path } = operations.get(name)
   // Send credentials only to the configured Finplan origin.
   if (!path.startsWith('/api/v1/')) stop('Unexpected API path.')
   const headers = { Authorization: 'Bearer ' + key }
   if (plan) headers['Content-Type'] = 'application/json'
-  const response = await fetch(origin + path.replace('{id}', encodeURIComponent(id)), {
+  const url = new URL(origin + path.replace('{id}', encodeURIComponent(id)))
+  if (offset) url.searchParams.set('offset', offset)
+  const response = await fetch(url, {
     method, headers, body: JSON.stringify(plan), redirect: 'error', signal: AbortSignal.timeout(30000)
   })
   if (response.status === 409) {
@@ -46,12 +51,27 @@ async function request(operations, name, plan) {
 
 async function main() {
   const operations = await discover()
-  const plans = await request(operations, 'listPlans')
+  const plans = []
+  const { supportsOffset } = operations.get('listPlans')
+  const seen = new Set()
+  const pageSize = 100
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await request(operations, 'listPlans', undefined, offset)
+    for (const { ID, Name } of page) {
+      if (seen.has(ID)) stop('Server returned a repeated plan ID. Check pagination and retry the listing.')
+      seen.add(ID)
+      if (!id) plans.push({ ID, Name })
+    }
+    if (id && seen.has(id)) break
+    if (!supportsOffset || page.length < pageSize) {
+      if (id) stop('FINPLAN_PLAN_ID is not in your plan list.')
+      break
+    }
+  }
   if (!id) {
-    console.log(JSON.stringify(plans.map(({ ID, Name }) => ({ ID, Name })), null, 2))
+    console.log(JSON.stringify(plans, null, 2))
     return
   }
-  if (!plans.some(p => p.ID === id)) stop('FINPLAN_PLAN_ID is not in your plan list.')
 
   const plan = await request(operations, 'getPlan')
   // Amounts are cents and rates are basis points. Start in the plan's first year.

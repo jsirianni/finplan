@@ -29,7 +29,7 @@ func OpenPostgres(raw string) (*Store, error) {
 		_ = db.Close() // Keep the original failure and redact driver details.
 		return nil, errors.New("cannot connect to PostgreSQL: check FINPLAN_DB_URL, credentials, TLS and network access")
 	}
-	s := &Store{db: db, owner: "local"}
+	s := &Store{db: db, owner: "local", limits: DefaultLimits()}
 	if err := s.transact(ctx, nil, func(tx *sql.Tx) error {
 		// Serialize even the first CREATE TABLE across concurrent app starts.
 		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext('finplan.schema_migrations'))"); err != nil {
