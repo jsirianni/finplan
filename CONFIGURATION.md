@@ -51,6 +51,35 @@ See [authentication and quotas](AUTHENTICATION.md) for Google sign-in, session l
 | `FINPLAN_DATABASE_PATH` | SQLite file path in a writable directory. Avoid URI syntax and query parameters. `:memory:` is temporary. | Optional if the OS user config directory is available. Defaults to `finplan/finplan.db` under that directory. Flag `--database-path` | `/data/finplan.db` |
 | `FINPLAN_SERVER_PUBLIC_URL` | Browser HTTP or HTTPS origin with optional port and trailing slash. No credentials, paths, query or fragment. | Required for any bind address other than `127.0.0.1`. Otherwise accepts HTTP on localhost or 127.0.0.1 at the actual port. Setting this replaces both defaults. | `http://127.0.0.1:9090` |
 
+## Server logging
+
+Finplan sends lifecycle events to stdout and failures and warnings to stderr by default. To write all server events to one rotating file, set `logging.output` to `file` and supply a path. The standalone application has no default log file path. Use a private directory and a separate log file for each running server. Keep configuration and database files separate from logs and backups.
+
+```yaml
+logging:
+  output: file
+  file:
+    path: /var/log/finplan/finplan.log
+    rotation:
+      max_size_mb: 100
+      max_backups: 7
+      max_age_days: 30
+      compress: true
+```
+
+| YAML key | Flag | Environment variable | Default |
+| --- | --- | --- | --- |
+| `logging.output` | `--logging-output` | `FINPLAN_LOGGING_OUTPUT` | `stdio` |
+| `logging.file.path` | `--logging-file-path` | `FINPLAN_LOGGING_FILE_PATH` | Required for file output |
+| `logging.file.rotation.max_size_mb` | `--logging-file-rotation-max-size-mb` | `FINPLAN_LOGGING_FILE_ROTATION_MAX_SIZE_MB` | 100 MiB |
+| `logging.file.rotation.max_backups` | `--logging-file-rotation-max-backups` | `FINPLAN_LOGGING_FILE_ROTATION_MAX_BACKUPS` | 7 files |
+| `logging.file.rotation.max_age_days` | `--logging-file-rotation-max-age-days` | `FINPLAN_LOGGING_FILE_ROTATION_MAX_AGE_DAYS` | 30 days |
+| `logging.file.rotation.compress` | `--logging-file-rotation-compress` | `FINPLAN_LOGGING_FILE_ROTATION_COMPRESS` | `true` |
+
+Rotation uses UTC timestamps. Size and backup count accept positive integers through 2,147,483,647. Retention accepts 1–106,751 days. Backups exceeding either limit are removed asynchronously. Compression accepts `true` or `false` and uses gzip. Finplan creates missing parent directories. The account running the service needs permission to create, rename and remove files in the log directory.
+
+A configuration or file initialization failure is reported on stderr and stops startup. Later write failures produce a sanitized stderr diagnostic. CLI help and the `owner` commands always use the console.
+
 ## Run in a container
 
 The image binds to all IPv4 interfaces. For any non-loopback listener choose `FINPLAN_AUTH_MODE=google` with [Google settings](AUTHENTICATION.md), or explicitly accept a shared account with `FINPLAN_AUTH_MODE=local`. The latter logs a warning at startup. Set `IMAGE` to that image reference. Mount a directory writable by the container user and reuse the volume when replacing the container.

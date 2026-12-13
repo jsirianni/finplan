@@ -13,19 +13,25 @@ import (
 
 // These paths are the single source for the YAML vocabulary, CLI and env bindings.
 var options = map[string]string{ // #nosec G101 -- CLI help strings, no credentials.
-	"database.driver":           "sqlite or postgres",
-	"database.path":             "SQLite file path",
-	"database.url":              "PostgreSQL URL (prefer a secret store)",
-	"server.bind":               "IPv4 listen address (default 127.0.0.1)",
-	"server.port":               "TCP port (default 8080, 0 selects a free port)",
-	"server.public_url":         "external HTTP or HTTPS origin",
-	"auth.mode":                 "local or google",
-	"auth.google.client_id":     "Google OAuth client ID",
-	"auth.google.client_secret": "Google OAuth client secret (prefer a secret store)",
-	"auth.session_ttl":          "Google session lifetime (default 12h)",
-	"auth.login_proxy":          "trusted proxy IPv4 address",
-	"limits.max_plans":          "plans per hosted owner (default 50)",
-	"limits.max_api_keys":       "active keys per hosted owner (default 10)",
+	"logging.output":                     "stdio or file (default stdio)",
+	"logging.file.path":                  "log file path (required for file output)",
+	"logging.file.rotation.max_size_mb":  "maximum size in MiB (default 100)",
+	"logging.file.rotation.max_backups":  "maximum number of backups (default 7)",
+	"logging.file.rotation.max_age_days": "maximum backup age in days (default 30)",
+	"logging.file.rotation.compress":     "gzip rotated log files (default true)",
+	"database.driver":                    "sqlite or postgres",
+	"database.path":                      "SQLite file path",
+	"database.url":                       "PostgreSQL URL (prefer a secret store)",
+	"server.bind":                        "IPv4 listen address (default 127.0.0.1)",
+	"server.port":                        "TCP port (default 8080, 0 selects a free port)",
+	"server.public_url":                  "external HTTP or HTTPS origin",
+	"auth.mode":                          "local or google",
+	"auth.google.client_id":              "Google OAuth client ID",
+	"auth.google.client_secret":          "Google OAuth client secret (prefer a secret store)",
+	"auth.session_ttl":                   "Google session lifetime (default 12h)",
+	"auth.login_proxy":                   "trusted proxy IPv4 address",
+	"limits.max_plans":                   "plans per hosted owner (default 50)",
+	"limits.max_api_keys":                "active keys per hosted owner (default 10)",
 }
 
 func flagName(path string) string {
