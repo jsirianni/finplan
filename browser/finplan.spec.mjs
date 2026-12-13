@@ -21,6 +21,7 @@ async function enterExample(page) {
   await expand('Retirement')
   await field('RetirementSpending').fill('53000')
   await expand('Assets')
+  await page.locator('[data-asset="0"]').click()
   await field('Assets.0.Amount').fill('64500')
   await field('Assets.0.Return').fill('5.8')
   await expect(page.getByRole('status')).toHaveText('Saved')
