@@ -1,0 +1,7 @@
+/finplan
+/finplan.exe
+/*.db*
+/coverage.*
+/dist/
+*.test
+*.sqlite*

@@ -1,0 +1,568 @@
+
+'use strict'
+
+const $ = id => document.getElementById(id)
+const panel=document.querySelector('.panel-title')
+const media=window.matchMedia('(max-width:820px)')
+function mobilePanel(){
+  if(media.matches){
+    panel.setAttribute('role','button')
+    panel.setAttribute('aria-expanded',panel.parentElement.classList.contains('visible'))
+    panel.tabIndex=0
+  }else{
+    for(const attr of ['role','aria-expanded','tabindex'])panel.removeAttribute(attr)
+  }
+}
+panel.onclick=()=>{
+  if(!media.matches)return
+  panel.parentElement.classList.toggle('visible')
+  mobilePanel()
+}
+panel.onkeydown=e=>{
+  if([' ','Enter'].includes(e.key)){e.preventDefault();panel.click()}
+}
+media.addEventListener('change',mobilePanel)
+mobilePanel()
+const html = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const money = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0})
+const exact = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'})
+const usd = cents => money.format(cents/100)
+const full = cents => exact.format(cents/100)
+const glyphs = {
+  moon:'M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z',
+  sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2',
+  plus:'M5 12h14M12 5v14',
+  more:'M5 12h.4m6.5 0h.4m6.5 0h.4',
+  sliders:'M3 5h4m4 0h10M9 3v4M3 12h11m4 0h3M16 10v4M3 19h4m4 0h10M9 17v4',
+  down:'m6 9 6 6 6-6', check:'m4 12 5 5L20 6',
+  close:'M6 6l12 12M18 6 6 18', home:'M3 11l9-8 9 8M5 10v11h14V10M10 21v-7h4v7',
+  trend:'M3 18 10 11l4 4 7-9m-6 0h6v6',
+  flag:'M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0',
+  palm:'M11 21c5-6 1-12 1-12m0 0c-4-2-6 4-9 2 1-4 5-6 9-2Zm0 0c3-4 8-2 9 2-4-1-5 2-9-2ZM12 9c-4-2-4-5-8-6 6-2 9 1 8 6Zm0 0c2-6 4-7 8-6-4 2-3 4-8 6ZM4 21h16',
+  wallet:'M21 8H6a3 3 0 0 1-3-3v13a2 2 0 0 0 2 2h16ZM3 5q0-2 3-2h12v5M21 12h-6v4h6',
+  debt:'M3 5h18v14H3ZM3 10h18M6 15h4',
+  gear:'M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0ZM12 7v5l4 2',
+  target:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z'
+}
+function icon(name){
+  return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="${name==='more'?3.5:1.8}" aria-hidden="true"><path d="${glyphs[name]}"/></svg>`
+}
+document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon))
+
+let plan, prefs, result, view='wealth', changed=0, saved=0, timer, busy=false, saving, previewID=0
+const assets = {equity:'Equities',cash:'Cash',property:'Real estate',crypto:'Cryptocurrency',bonds:'Bonds',retirement:'Retirement',inheritance:'Inheritance',pension:'Social Security / pension'}
+const returns = {cash:300,equity:800,property:400,crypto:1000,bonds:450,retirement:700,inheritance:600,pension:0}
+const liabilities = {loan:'Loan',mortgage:'Mortgage',expense:'Large expense',transfer:'Wealth transfer'}
+const states = 'AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY'.split(' ')
+// Track expanded sections across edits and plan changes.
+const sectionOpen = new Set(['Household','Accumulation'])
+const expanded = new Set()
+function section(name, symbol, content, badge=''){
+  return `<details class="group" data-group="${name}" ${sectionOpen.has(name)?'open':''}><summary>${icon(symbol)}${name}<span>${badge}</span>${icon('down')}</summary><div class="fields">${content}</div></details>`
+}
+function ownerOf(path){
+  let keys=path.split('.'), key=keys.pop()
+  return [keys.reduce((obj,k)=>obj[k],plan),key]
+}
+function field(path,label,kind='int',options){
+  const [obj,k]=ownerOf(path)
+  const money=kind==='usd', rate=kind==='rate'
+  const attr=`data-path="${path}" data-kind="${kind}"`
+  if(kind==='toggle')return `<label class="toggle">${label}<input type="checkbox" ${attr} ${obj[k]?'checked':''}></label>`
+  if(kind==='select')return `<label>${label}<select ${attr}>${Object.entries(options).map(([id,text])=>`<option value="${id}" ${obj[k]===id?'selected':''}>${text}</option>`).join('')}</select></label>`
+  const v=kind==='age'?obj[k]-plan.Year+plan.People[0].Age:rate||money?obj[k]/100:obj[k]
+  return `<label>${label}<span class="control">${money?'<b>$</b>':''}<input ${attr} ${kind==='text'?'maxlength="100"':'inputmode="decimal"'} value="${html(money?v.toLocaleString('en-US',{maximumFractionDigits:2}):v)}">${rate?'<b>%</b>':''}</span></label>`
+}
+const pair=(a,b)=>`<div class="pair">${a}${b}</div>`
+const hint=t=>`<small>${t}</small>`
+function items(key){
+  const asset=key==='Assets', label=asset?'asset':'liability'
+  const contents=plan[key].map((item,i)=>{
+    const path=key+'.'+i+'.'
+    const f=(k,...args)=>field(path+k,...args)
+    const loan=['loan','mortgage'].includes(item.Type)
+    const pension=item.Type==='pension'
+    return `<article>
+      <div class="row"><strong>${asset?'Asset':'Liability'} ${i+1}</strong><button class="icon" data-remove="${key}" data-index="${i}" aria-label="Remove ${label} ${i+1}">${icon('close')}</button></div>
+      ${f('Type','Type','select',asset?assets:liabilities)}${f('Name','Name','text')}
+      ${pair(f('Start','Start year'),f('Start','At age','age'))}
+      ${asset?pair(f('Amount',pension?'Annual income':'Amount','usd'),pension?'':f('Return','Annual return','rate')):pair(f('Amount',loan?'Principal':'Annual amount','usd'),f('Rate',loan?'Interest':'Annual growth','rate'))+f('Duration','Duration in years')+hint(`Through ${item.Start+item.Duration-1}, inclusive`)}
+      ${pension?`<details><summary>Estimate Social Security</summary>
+       <label>Average annual earnings ($)<input type="number" value="0" min="0" step="0.01"></label>
+       ${pair('<label>Years worked<input type="number" value="35" min="0" max="80"></label>','<label>Claim age<input type="number" min="62" max="70" value="67"></label>')}
+       <button data-estimate="${i}">Use estimate</button>
+       ${hint('Approximate annual benefit in today’s dollars. Check the start year after applying.')}</details>`:''}
+      ${item.Type==='inheritance'?hint('Inflation-adjusted from today’s dollars at the start year.'):''}
+    </article>`
+  }).join('')
+  return contents+`<button class="add" data-add="${key}">${icon('plus')}Add ${label}</button>`
+}
+function renderInputs(){
+  const top=document.querySelector("aside").scrollTop
+  const joint=plan.People.length===2
+  const people=fn=>plan.People.map((_,i)=>(joint?`<strong>${i?'Partner':'You'}</strong>`:'')+fn((k,...args)=>field('People.'+i+'.'+k,...args))).join('')
+  const current=field('People.0.Age',joint?'Your age':'Current age')
+  const year=field('Year','Start year')
+  $('inputs').innerHTML=
+    section('Household','home',`<label class="toggle">Joint planning<input type="checkbox" data-joint ${joint?'checked':''}></label>`+
+      (joint?pair(current,field('People.1.Age','Partner age')):pair(current,field('LifeAge','Life expectancy')))+
+      (joint?pair(year,field('LifeAge','Life expectancy')):pair(year,field('Inflation','Inflation','rate')))+
+      (joint?field('Inflation','Inflation','rate'):'')+
+      field('Gross','Use gross income','toggle')+
+      (plan.Gross?field('State','US state','select',{'':'Default (5%)',...Object.fromEntries(states.map(s=>[s,s]))})+hint(`Estimated federal, state and payroll taxes · ${joint?'Married filing jointly':'Single'}`):hint('Enter income after taxes.'))) +
+    section('Accumulation','trend',people(f=>pair(f('Income','Annual income','usd'),f('Growth','Income growth','rate')))+field('Spending','Annual spending','usd'))+
+    section('Financial independence','flag',field('FIEnabled','Include FI phase','toggle')+
+      (plan.FIEnabled?people(f=>pair(f('FIAge','FI age'),f('FIIncome','Annual income','usd')))+field('FISpending','Annual spending','usd'):hint('Go straight to retirement. FI readiness is still calculated.')),plan.FIEnabled?'On':'Off')+
+    section('Retirement','palm',people(f=>pair(f('RetirementAge','Retire at age'),f('RetirementIncome','Annual income','usd')))+field('RetirementSpending','Annual spending','usd')+hint('Enter income and spending in today’s dollars.'))+
+    section('Assets','wallet',hint('Enter the value at the start year. Add purchases and loans separately.')+items('Assets'),plan.Assets.length)+
+    section('Liabilities','debt',items('Liabilities'),plan.Liabilities.length)+
+    section('Assumptions','gear',field('WithdrawalRate','Safe withdrawal rate','rate')+field('DebtRate','Shortfall interest','rate')+hint('Shortfalls draw from cash first, then other assets including real estate, then retirement accounts. Any uncovered amount becomes debt.'))
+  document.querySelector('aside').scrollTop=top
+  $('inputs').querySelectorAll('.group').forEach(group=>{
+    const name=group.dataset.group
+    group.ontoggle=()=>{if(group.isConnected)sectionOpen[group.open?'add':'delete'](name)}
+  })
+}
+
+async function api(path,method='GET',body){
+  const r=await fetch('/api/v1/'+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+  if(r.status===204)return
+  const value=await r.json()
+  if(!r.ok)throw new Error(value.error||'Unable to complete request.')
+  return value
+}
+function message(msg=''){
+  $('notice').hidden=!msg
+  $('notice').textContent=msg
+}
+function error(e){
+  message(e.message)
+  if(changed!==saved)$('status').textContent='Unsaved'
+}
+function renderStatus(){
+  $('status').innerHTML=changed===saved?icon('check')+' Saved':'Editing…'
+}
+function notify(){
+  changed++
+  renderStatus()
+  clearTimeout(timer)
+  timer=setTimeout(()=>flush().catch(error),350)
+}
+async function preview(){
+  checkInputs()
+  const request=++previewID, rev=changed
+  const data=await api('project?real='+prefs.Real,'POST',plan)
+  if(request===previewID&&rev===changed){
+    result=data
+    message()
+    renderResults()
+  }
+}
+function checkInputs(){
+  const invalid=$('inputs').querySelector('[aria-invalid="true"]')
+  if(invalid){
+    invalid.closest('.group').open=true
+    throw new Error('Check the highlighted input. Enter a number with up to two decimal places for currency and rates.')
+  }
+}
+async function flush(){
+  clearTimeout(timer)
+  if(saving)await saving
+  if(saved===changed)return
+  saving=(async()=>{
+    while(changed!==saved){
+      checkInputs()
+      const rev=changed
+      $('status').textContent='Saving…'
+      await preview()
+      if(rev!==changed)continue
+      const updated=await api('plans/'+plan.ID,'PUT',plan)
+      plan.Revision=updated.Revision
+      saved=rev
+      renderStatus()
+    }
+  })()
+  try{await saving}finally{saving=null}
+}
+function setPreferences(){
+  $('theme').innerHTML=icon(prefs.Theme==='dark'?'sun':'moon')
+  document.documentElement.dataset.theme=prefs.Theme
+  document.querySelectorAll('[data-real]').forEach(b=>b.setAttribute('aria-pressed',String(prefs.Real)===b.dataset.real))
+}
+async function persistPrefs(){
+  setPreferences()
+  await api('preferences','PUT',prefs)
+}
+async function load(p){
+  previewID++
+  plan=p
+  plan.Assets??=[]
+  plan.Liabilities??=[]
+  changed=saved=0
+  expanded.clear()
+  $('plans').value=p.ID
+  prefs.Selected=p.ID
+  renderInputs()
+  renderStatus()
+  await preview()
+}
+async function refresh(){
+  const list=await api('plans')
+  $('plans').replaceChildren(...list.map(p=>new Option(p.Name,p.ID)))
+  document.querySelector('[data-action="delete"]').disabled=list.length<=1
+  return list
+}
+async function lock(fn){
+  if(busy)return
+  busy=true
+  $('inputs').inert=true
+  document.querySelector('nav').inert=true
+  try{
+    await flush()
+    await fn()
+  }catch(e){
+    error(e)
+    if(plan)$('plans').value=plan.ID
+  }finally{
+    busy=false
+    $('inputs').inert=false
+    document.querySelector('nav').inert=false
+  }
+}
+$('plans').onchange=e=>lock(async()=>{
+  const next=await api('plans/'+e.target.value)
+  await load(next)
+  await persistPrefs()
+})
+$('theme').onclick=async()=>{
+  if(!prefs||busy)return
+  prefs.Theme=prefs.Theme==='dark'?'light':'dark'
+  try{await persistPrefs()}catch(e){error(e)}
+}
+$('dollars').onclick=e=>{
+  if(!prefs||!plan||busy||!e.target.dataset.real)return
+  prefs.Real=e.target.dataset.real==='true'
+  Promise.all([persistPrefs(),preview()]).catch(error)
+}
+$('views').onclick=e=>{
+  if(result&&e.target.dataset.view){view=e.target.dataset.view;renderGraph()}
+}
+document.addEventListener('click',e=>{
+  if(!e.target.closest('#manage'))$('manage').open=false
+})
+const labels={new:'Create',duplicate:'Duplicate',rename:'Rename',delete:'Delete'}
+document.querySelectorAll('[data-action]').forEach(button=>button.onclick=()=>{
+  if(!plan)return
+  const action=button.dataset.action
+  $('manage').open=false
+  $('edit').dataset.action=action
+  $('dialog-title').textContent=action==='delete'?`Permanently delete “${plan.Name}”?`:labels[action]+' plan'
+  $('name').disabled=$('plan-name').hidden=action==='delete'
+  $('name').value=action==='new'?'':plan.Name+(action==='duplicate'?' copy':'')
+  $('submit').textContent=labels[action]
+  $('submit').className=action==='delete'?'danger':'primary'
+  $('edit').showModal()
+  if(action!=='delete')$('name').select()
+})
+$('cancel').onclick=()=>$('edit').close()
+$('plan-form').onsubmit=e=>{
+  e.preventDefault()
+  const action=$('edit').dataset.action
+  const Name=$('name').value.trim()
+  if(action!=='delete'&&!Name)return
+  $('edit').close()
+  lock(async()=>{
+    const path='plans/'+plan.ID
+    let next
+    if(action==='delete'){
+      await api(path,'DELETE')
+      const list=await refresh()
+      next=await api('plans/'+list[0].ID)
+    }else{
+      next=action==='rename'?await api(path,'PUT',{...plan,Name}):await api(action==='new'?'plans':path+'/duplicate','POST',{Name})
+      await refresh()
+    }
+    await load(next)
+    await persistPrefs()
+  })
+}
+
+function changeItemType(obj,v){
+  const prev=assets[obj.Type]||liabilities[obj.Type]
+  if(prev===obj.Name)obj.Name=assets[v]||liabilities[v]
+  if(v in assets)obj.Return=returns[v]
+  else{
+    obj.Rate=v==='mortgage'?600:v==='loan'?1500:plan.Inflation
+    obj.Duration=v==='mortgage'?30:v==='loan'?10:1
+  }
+}
+$('inputs').oninput=e=>{
+  const input=e.target, {path,kind,joint}=input.dataset
+  if(joint!==undefined||kind==='toggle'||kind==='select'){
+    try{ checkInputs() }
+    catch(err){
+      if(kind==='select')input.value=ownerOf(path)[0][ownerOf(path)[1]]
+      else input.checked=!input.checked
+      error(err)
+      return
+    }
+  }
+  if(joint!==undefined){
+    if(input.checked){
+      plan.People.push({...plan.People[0],Income:0,FIIncome:0,RetirementIncome:0})
+    }else{
+      if(!confirm('Remove the partner and their income settings?')){input.checked=true;return}
+      plan.People.pop()
+    }
+    renderInputs()
+    notify()
+    return
+  }
+  if(!path)return
+  const [obj,k]=ownerOf(path)
+  if(kind==='toggle')obj[k]=input.checked
+  else if(kind==='select'){
+    if(k==='Type')changeItemType(obj,input.value)
+    obj[k]=input.value
+  }else if(kind==='text'){
+    obj[k]=input.value
+  }else{
+    const raw=input.value.replaceAll(',','').trim()
+    const fixed=kind==='rate'||kind==='usd'
+    if(!(fixed?/^-?\d+(\.\d{0,2})?$/:/^\d+$/).test(raw)||!Number.isSafeInteger(Math.round(Number(raw)*100))){
+      input.setAttribute('aria-invalid','true')
+      notify()
+      return
+    }
+    input.removeAttribute('aria-invalid')
+    let n=Number(raw)
+    if(kind==='age')n=plan.Year+n-plan.People[0].Age
+    if(k==='Year'){
+      // Current balances track the starting year. Future events keep their dates.
+      for(const item of [...plan.Assets,...plan.Liabilities])if(item.Start===plan.Year)item.Start=n
+    }
+    obj[k]=fixed?Math.round(n*100):n
+    if(k==='Start'||k==='Age'||k==='Year'||k==='Duration'){
+      $('inputs').querySelectorAll('input[data-path$=".Start"]').forEach(el=>{
+        if(el===input)return
+        el.removeAttribute('aria-invalid')
+        const [record]=ownerOf(el.dataset.path)
+        el.value=el.dataset.kind==='age'?record.Start-plan.Year+plan.People[0].Age:record.Start
+      })
+      $('inputs').querySelectorAll('input[data-path$=".Duration"]').forEach(el=>{
+        const [record]=ownerOf(el.dataset.path)
+        el.closest('article').querySelector('small').textContent=`Through ${record.Start+record.Duration-1}, inclusive`
+      })
+    }
+  }
+  if(kind==='toggle'||k==='Type')renderInputs()
+  notify()
+}
+$('inputs').addEventListener('focusout',e=>{
+  const el=e.target
+  if(el.dataset.kind==='usd'&&!el.hasAttribute('aria-invalid')){
+    const [obj,k]=ownerOf(el.dataset.path)
+    el.value=(obj[k]/100).toLocaleString('en-US',{maximumFractionDigits:2})
+  }
+})
+$('inputs').onclick=async e=>{
+  const button=e.target.closest('button')
+  if(!button)return
+  const {add,remove,index,estimate}=button.dataset
+  try{
+    checkInputs()
+    if(add){
+      const a=add==='Assets'
+      plan[add].push(a?{Name:assets.equity,Type:'equity',Amount:0,Start:plan.Year,Return:800}:
+        {Name:liabilities.loan,Type:'loan',Amount:0,Start:plan.Year,Duration:10,Rate:1500})
+    }else if(remove){
+      if(!confirm(`Remove “${plan[remove][index].Name}”?`))return
+      plan[remove].splice(Number(index),1)
+    }else if(estimate!==undefined){
+      const inputs=Array.from(button.parentElement.querySelectorAll('input'))
+      if(!inputs.every(el=>el.reportValidity()))return
+      const [earnings,years,age]=inputs.map(el=>el.valueAsNumber)
+      const data=await api(`benefit?earnings=${Math.round(earnings*100)}&years=${years}&age=${age}`)
+      if(!button.isConnected)return
+      checkInputs()
+      plan.Assets[estimate].Amount=data.Amount
+      plan.Assets[estimate].Start=Math.max(plan.Year,plan.Year+age-plan.People[0].Age)
+    }else return
+    renderInputs()
+    notify()
+    if(add)$('inputs').querySelector(`select[data-path="${add}.${plan[add].length-1}.Type"]`).focus()
+  }catch(err){error(err)}
+}
+window.addEventListener('beforeunload',e=>{
+  if(changed!==saved){e.preventDefault();e.returnValue=true}
+})
+
+const compact = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',notation:'compact',maximumFractionDigits:1})
+const series={
+  wealth:[['NetWorth','Net worth','teal']],
+  balance:[['Assets','Assets','teal'],['Liabilities','Liabilities','amber']],
+  cash:[['NetIncome','Net income','teal'],['Expenses','Expenses','amber']]
+}
+const phaseColors={Accumulation:'teal',FI:'violet',Retirement:'blue'}
+let inspectGraph=()=>{}, graphIndex=0, noBudget=false
+function renderGraph(){
+  if(!result)return
+  const rows=result.Rows
+  const lines=series[view]
+  const w=$('chart').clientWidth, h=$('chart').clientHeight
+  if(!w||!h)return
+  document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',view===b.dataset.view))
+  $('legend').innerHTML=lines.map(([,title,color])=>`<span><i class="dot ${color}"></i>${title}</span>`).join('')
+  let lo=0,hi=0
+  const start=view==='cash'?1:0
+  for(const r of rows.slice(start)){
+    for(const [key] of lines){
+      lo=Math.min(lo,r[key])
+      hi=Math.max(hi,r[key])
+    }
+  }
+  if(!hi&&!lo)hi=10000000
+  const unit=Math.pow(10,Math.floor(Math.log10((hi-lo)/4)))
+  const step=[1,2,2.5,5,10].find(n=>n*unit>=(hi-lo)/4)*unit
+  lo=Math.floor(lo/step)*step
+  hi=Math.ceil(hi/step)*step
+  const left=62, right=w-14, top=37, bottom=h-32
+  const x=i=>left+(right-left)*i/(rows.length-1)
+  const y=c=>bottom-(bottom-top)*(c-lo)/(hi-lo)
+  const format=c=>compact.format(c/100)
+  $('plot').setAttribute('viewBox',`0 0 ${w} ${h}`)
+  const plot=[]
+  let i=1
+  while(i<rows.length){
+    const phase=rows[i].Phase
+    let end=i
+    while(end<rows.length&&rows[end].Phase===phase)end++
+    const a=x(i-1), b=x(end-1), color=phaseColors[phase]||'teal'
+    plot.push(`<g class="${color}"><rect opacity=".065" x="${a}" width="${b-a}" y="4" height="${bottom-4}" fill="currentColor"/>`)
+    if(i!==1)plot.push(`<path d="M${a} 4V${bottom}" stroke="currentColor" stroke-dasharray="3 4" opacity=".65"/>`)
+    const name=phase==='FI'?'Independence':phase
+    if(b-a>name.length*7+12)plot.push(`<text x="${(a+b)/2}" y="22" text-anchor="middle" font-weight="600" fill="currentColor">${html(name)}</text>`)
+    plot.push('</g>')
+    i=end
+  }
+  for(let n=lo;n<=hi+step*.01;n+=step){
+    plot.push(`<path d="M${left} ${y(n)}H${right}" stroke="var(--border)" stroke-dasharray="3 3"/><text fill="var(--muted)" x="${left-9}" y="${y(n)+4}" text-anchor="end">${format(n)}</text>`)
+  }
+  const interval=Math.max(1,Math.ceil((rows.length-1)/Math.max(1,Math.floor((right-left)/75))))
+  for(let i=1;i<rows.length;i+=interval){
+    plot.push(`<text fill="var(--muted)" x="${x(i-1)}" y="${h-8}" text-anchor="middle">${rows[i].Year}</text>`)
+  }
+  for(const [key,,color] of lines){
+    let d=rows.slice(start).map((r,i)=>`${i?'L':'M'}${x(i+start)} ${y(r[key])}`).join('')
+    if(start===1)d=`M${left} ${y(rows[1][key])}L`+d.slice(1)
+    if(view==='wealth'){
+      plot.push(`<defs><linearGradient id="fill" x2="0" y2="1"><stop stop-color="var(--teal)" stop-opacity=".22"/><stop offset="1" stop-color="var(--teal)" stop-opacity=".02"/></linearGradient></defs><path d="${d}L${right} ${y(0)}H${left}Z" fill="url(#fill)"/>`)
+    }
+    plot.push(`<path d="${d}" stroke="var(--${color})" stroke-width="2.6" fill="none" stroke-linejoin="round"/>`)
+  }
+  const empty=rows.every(r=>!r.Expenses&&!r.Assets&&!r.NetIncome&&!r.Liabilities)
+  $('empty-chart').hidden=!empty
+  const markers=[['FI','teal'],['Shortfall','red']]
+  for(const [event,color] of markers){
+    if(event==='FI'&&noBudget)continue
+    const index=rows.findIndex(r=>r[event])
+    if(index>=start)plot.push(`<circle cx="${x(index)}" cy="${y(rows[index][lines[0][0]])}" r="5.5" fill="var(--${color})" stroke="var(--card)" stroke-width="2.5"/>`)
+  }
+  plot.push('<g id="cursor"></g>')
+  $('plot').innerHTML=plot.join('')
+  $('tip').hidden=true
+  inspectGraph=index=>{
+    if(empty)return
+    graphIndex=Math.max(start,Math.min(rows.length-1,Math.round(index)))
+    const r=rows[graphIndex], px=x(graphIndex)
+    $('cursor').innerHTML=`<path d="M${px} ${top-7}V${bottom}" stroke="var(--muted)" stroke-dasharray="4 3"/>`+
+      lines.map(([key,,color])=>`<circle cx="${px}" cy="${y(r[key])}" r="4" stroke="var(--card)" stroke-width="2" fill="var(--${color})"/>`).join('')
+    $('tip').innerHTML=`<strong>${r.Opening?'Opening · ':''}${r.Year} · Age ${r.Age}</strong><small>${html(r.Phase)}</small>`+
+      lines.map(([key,label])=>`<div>${label} <b>${usd(r[key])}</b></div>`).join('')+
+      (r.Shortfall?'<small class="danger">Unfunded shortfall</small>':'')
+    $('tip').hidden=false
+    const width=$('tip').offsetWidth
+    $('tip').style.left=Math.max(0,Math.min(w-width,px+width+16>w?px-width-12:px+12))+'px'
+  }
+  $('chart').onpointermove=e=>inspectGraph((e.clientX-$('chart').getBoundingClientRect().left-left)/(right-left)*(rows.length-1))
+}
+function hideTip(){
+  $('tip').hidden=true
+  if($('cursor'))$('cursor').replaceChildren()
+}
+$('chart').onpointerleave=hideTip
+$('chart').onblur=hideTip
+$('chart').onkeydown=e=>{
+  if(e.key==='Escape')hideTip()
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+    e.preventDefault()
+    inspectGraph(graphIndex+(e.key==='ArrowRight'?1:-1))
+  }
+}
+new ResizeObserver(renderGraph).observe($('chart'))
+
+function breakdown(r){
+  const line=(label,value)=>`<div class="row"><span>${html(label)}</span><b>${full(value)}</b></div>`
+  const tax=r.Taxes
+  const group=(heading,content)=>`<div><strong>${html(heading)}</strong>${content}</div>`
+  const parts=[
+    group('Income',line('Employment',r.Employment)+line('FI income',r.FIIncome)+line('Retirement income',r.RetirementIncome)+line(plan.Gross?'Gross (incl. pension)':'Income (incl. pension)',r.GrossIncome)+line('Pension portion',r.Pension)+line('Federal estimate',tax.Federal)+line('State estimate',tax.State)+line('FICA estimate',tax.FICA)+line('Net income',r.NetIncome)),
+    group('Cash flow',line('Opening net worth',r.StartWorth)+line('Living expenses',r.Living)+line('Loan payments',r.Payments)+line('Total expenses',r.Expenses)+line('Cash flow',r.CashFlow)+line('Contributions',r.Contributions)+line('Withdrawals',r.Withdrawals)),
+    group('Financial independence',line('Required portfolio',r.Target)+`<div class="row"><span>FI progress</span><b>${noBudget?'—':r.Progress/100+'%'}</b></div>`+line('Passive income',r.Passive)+line('Shortfall debt',r.Debt)+line('Interest accrued',r.DebtInterest)+line('Debt repaid',r.DebtRepaid))
+  ]
+  for(const a of r.Accounts||[])parts.push(group(a.Name,line('Balance',a.Balance)+line('Growth',a.Growth)+line('Contributions',a.Contributions)+line('Withdrawals',a.Withdrawals)))
+  for(const c of r.Costs||[])parts.push(group(c.Name,line('Expense',c.Amount)+(c.Principal||c.Interest||c.Balance?line('Principal',c.Principal)+line('Interest',c.Interest)+line('Balance',c.Balance):'')))
+  return `<div class="details">${parts.join('')}</div>`
+}
+function renderRecords(){
+  $('records').innerHTML=result.Rows.map((r,i)=>{
+    const active=expanded.has(i)
+    const amount=value=>`<td title="${full(value)}" class="${value<0?'danger':''}">${usd(value)}</td>`
+    return `<tr data-row="${i}"><td><button aria-expanded="${active}">${icon('down')}${r.Opening?'Opening':r.Year}</button></td>
+      <td>${r.Age}</td>
+      <td><span class="phase ${phaseColors[r.Phase]}">${html(r.Phase)}</span>${r.Shortfall?' <span class="danger">Shortfall</span>':r.FI&&!noBudget?' · FI ready':''}</td>
+      ${r.Opening?'<td>—</td><td>—</td><td>—</td>':amount(r.NetIncome)+amount(r.Expenses)+amount(r.Growth)}
+      ${amount(r.Assets)+amount(r.Liabilities)+amount(r.NetWorth)}</tr>`+
+      (active?`<tr><td colspan="9">${breakdown(r)}</td></tr>`:'')
+  }).join('')
+}
+$('records').onclick=e=>{
+  const row=e.target.closest('[data-row]')
+  if(!row)return
+  const i=Number(row.dataset.row)
+  expanded[expanded.has(i)?'delete':'add'](i)
+  renderRecords()
+  $('records').querySelector(`[data-row="${i}"] button`).focus({preventScroll:true})
+}
+function renderResults(){
+  const {Rows:rows,Summary:s}=result
+  const current=rows[0]
+  // A zero-dollar goal satisfies the numerical FI test even on a new plan.
+  noBudget=!plan.RetirementSpending&&!(plan.FIEnabled&&plan.FISpending)&&!plan.Liabilities.some(l=>l.Amount>0)
+  const metric=(name,value,sub,symbol)=>`<section class="card metric"><div>${name}${icon(symbol)}</div><strong title="${value}">${value}</strong><small>${sub}</small></section>`
+  $('metrics').innerHTML=
+    metric('Current net worth',usd(current.NetWorth),`${usd(current.Passive)} passive / yr`,'wallet')+
+    metric('FI readiness',noBudget?'—':s.FIYear?'Age '+s.FIAge:'Unreached',noBudget?'Set future spending':`${s.Progress/100}% of ${usd(current.Target)} today`,'target')+
+    metric('At retirement',plan.People[0].RetirementAge>plan.LifeAge?'Outside plan':usd(s.RetirementWorth),`Age ${plan.People[0].RetirementAge}`,'palm')+
+    metric('Ending net worth',usd(s.EndingWorth),`Age ${plan.LifeAge}`,'trend')
+  const missing=[]
+  if(plan.Spending>0){
+    if(plan.FIEnabled&&plan.People[0].Age<plan.People[0].RetirementAge&&!plan.FISpending)missing.push('FI')
+    if(!plan.RetirementSpending)missing.push('retirement')
+  }
+  $('reminder').hidden=!missing.length
+  $('reminder').textContent='Annual '+missing.join(' and ')+' spending is $0. Set a budget for each phase in Plan inputs to include those expenses.'
+  $('period').textContent=`${plan.Year} – ${rows.at(-1).Year}`
+  $('milestones').innerHTML=`<span><i class="dot teal"></i>${noBudget?'FI budget pending':s.FIYear?'FI ready in '+s.FIYear:'FI target not reached'}</span>`+
+    (plan.FIEnabled?`<span><i class="dot violet"></i>FI phase at ${plan.People[0].FIAge}</span>`:'')+
+    `<span><i class="dot blue"></i>Retire at ${plan.People[0].RetirementAge}</span>`+
+    (s.ShortfallYear?`<span class="danger"><i class="dot red"></i>Shortfall in ${s.ShortfallYear}</span>`:'')
+  renderGraph()
+  renderRecords()
+}
+lock(async()=>{
+  prefs=await api('preferences')
+  setPreferences()
+  const list=await refresh()
+  await load(await api('plans/'+(prefs.Selected||list[0].ID)))
+})

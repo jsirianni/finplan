@@ -1,0 +1,62 @@
+package storage
+
+import (
+	"database/sql"
+
+	"finplan/internal/finance"
+)
+
+func (s *Store) List() ([]Summary, error) {
+	rows, err := s.db.Query("SELECT id,name,revision FROM plans ORDER BY name,id")
+	return collect(rows, err, func(x *Summary) error { return rows.Scan(&x.ID, &x.Name, &x.Revision) })
+}
+
+func collect[T any](rows *sql.Rows, err error, scan func(*T) error) ([]T, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []T{}
+	for rows.Next() {
+		var x T
+		if err := scan(&x); err != nil {
+			return nil, err
+		}
+		items = append(items, x)
+	}
+	return items, rows.Err()
+}
+
+func (s *Store) Get(id string) (finance.Plan, error) {
+	var p finance.Plan
+	// Read parent and ordered child records from the same snapshot.
+	err := s.transaction(func(tx *sql.Tx) error {
+		if err := tx.QueryRow(`SELECT id,name,revision,start_year,life_age,fi_enabled,gross,state,
+            inflation,withdrawal_rate,debt_rate,spending,fi_spending,retirement_spending FROM plans WHERE id=?`, id).
+			Scan(&p.ID, &p.Name, &p.Revision, &p.Year, &p.LifeAge, &p.FIEnabled, &p.Gross, &p.State,
+				&p.Inflation, &p.WithdrawalRate, &p.DebtRate, &p.Spending, &p.FISpending, &p.RetirementSpending); err != nil {
+			return missing(err)
+		}
+		rows, err := tx.Query(`SELECT age,fi_age,retirement_age,income_growth,income,fi_income,retirement_income
+            FROM people WHERE plan_id=? ORDER BY position`, id)
+		p.People, err = collect(rows, err, func(x *finance.Person) error {
+			return rows.Scan(&x.Age, &x.FIAge, &x.RetirementAge, &x.Growth, &x.Income, &x.FIIncome, &x.RetirementIncome)
+		})
+		if err != nil {
+			return err
+		}
+		rows, err = tx.Query("SELECT name,type,amount,start_year,expected_return FROM assets WHERE plan_id=? ORDER BY position", id)
+		p.Assets, err = collect(rows, err, func(x *finance.Asset) error {
+			return rows.Scan(&x.Name, &x.Type, &x.Amount, &x.Start, &x.Return)
+		})
+		if err != nil {
+			return err
+		}
+		rows, err = tx.Query("SELECT name,type,amount,start_year,duration,rate FROM liabilities WHERE plan_id=? ORDER BY position", id)
+		p.Liabilities, err = collect(rows, err, func(x *finance.Liability) error {
+			return rows.Scan(&x.Name, &x.Type, &x.Amount, &x.Start, &x.Duration, &x.Rate)
+		})
+		return err
+	})
+	return p, err
+}

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Finplan — Financial planner</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="data:,">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <a href="/" class="brand" aria-label="Finplan home">
+    <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+      <rect width="36" height="36" rx="10" fill="#105c4f"/>
+      <path stroke="#c6f1bb" stroke-width="4" stroke-linecap="round" d="M9 25v-5m9 5V14m9 11V8"/>
+    </svg>Finplan
+  </a>
+  <nav aria-label="Manage plans">
+    <select id="plans" aria-label="Select plan"></select>
+    <button data-action="new" class="primary"><span data-icon="plus"></span>New plan</button>
+    <details id="manage">
+      <summary class="icon" aria-label="Plan actions" title="Plan actions"><span data-icon="more"></span></summary>
+      <div class="menu">
+        <button data-action="rename">Rename</button>
+        <button data-action="duplicate">Duplicate</button>
+        <button data-action="delete" class="danger">Delete</button>
+      </div>
+    </details>
+  </nav>
+  <div id="status" role="status">Loading…</div>
+  <button class="icon" id="theme" aria-label="Toggle dark mode" title="Toggle dark mode"></button>
+</header>
+<div id="notice" role="alert" hidden></div>
+<div class="workspace">
+  <aside>
+    <div class="panel-title"><h2>Plan inputs</h2><span data-icon="sliders"></span></div>
+    <div id="inputs"></div>
+  </aside>
+  <main>
+    <div class="row heading">
+      <h1>Projection</h1>
+      <div class="seg" aria-label="Dollar values" id="dollars">
+        <button data-real="false">Future dollars</button>
+        <button data-real="true">Today’s dollars</button>
+      </div>
+    </div>
+    <div id="reminder" hidden></div>
+    <div id="metrics"></div>
+    <section class="card projection">
+      <div class="row">
+        <h2>Financial timeline</h2>
+        <div id="views" class="seg">
+          <button data-view="wealth">Net worth</button>
+          <button data-view="balance">Balances</button>
+          <button data-view="cash">Cash flow</button>
+        </div>
+      </div>
+      <div id="legend"></div>
+      <div id="chart" tabindex="0" role="img" aria-label="Annual projection. Use left and right arrows for details.">
+        <svg id="plot"></svg>
+        <div id="empty-chart" hidden>
+          <span data-icon="trend"></span>
+          <strong>Start your projection</strong>
+          <small>Enter your income, spending or assets in Plan inputs.</small>
+        </div>
+        <div id="tip" hidden></div>
+      </div>
+      <div id="milestones"></div>
+    </section>
+    <section class="card annual">
+      <div class="row"><h2>Annual breakdown</h2><span class="muted" id="period"></span></div>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Year</th><th>Age</th><th>Phase</th><th>Income</th><th>Spending</th><th>Growth</th><th>Assets</th><th>Debt</th><th>Net worth</th></tr></thead>
+          <tbody id="records"></tbody>
+        </table>
+      </div>
+    </section>
+    <footer>Stored on this computer · Annual projections are estimates</footer>
+  </main>
+</div>
+<dialog id="edit">
+  <form id="plan-form">
+    <h2 id="dialog-title"></h2>
+    <label id="plan-name">Plan name<input id="name" required maxlength="100"></label>
+    <div class="row">
+      <button type="button" id="cancel">Cancel</button>
+      <button class="primary" id="submit"></button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

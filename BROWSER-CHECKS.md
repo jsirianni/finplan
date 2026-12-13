@@ -1,0 +1,12 @@
+# Local browser acceptance checks
+
+Use a disposable database with fictional data. On Windows run `./finplan.exe --port 18763 --db dist/demo.db` and open [the test server](http://127.0.0.1:18763/). Use a new file name for each clean run.
+
+1. The new plan is Baseline, with zero financial amounts. Set take-home income to $90,000, spending to $62,000, FI spending to $60,000 and retirement spending to $53,000. Use $64,500 in equities returning 5.8%. Keep the other defaults. Wait for **Saved**.
+2. Verify the opening balance is $64,500 and the first annual close is $96,241. Expand the first year and verify $3,741 growth and $28,000 contributions. Review all three chart views, hover points and select today's dollars.
+3. Duplicate as Later FI. Disable the FI phase on the copy. Its chart should have two phases and still report readiness at 60. Switch back to Baseline and verify the FI phase is enabled and readiness is unreached. Select the copy again.
+4. Stop and relaunch the executable using the same database, then reload the browser. The copy and its FI setting should be restored. Switch between dark and light themes and reload.
+5. Add a $50,000 future property at 0% return starting two years from now. Verify the start age changes and opening equity is unchanged. Check the expanded annual records immediately before and after activation.
+6. Test joint planning, gross income, state selection and a scheduled loan. Check the tax and debt details. Try an invalid term and verify that the app shows an error and blocks switching until corrected.
+7. Open another tab on the same plan. Edit and save in one, then change a value in the stale tab. Verify a conflict is visible and the first save survives a reload. Discard only disposable test edits.
+8. Verify that the mobile layout shows a collapsible input panel and that tables can scroll horizontally. Check creation, renaming and the confirmation dialog using a disposable plan.

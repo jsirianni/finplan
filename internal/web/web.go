@@ -1,0 +1,132 @@
+// Package web exposes Finplan only to a local, same-origin browser.
+package web
+
+import (
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"strconv"
+
+	"finplan/internal/finance"
+	"finplan/internal/storage"
+)
+
+//go:embed static/*
+var files embed.FS
+
+// PlanStore keeps request handling independent of SQLite and its migrations.
+type PlanStore interface {
+	List() ([]storage.Summary, error)
+	Get(string) (finance.Plan, error)
+	Create(string) (finance.Plan, error)
+	Duplicate(string, string) (finance.Plan, error)
+	Save(finance.Plan) (finance.Plan, error)
+	Delete(string) error
+	Preferences() (storage.Preferences, error)
+	SetPreferences(storage.Preferences) error
+}
+
+func New(store PlanStore, port int) http.Handler {
+	mux := http.NewServeMux()
+	for path, file := range map[string]string{"/{$}": "index.html", "/style.css": "style.css", "/app.js": "app.js"} {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, files, "static/"+file) })
+	}
+	const base = "/api/v1/"
+	mux.HandleFunc("GET "+base+"plans", endpoint(func(r *http.Request) (any, error) { return store.List() }))
+	mux.HandleFunc("GET "+base+"plans/{id}", endpoint(func(r *http.Request) (any, error) { return store.Get(r.PathValue("id")) }))
+	mux.HandleFunc("DELETE "+base+"plans/{id}", endpoint(func(r *http.Request) (any, error) { return nil, store.Delete(r.PathValue("id")) }))
+	type named struct{ Name string }
+	mux.HandleFunc("POST "+base+"plans", body(func(r *http.Request, n named) (any, error) { return store.Create(n.Name) }))
+	mux.HandleFunc("POST "+base+"plans/{id}/duplicate", body(func(r *http.Request, n named) (any, error) { return store.Duplicate(r.PathValue("id"), n.Name) }))
+	mux.HandleFunc("PUT "+base+"plans/{id}", body(func(r *http.Request, p finance.Plan) (any, error) {
+		if p.ID != r.PathValue("id") {
+			return nil, fmt.Errorf("%w: plan ID mismatch", storage.ErrInvalid)
+		}
+		if _, err := finance.Project(p); err != nil {
+			return nil, fmt.Errorf("%w: %v", storage.ErrInvalid, err)
+		}
+		return store.Save(p)
+	}))
+	mux.HandleFunc("GET "+base+"preferences", endpoint(func(r *http.Request) (any, error) { return store.Preferences() }))
+	mux.HandleFunc("PUT "+base+"preferences", body(func(r *http.Request, p storage.Preferences) (any, error) { return p, store.SetPreferences(p) }))
+	mux.HandleFunc("POST "+base+"project", body(project))
+	mux.HandleFunc("GET "+base+"benefit", endpoint(benefit))
+	local := "127.0.0.1:" + strconv.Itoa(port)
+	name := "localhost:" + strconv.Itoa(port)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		origin := r.Header.Get("Origin")
+		if (r.Host != local && r.Host != name) || (origin != "" && origin != "http://"+r.Host) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			http.Error(w, "local requests only", http.StatusForbidden)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func endpoint(fn func(*http.Request) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		v, err := fn(r)
+		if err != nil {
+			code, msg := http.StatusInternalServerError, "Database error. Check the database file and retry."
+			switch {
+			case errors.Is(err, storage.ErrInvalid):
+				code, msg = http.StatusBadRequest, err.Error()
+			case errors.Is(err, storage.ErrNotFound):
+				code, msg = http.StatusNotFound, err.Error()
+			case errors.Is(err, storage.ErrConflict):
+				code, msg = http.StatusConflict, err.Error()
+			}
+			w.WriteHeader(code)
+			v = map[string]string{"error": msg}
+		} else if v == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(v)
+	}
+}
+
+func body[T any](fn func(*http.Request, T) (any, error)) http.HandlerFunc {
+	return endpoint(func(r *http.Request) (any, error) {
+		typ, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		var v T
+		dec := json.NewDecoder(r.Body)
+		dec.DisallowUnknownFields()
+		if typ != "application/json" || dec.Decode(&v) != nil || dec.Decode(new(any)) != io.EOF {
+			return nil, fmt.Errorf("%w: expected a single JSON object", storage.ErrInvalid)
+		}
+		return fn(r, v)
+	})
+}
+
+func project(r *http.Request, p finance.Plan) (any, error) {
+	out, err := finance.Project(p)
+	if err == nil && r.URL.Query().Get("real") == "true" {
+		err = out.Today(p.Inflation)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", storage.ErrInvalid, err)
+	}
+	return out, nil
+}
+
+func benefit(r *http.Request) (any, error) {
+	q := r.URL.Query()
+	earnings, e1 := strconv.ParseInt(q.Get("earnings"), 10, 64)
+	years, e2 := strconv.Atoi(q.Get("years"))
+	age, e3 := strconv.Atoi(q.Get("age"))
+	if e1 != nil || e2 != nil || e3 != nil || earnings < 0 || earnings > finance.MaxMoney || years < 0 || years > 80 || age < 62 || age > 70 {
+		return nil, fmt.Errorf("%w: enter nonnegative earnings, 0–80 working years and claim age 62–70", storage.ErrInvalid)
+	}
+	return struct{ Amount int64 }{finance.EstimateBenefit(earnings, years, age)}, nil
+}

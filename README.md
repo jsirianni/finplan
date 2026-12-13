@@ -1,0 +1,59 @@
+# Finplan
+
+A local, single-user financial independence planner. Create standalone scenarios for one person or a couple, project annual balances in USD, and compare assumptions by switching between named plans. A single binary includes the UI, tax assumptions, migration and SQLite driver. No account, network service or web asset download is needed at runtime.
+
+## Run
+
+On Windows, launch `finplan.exe` or use PowerShell.
+
+```powershell
+.\finplan.exe
+```
+
+On Linux, run `./finplan`. Open [127.0.0.1:8080](http://127.0.0.1:8080/) in a browser on the same computer. Keep the process running while editing. Press Ctrl+C after the status says **Saved** to stop the server. If the port is busy, use `--port 9090` or `--port 0` for a free port and follow the printed address.
+
+The database path is printed at startup. It defaults to `%APPDATA%\finplan\finplan.db` on Windows and `$XDG_CONFIG_HOME/finplan/finplan.db` (usually `~/.config/finplan/finplan.db`) on Linux. Override with `--db "D:\Finance\finplan.db"`. To back up, stop the app and copy that file. To review a backup, run with `--db` pointing at a separate copy.
+
+**Privacy.** SQLite stores inputs unencrypted. Use a private folder on a trusted computer. The server binds only to IPv4 loopback and checks host and origin. It has no login, so other local processes and users on the computer could access the data while it runs. Do not publish the port through a reverse proxy.
+
+## Your first two plans
+
+1. Fill in **Baseline**. Enter current age, annual take-home income and spending. For gross income toggle **Use gross income** and choose the state. Joint plans use separate earnings and phase ages, with shared spending following the first person's age.
+2. Enter a budget for each enabled phase. The optional FI phase starts at your chosen age even if the projected portfolio falls short. Disabling it keeps your entries and sends you directly from accumulation to retirement.
+3. In **Assets**, edit General investments or add accounts. Use **Start year** or **At age** for future balances. Add any related borrowing and cash expenses separately in **Liabilities**. Enter only the remaining balance and term of an existing loan. Avoid counting loan payments again in annual living expenses.
+4. Switch between net worth, balances and cash flow. Expand any year for taxes, individual accounts, loan principal, interest, debt and FI progress. Toggle **Today’s dollars** to compare purchasing power.
+5. After **Saved**, open **… → Duplicate** and name the copy. Try changing retirement age on the copy. Use the selector to return to Baseline. **New plan** starts with zero amounts. Renaming and deleting are in the same menu. Deletion requires confirmation and at least one plan must remain.
+
+Changes are automatically saved after a brief pause. An invalid edit stays in the browser until corrected. If another tab saved first, copy any unsaved values somewhere safe, reload and reapply them. The app rejects stale saves. Reopening a plan preserves the saved start year. If moving the start year forward, update the opening amounts, ages, remaining loan terms and start years as well.
+
+## How the projections work
+
+See [Calculation notes](CALCULATIONS.md) for annual timing, inflation, returns, tax assumptions, reference examples and limitations. Treat projections as estimates. Pay particular attention to assumed property liquidity and the difference between **FI readiness** and the optional FI phase.
+
+## Build and verify
+
+Use Go 1.25 or later. The only direct module dependency is `modernc.org/sqlite`. Building the first time needs access to the Go module cache or proxy. The shipped application has no C runtime, JavaScript build system, hosted fonts, external APIs, AI or analytics.
+
+```powershell
+$env:CGO_ENABLED = "0"
+.\scripts\check.ps1
+go build -trimpath -o finplan.exe ./cmd/finplan
+```
+
+The check script runs vet, uncached tests and a strict statement coverage check. The same commands work without PowerShell on Linux.
+
+```sh
+export CGO_ENABLED=0
+go vet ./...
+go test -count=1 -covermode=atomic -coverprofile=coverage.out ./...
+awk 'NR > 1 {total += $2; if ($2 > 0 && $3 == 0) {print; missed++}} END {exit (total == 0 || missed > 0)}' coverage.out
+go build -trimpath -o finplan ./cmd/finplan
+```
+
+Run additional randomized accounting checks with `go test ./internal/finance -fuzz=FuzzCashConservation -fuzztime=10s`. Review [browser acceptance checks](BROWSER-CHECKS.md) against a disposable database after changing the UI.
+
+## Internal interfaces
+
+- `internal/finance` is independent of storage and HTTP. `Project(Plan)` returns the annual records and summary or a validation error. `Projection.Today` converts a fresh nominal result once. The Go engine uses integer cents and basis points. Browser inputs use dollars and percentages.
+- `internal/storage` owns SQL, embedded migrations, optimistic revisions and transactional updates. Only plan inputs and preferences are stored. A future PostgreSQL implementation can use the same relational structure and adapt driver setup, placeholders, migrations and locking here.
+- `internal/web` serves the embedded files and a local JSON API. JSON uses the exported Go field names. Under `/api/v1`, use GET/POST `plans`, GET/PUT/DELETE `plans/{id}`, POST `plans/{id}/duplicate`, GET/PUT `preferences` and POST `project?real=true` for a preview without saving. GET `benefit?earnings=5000000&years=35&age=67` estimates annual Social Security in cents. POST and PUT require JSON. Stale revisions return 409.
