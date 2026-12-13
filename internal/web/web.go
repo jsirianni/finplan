@@ -10,6 +10,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -103,7 +104,11 @@ func browserRoutes(mux routeRegistrar, store PlanStore, info func() sessionInfo)
 const base = "/api/v1/"
 
 func pageOffset(r *http.Request) (int, error) {
-	values, ok := r.URL.Query()["offset"]
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return 0, fmt.Errorf("%w: malformed list query", storage.ErrInvalid)
+	}
+	values, ok := query["offset"]
 	if !ok {
 		return 0, nil
 	}

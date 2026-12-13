@@ -31,3 +31,19 @@ test('the asset example discovers operations from OpenAPI and verifies a bearer-
   await expect(run(ID)).rejects.toThrow(/already exists/)
   expect(await get()).toEqual(after)
 })
+
+test('plan listing stops at the last page and rejects repeated pages', async () => {
+  const run = (mode, id = '') => promisify(execFile)(process.execPath,
+    ['--import', './plan-list-fixture.mjs', '../scripts/add-asset.mjs'], {
+      cwd: import.meta.dirname, timeout: 5000,
+      env: { ...process.env, LIST_MODE: mode, FINPLAN_PUBLIC_URL: 'https://fixture.invalid',
+        FINPLAN_API_KEY: 'fake', FINPLAN_PLAN_ID: id }
+    })
+
+  expect(JSON.parse((await run('legacy')).stdout)).toHaveLength(100)
+  await expect(run('legacy', 'missing')).rejects.toThrow(/not in your plan list/)
+  await expect(run('repeat')).rejects.toThrow(/repeated plan ID/)
+  await expect(run('repeat', 'missing')).rejects.toThrow(/repeated plan ID/)
+  const paged = JSON.parse((await run('pages')).stdout)
+  expect(paged.map(p => p.ID)).toEqual(Array.from({ length: 101 }, (_, i) => String(i)))
+})

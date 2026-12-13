@@ -24,7 +24,7 @@ func TestHostedLimitResponses(t *testing.T) {
 		checkBearer(t, alice.handler, bearerRequest("POST", base+path, key.Secret, name), 409, nil)
 	}
 	for _, collection := range []string{"plans", "api-keys"} {
-		for _, query := range []string{"?offset=-1", "?offset=", "?offset=1&offset=2", "?offset=2147483648"} {
+		for _, query := range []string{"?offset=-1", "?offset=", "?offset=1&offset=2", "?offset=2147483648", "?offset=%ZZ", "?offset=100&offset=%ZZ"} {
 			alice.api("GET", collection+query, nil, 400, nil)
 		}
 	}

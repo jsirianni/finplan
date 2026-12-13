@@ -22,7 +22,10 @@ async function discover() {
   const operations = new Map()
   for (const [path, item] of Object.entries(paths)) {
     for (const [verb, operation] of Object.entries(item)) {
-      if (operation.operationId) operations.set(operation.operationId, { method: verb.toUpperCase(), path })
+      if (operation.operationId) operations.set(operation.operationId, {
+        method: verb.toUpperCase(), path,
+        supportsOffset: operation.parameters?.some(p => p.in === 'query' && p.name === 'offset')
+      })
     }
   }
   return operations
@@ -49,12 +52,18 @@ async function request(operations, name, plan, offset = 0) {
 async function main() {
   const operations = await discover()
   const plans = []
+  const { supportsOffset } = operations.get('listPlans')
+  const seen = new Set()
   const pageSize = 100
   for (let offset = 0; ; offset += pageSize) {
     const page = await request(operations, 'listPlans', undefined, offset)
-    if (id && page.some(p => p.ID === id)) break
-    if (!id) plans.push(...page.map(({ ID, Name }) => ({ ID, Name })))
-    if (page.length < pageSize) {
+    for (const { ID, Name } of page) {
+      if (seen.has(ID)) stop('Server returned a repeated plan ID. Check pagination and retry the listing.')
+      seen.add(ID)
+      if (!id) plans.push({ ID, Name })
+    }
+    if (id && seen.has(id)) break
+    if (!supportsOffset || page.length < pageSize) {
       if (id) stop('FINPLAN_PLAN_ID is not in your plan list.')
       break
     }
