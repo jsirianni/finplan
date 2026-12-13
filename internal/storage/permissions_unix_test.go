@@ -96,3 +96,25 @@ func TestSQLiteRejectsLinkedSidecars(t *testing.T) {
 		expect(t, err, ErrSQLitePermissions)
 	}
 }
+
+func TestSQLiteSymlinkParentTraversal(t *testing.T) {
+	app, data := t.TempDir(), t.TempDir()
+	live := filepath.Join(data, "live")
+	check(t, os.Mkdir(live, 0700))
+	link := filepath.Join(app, "current")
+	check(t, os.Symlink(live, link))
+	original := filepath.Join(data, "plans.db")
+	db := mustOpen(t, original)
+	before := prefs(t, db)
+	check(t, db.Close())
+
+	// Joining or cleaning the suffix here would erase the ambiguity.
+	_, err := Open(link + "/../plans.db")
+	expect(t, err, ErrInvalid)
+	if _, err := os.Lstat(filepath.Join(app, "plans.db")); !os.IsNotExist(err) {
+		t.Fatal("created a database in the lexical parent", err)
+	}
+	if got := prefs(t, mustOpen(t, original)); got != before {
+		t.Fatal("original database changed")
+	}
+}

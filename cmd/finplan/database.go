@@ -18,6 +18,9 @@ func openDatabase(path string) (*storage.Store, string, error) {
 	if raw != "" {
 		return openPostgres(raw)
 	}
+	if err := storage.ValidateSQLitePath(path); err != nil {
+		return nil, "", err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, "", errors.New("cannot create SQLite directory, check FINPLAN_DB_PATH and permissions")
 	}

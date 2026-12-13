@@ -15,6 +15,8 @@ Empty environment values act like unset variables. The server validates the sele
 
 ## SQLite file permissions
 
+Specify the SQLite file directly without `..` path components. Finplan rejects these components before creating directories or files because a symbolic link followed by `..` can refer to a different database after path cleaning. Verify the intended file location before changing a configured path.
+
 On Unix, use an application-owned directory with trusted ancestors and no group or other write access. Finplan creates new directories with mode `0700` and new database files with mode `0600` before SQLite opens them. The mounted `/data` directory must allow access by container UID 65532. Existing directories and file modes are left unchanged. Windows deployments should restrict the directory ACL to the service account.
 
 If startup reports unsafe permissions, stop all users of the database and back up the database and its sidecars together in a private location. Verify the path, owner and link count with `ls -ld` on the directory and each file. Reject unexpected links. Move the files to a private directory if necessary. After verifying each file is a regular file owned by the service user, run `chmod 600` on that file. Include any existing `-journal`, `-wal` and `-shm` files. Do not delete recovery files or change permissions on a shared parent. Restart with the verified path.

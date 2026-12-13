@@ -8,6 +8,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -61,10 +62,24 @@ var ErrSQLitePermissions = errors.New("unsafe SQLite permissions: use a trusted 
 
 const sqlitePragmas = "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
 
+// ValidateSQLitePath checks the original spelling before Dir or Abs can
+// collapse a symlink followed by ".." to a different database location.
+func ValidateSQLitePath(path string) error {
+	if strings.TrimSpace(path) == "" || strings.Contains(path, "://") || strings.Contains(path, "?") || strings.HasPrefix(path, "file:") {
+		return fmt.Errorf("%w: expected a database file path", ErrInvalid)
+	}
+	for part := range strings.SplitSeq(filepath.ToSlash(path), "/") {
+		if part == ".." {
+			return fmt.Errorf("%w: specify the intended SQLite file directly without '..' path components", ErrInvalid)
+		}
+	}
+	return nil
+}
+
 // Open creates or reopens a Finplan database. The parent directory must exist.
 func Open(path string) (*Store, error) {
-	if strings.TrimSpace(path) == "" || strings.Contains(path, "://") || strings.Contains(path, "?") || strings.HasPrefix(path, "file:") {
-		return nil, fmt.Errorf("%w: expected a database file path", ErrInvalid)
+	if err := ValidateSQLitePath(path); err != nil {
+		return nil, err
 	}
 	if path == ":memory:" {
 		return open("sqlite", path+"?"+sqlitePragmas)

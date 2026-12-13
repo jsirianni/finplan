@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -43,7 +42,7 @@ func openOwnerDatabase(path string) (*storage.Store, string, error) {
 		return openPostgres(raw)
 	}
 	missing := errors.New("set FINPLAN_DB_PATH to the existing SQLite database")
-	if slices.Contains(strings.Split(filepath.ToSlash(path), "/"), "..") {
+	if storage.ValidateSQLitePath(path) != nil {
 		return nil, "", missing
 	}
 	dir, name := filepath.Split(path)
