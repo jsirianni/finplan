@@ -76,9 +76,23 @@ unset FINPLAN_API_KEY FINPLAN_PLAN_ID
 
 The script fetches the complete plan, appends to `Assets`, sends the whole document including its original `Revision` to PUT `/api/v1/plans/{id}`, and reads it back to verify the revision and all fields. On HTTP 409, fetch the latest plan and review the concurrent changes. Reapply just the intended addition to the new document if still missing, then PUT with that document's revision. Never copy a newer revision onto a stale plan. If a request times out, check the saved plan before retrying.
 
+## Suspend or restore a hosted owner
+
+Changing Google's app audience affects Google sign-in. Existing Finplan sessions and API keys have their own lifetimes. When offboarding someone, suspend the owner in Finplan and remove their Google access. Use a trusted administrative shell with this deployment's `FINPLAN_DB_PATH` set to the existing SQLite file, or its PostgreSQL driver and URL settings. The command runs migrations and exits without starting a listener or contacting Google.
+
+Verify the exact Google subject against your identity records. You can inspect the stored subjects with `SELECT subject, suspended FROM users WHERE provider='google' AND issuer='https://accounts.google.com'`. Email is a display label and cannot identify an owner here.
+
+```sh
+finplan owner suspend "$GOOGLE_SUBJECT"
+```
+
+Suspension preserves plans and preferences. It revokes all keys and invalidates sessions in one transaction. New logins are denied. Running servers check access on each authenticated request. Work already authorized may finish, and key creation checks access again in its transaction.
+
+To restore access, run `finplan owner enable "$GOOGLE_SUBJECT"` and confirm Google permits sign-in. The owner must sign in again and create replacement keys. Unknown subjects fail without creating an account. Reapply suspensions after restoring an older backup.
+
 ## Development data
 
-Use a fresh SQLite file via `--db` in a private, persistent directory or an empty [PostgreSQL schema](DATABASE.md). The app initializes schema version 3 on startup and automatically upgrades version 2 while preserving owners, plans and preferences. Back up any existing v1 database before upgrading. Startup refuses v1 files because their plans have no owner. Keep the backup separate and use the old version offline to inspect it if needed. There is no automatic assignment or import to the first account. Local mode has its own separate owner in the same database.
+Use a fresh SQLite file via `--db` in a private, persistent directory or an empty [PostgreSQL schema](DATABASE.md). The app initializes schema version 4 on startup and automatically upgrades versions 2 and 3 while preserving owners, plans and preferences. Back up any existing v1 database before upgrading. Startup refuses v1 files because their plans have no owner. Keep the backup separate and use the old version offline to inspect it if needed. There is no automatic assignment or import to the first account. Local mode has its own separate owner in the same database.
 
 The database stores a stable internal user ID for each provider, issuer and subject combination. Email is used only as a display label. Every new user receives an independent Baseline, selected plan, theme and dollar display mode.
 

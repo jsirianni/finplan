@@ -46,6 +46,13 @@ func (s *Store) CreateAPIKey(ctx context.Context, name string, authorize func() 
 	// Each independent rand.Text call supplies at least 128 random bits.
 	secret := keyPrefix(id) + "_" + rand.Text() + rand.Text()
 	err := s.transact(ctx, nil, func(tx *sql.Tx) error {
+		// Serialize issuance with suspension, even if this request passed
+		// browser authentication before the operator revoked access.
+		var idCheck string
+		if err := tx.QueryRowContext(ctx, `UPDATE users SET auth_version=auth_version
+            WHERE id=$1 AND NOT suspended AND auth_version=$2 RETURNING id`, s.owner, s.authVersion).Scan(&idCheck); err != nil {
+			return accessResult(err)
+		}
 		_, err := tx.ExecContext(ctx, "INSERT INTO api_keys (id,owner_id,name,created_at,verifier) VALUES ($1,$2,$3,$4,$5)", id, s.owner, name, created, verifier(secret))
 		if err != nil {
 			return err
@@ -89,7 +96,8 @@ func (s *Store) RevokeAPIKey(ctx context.Context, id string) error {
 // ForAPIKey resolves the owner on every request, without a credential cache.
 func (s *Store) ForAPIKey(ctx context.Context, secret string) (*Store, error) {
 	scoped := &Store{db: s.db}
-	err := s.db.QueryRowContext(ctx, "SELECT owner_id FROM api_keys WHERE verifier=$1", verifier(secret)).Scan(&scoped.owner)
+	err := s.db.QueryRowContext(ctx, `SELECT u.id,u.auth_version FROM api_keys k JOIN users u ON k.owner_id=u.id
+        WHERE k.verifier=$1 AND NOT u.suspended`, verifier(secret)).Scan(&scoped.owner, &scoped.authVersion)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrAPIKeyNotFound
 	}
