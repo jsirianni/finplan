@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { test, expect, signIn } from './auth-fixtures.mjs'
 
-test('the asset example uses a key without browser credentials and preserves unrelated fields', async ({ page, url, ca }) => {
+test('the asset example discovers operations from OpenAPI and verifies a bearer-only update', async ({ page, url, ca }) => {
   await page.goto(url)
   await signIn(page, 'alice')
   const { View } = await (await page.request.get(url + '/api/v1/session')).json()
