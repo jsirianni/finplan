@@ -1,4 +1,4 @@
-// Package web exposes Finplan only to a local, same-origin browser.
+// Package web exposes Finplan to same-origin browsers.
 package web
 
 import (
@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"finplan/internal/finance"
 	"finplan/internal/storage"
@@ -32,6 +33,11 @@ type PlanStore interface {
 
 // New serves the embedded application and API for the given loopback port.
 func New(store PlanStore, port int) http.Handler {
+	return NewWithOrigin(store, port, "")
+}
+
+// NewWithOrigin restricts requests to the configured browser origin or local defaults.
+func NewWithOrigin(store PlanStore, port int, publicURL string) http.Handler {
 	mux := http.NewServeMux()
 	for path, file := range map[string]string{"/{$}": "index.html", "/style.css": "style.css", "/app.js": "app.js"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, files, "static/"+file) })
@@ -56,16 +62,24 @@ func New(store PlanStore, port int) http.Handler {
 	mux.HandleFunc("PUT "+base+"preferences", body(func(_ *http.Request, p storage.Preferences) (any, error) { return p, store.SetPreferences(p) }))
 	mux.HandleFunc("POST "+base+"project", body(project))
 	mux.HandleFunc("GET "+base+"benefit", endpoint(benefit))
-	local := "127.0.0.1:" + strconv.Itoa(port)
-	name := "localhost:" + strconv.Itoa(port)
+	suffix := ":" + strconv.Itoa(port)
+	if port == 80 {
+		suffix = ""
+	}
+	allowed := map[string]string{"localhost" + suffix: "http://localhost" + suffix, "127.0.0.1" + suffix: "http://127.0.0.1" + suffix}
+	if publicURL != "" {
+		_, host, _ := strings.Cut(publicURL, "://")
+		allowed = map[string]string{host: publicURL}
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		origin := r.Header.Get("Origin")
-		if (r.Host != local && r.Host != name) || (origin != "" && origin != "http://"+r.Host) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-			http.Error(w, "local requests only", http.StatusForbidden)
+		expected, ok := allowed[strings.ToLower(r.Host)]
+		origins := r.Header.Values("Origin")
+		if !ok || len(origins) > 1 || (len(origins) == 1 && origins[0] != expected) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			http.Error(w, "untrusted host or origin", http.StatusForbidden)
 			return
 		}
 		mux.ServeHTTP(w, r)

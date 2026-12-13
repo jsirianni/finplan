@@ -26,6 +26,9 @@ func TestCommand(t *testing.T) {
 	}
 }
 func TestStartup(t *testing.T) {
+	for _, key := range []string{"FINPLAN_PORT", "FINPLAN_DB_PATH", "FINPLAN_PUBLIC_URL", "FINPLAN_BIND"} {
+		t.Setenv(key, "")
+	}
 	dir := t.TempDir()
 	root := func() (string, error) { return dir, nil }
 	ctx, cancel := context.WithCancel(context.Background())
