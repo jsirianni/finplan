@@ -53,6 +53,9 @@ func openPostgres(raw string) (*storage.Store, string, error) {
 
 func openSQLite(path string) (*storage.Store, string, error) {
 	store, err := storage.Open(path)
+	if errors.Is(err, storage.ErrSQLitePermissions) {
+		return nil, "", storage.ErrSQLitePermissions
+	}
 	if err != nil {
 		return nil, "", errors.New("cannot open SQLite database, check FINPLAN_DB_PATH, schema version and permissions")
 	}

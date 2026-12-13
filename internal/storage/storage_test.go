@@ -241,6 +241,7 @@ func TestDatabaseFailures(t *testing.T) {
 	} {
 		t.Run(q, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "bad_schema.db")
+			check(t, os.WriteFile(path, nil, 0600))
 			db, err := sql.Open("sqlite", path)
 			check(t, err)
 			runSQL(t, db, q)
