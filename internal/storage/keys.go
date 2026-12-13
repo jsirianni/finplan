@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
@@ -43,9 +42,8 @@ func (s *Store) CreateAPIKey(ctx context.Context, name string) (APIKey, string, 
 		return APIKey{}, "", fmt.Errorf("%w: enter a key name of 1–80 printable characters", ErrInvalid)
 	}
 	id, created := rand.Text(), time.Now().UnixMilli()
-	var entropy [32]byte
-	rand.Read(entropy[:])
-	secret := keyPrefix(id) + "_" + base64.RawURLEncoding.EncodeToString(entropy[:])
+	// Each independent rand.Text call supplies at least 128 random bits.
+	secret := keyPrefix(id) + "_" + rand.Text() + rand.Text()
 	_, err := s.db.ExecContext(ctx, "INSERT INTO api_keys (id,owner_id,name,created_at,verifier) VALUES ($1,$2,$3,$4,$5)", id, s.owner, name, created, verifier(secret))
 	if err != nil {
 		return APIKey{}, "", err
