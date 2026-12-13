@@ -60,6 +60,7 @@ func TestConfig(t *testing.T) {
 
 // A real proxy keeps the browser Host and Origin while changing the TCP destination.
 func TestMappedPort(t *testing.T) {
+	clearDatabaseEnv(t)
 	t.Setenv("FINPLAN_BIND", "127.0.0.1")
 	t.Setenv("FINPLAN_PORT", "0")
 	t.Setenv("FINPLAN_DB_PATH", filepath.Join(t.TempDir(), "volume", "test.db"))

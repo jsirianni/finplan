@@ -8,10 +8,13 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"finplan/internal/storage"
 	"github.com/coreos/go-oidc/v3/oidc"
 )
 
@@ -103,16 +106,27 @@ func TestAuthConfig(t *testing.T) {
 	}
 }
 
+func hostedStartupEnv(t *testing.T) {
+	t.Helper()
+	clearDatabaseEnv(t)
+	t.Setenv("FINPLAN_DB_PATH", ":memory:")
+	t.Setenv("FINPLAN_BIND", "127.0.0.1")
+	t.Setenv("FINPLAN_PORT", "0")
+	t.Setenv("FINPLAN_SESSION_TTL", "1h")
+	t.Setenv("FINPLAN_AUTH_MODE", "google")
+	t.Setenv("FINPLAN_GOOGLE_CLIENT_ID", "id")
+	t.Setenv("FINPLAN_GOOGLE_CLIENT_SECRET", "private")
+	t.Setenv("FINPLAN_PUBLIC_URL", "https://plans.example")
+}
+
 func TestHostedStartup(t *testing.T) {
+	hostedStartupEnv(t)
 	t.Setenv("FINPLAN_AUTH_MODE", "invalid")
 	root := func() (string, error) { return t.TempDir(), nil }
 	if err := run(context.Background(), []string{"--port", "0"}, io.Discard, io.Discard, root); err == nil {
 		t.Fatal("unknown mode")
 	}
 	t.Setenv("FINPLAN_AUTH_MODE", "google")
-	t.Setenv("FINPLAN_GOOGLE_CLIENT_ID", "id")
-	t.Setenv("FINPLAN_GOOGLE_CLIENT_SECRET", "private")
-	t.Setenv("FINPLAN_PUBLIC_URL", "https://plans.example")
 	for _, ok := range []discovery{false, true} {
 		ctx, cancel := context.WithCancel(oidc.ClientContext(context.Background(), &http.Client{Transport: ok}))
 		cancel()
@@ -124,5 +138,38 @@ func TestHostedStartup(t *testing.T) {
 		if (err == nil) != bool(ok) {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestHostedStartupIgnoresRuntimeDatabase(t *testing.T) {
+	sentinel := filepath.Join(t.TempDir(), "runtime.db")
+	t.Setenv("FINPLAN_DB_PATH", sentinel)
+	t.Setenv("FINPLAN_DB_DRIVER", "postgres")
+	t.Setenv("FINPLAN_DB_URL", "postgres://runtime.invalid/private")
+	t.Setenv("FINPLAN_BIND", "0.0.0.0")
+	t.Setenv("FINPLAN_PORT", "8080")
+	t.Setenv("FINPLAN_SESSION_TTL", "invalid")
+	hostedStartupEnv(t)
+
+	stopped := errors.New("stop before opening a database")
+	called := false
+	open := func(path string) (*storage.Store, string, error) {
+		called = true
+		if path != ":memory:" || os.Getenv("FINPLAN_DB_DRIVER") != "" || os.Getenv("FINPLAN_DB_URL") != "" {
+			t.Fatal("runtime database settings reached the opener")
+		}
+		return nil, "", stopped
+	}
+	err := startWithDatabase(t.Context(), nil, io.Discard, io.Discard, nil, nil, open)
+	if !called || err == nil || err.Error() != stopped.Error() || os.Getenv("FINPLAN_BIND") != "127.0.0.1" || os.Getenv("FINPLAN_PORT") != "0" {
+		t.Fatal("unexpected startup", err)
+	}
+	ctx, cancel := context.WithCancel(oidc.ClientContext(t.Context(), &http.Client{Transport: discovery(true)}))
+	cancel()
+	if err := run(ctx, nil, io.Discard, io.Discard, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
+		t.Fatal("runtime database path touched", err)
 	}
 }
