@@ -8,8 +8,11 @@ import (
 )
 
 func TestOwnerIsolation(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "users.db")
-	db := mustOpen(t, path)
+	withDatabases(t, testOwnerIsolation)
+}
+
+func testOwnerIsolation(t *testing.T, openStore func() *Store) {
+	db := openStore()
 	for _, key := range [][3]string{{}, {"local", "local", "local"}, {"test", "", "1"}, {"test", "issuer", ""}} {
 		_, err := db.ForIdentity(key[0], key[1], key[2])
 		expect(t, err, ErrInvalid)
@@ -49,7 +52,7 @@ func TestOwnerIsolation(t *testing.T) {
 		}
 	}
 	check(t, db.Close())
-	db = mustOpen(t, path)
+	db = openStore()
 	again, err := db.ForIdentity("test", "issuer", "1")
 	check(t, err)
 	if again.owner != a.owner || prefs(t, again) != original {

@@ -2,6 +2,7 @@
 package storage
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	_ "embed"
@@ -21,7 +22,9 @@ var (
 	// ErrConflict signals that a newer revision has already been saved.
 	ErrConflict = errors.New("plan has changed in another window")
 	// ErrInvalid indicates an invalid input or operation.
-	ErrInvalid = errors.New("invalid input")
+	ErrInvalid     = errors.New("invalid input")
+	errUnowned     = errors.New("unowned development schema v1: back up the database and initialize a fresh one")
+	errUnsupported = errors.New("unsupported database version")
 )
 
 //go:embed 001_initial.sql
@@ -48,7 +51,7 @@ type Preferences struct {
 
 // Open creates or reopens a Finplan database. The parent directory must exist.
 func Open(path string) (*Store, error) {
-	if path == "" || strings.Contains(path, "?") || strings.HasPrefix(path, "file:") {
+	if strings.TrimSpace(path) == "" || strings.Contains(path, "://") || strings.Contains(path, "?") || strings.HasPrefix(path, "file:") {
 		return nil, fmt.Errorf("%w: expected a database file path", ErrInvalid)
 	}
 	return open("sqlite", path+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
@@ -72,7 +75,11 @@ func open(driver, dsn string) (*Store, error) {
 func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) transaction(fn func(*sql.Tx) error) error {
-	tx, err := s.db.Begin()
+	return s.transact(context.Background(), nil, fn)
+}
+
+func (s *Store) transact(ctx context.Context, opts *sql.TxOptions, fn func(*sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, opts)
 	if err != nil {
 		return err
 	}
@@ -102,11 +109,11 @@ func migrate(tx *sql.Tx) error {
 		_, err := tx.Exec("INSERT INTO schema_migrations (version) VALUES (2)")
 		return err
 	case 1:
-		return errors.New("unowned development schema v1: back up the file and initialize a fresh database (see AUTHENTICATION.md)")
+		return errUnowned
 	case 2:
 		return nil
 	default:
-		return fmt.Errorf("unsupported database version %d", version)
+		return fmt.Errorf("%w %d", errUnsupported, version)
 	}
 }
 
@@ -174,6 +181,11 @@ func missing(err error) error {
 // Delete removes a plan and its children. There must be at least one remaining plan.
 func (s *Store) Delete(id string) error {
 	return s.transaction(func(tx *sql.Tx) error {
+		// Lock this owner's selection before deleting. Two concurrent deletes
+		// must not each count the other's uncommitted plan as a survivor.
+		if _, err := tx.Exec("UPDATE preferences SET selected=selected WHERE owner_id=$1", s.owner); err != nil {
+			return err
+		}
 		if err := tx.QueryRow("DELETE FROM plans WHERE id=$1 AND owner_id=$2 RETURNING id", id, s.owner).Scan(&id); err != nil {
 			return missing(err)
 		}

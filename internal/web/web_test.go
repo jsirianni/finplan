@@ -8,11 +8,22 @@ import (
 	"testing"
 
 	"finplan/internal/finance"
+	"finplan/internal/pgtest"
 	"finplan/internal/storage"
 )
 
 func TestPlans(t *testing.T) {
-	db, err := storage.Open(":memory:")
+	t.Run("sqlite", func(t *testing.T) {
+		db, err := storage.Open(":memory:")
+		testPlans(t, db, err)
+	})
+	t.Run("postgres", func(t *testing.T) {
+		db, err := storage.OpenPostgres(pgtest.URL(t))
+		testPlans(t, db, err)
+	})
+}
+
+func testPlans(t *testing.T, db *storage.Store, err error) {
 	if err != nil {
 		t.Fatal(err)
 	}

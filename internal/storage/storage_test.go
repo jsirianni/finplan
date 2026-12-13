@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"finplan/internal/finance"
+	"finplan/internal/pgtest"
 )
 
 func check(t *testing.T, err error) {
@@ -70,15 +71,43 @@ func household(p finance.Plan) finance.Plan {
 	return p
 }
 
+func withDatabases(t *testing.T, test func(*testing.T, func() *Store)) {
+	t.Helper()
+	t.Run("sqlite", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "personal finances.db")
+		test(t, func() *Store { return mustOpen(t, path) })
+	})
+	t.Run("postgres", func(t *testing.T) {
+		raw := pgtest.URL(t)
+		test(t, func() *Store {
+			s, err := OpenPostgres(raw)
+			check(t, err)
+			t.Cleanup(func() { check(t, s.Close()) })
+			return s
+		})
+	})
+}
+
 func TestPersistenceAndIndependence(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "personal finances.db")
-	s := mustOpen(t, path)
+	withDatabases(t, testPersistenceAndIndependence)
+}
+
+func testPersistenceAndIndependence(t *testing.T, openStore func() *Store) {
+	s := openStore()
 	first := prefs(t, s)
 	base := load(t, s, first.Selected)
 	if base.Name != "Baseline" || base.Revision != 1 || base.ID == "" || first.Theme != "light" || first.Real {
 		t.Fatal(base, first)
 	}
-	p, err := s.Save(household(base))
+	input := household(base)
+	input.FIEnabled = true
+	input.Spending, input.FISpending, input.RetirementSpending = finance.MaxMoney, finance.MaxMoney-1, finance.MaxMoney-2
+	input.People[0].Income, input.People[0].FIIncome, input.People[0].RetirementIncome = finance.MaxMoney-3, finance.MaxMoney-4, finance.MaxMoney-5
+	input.Assets[0].Amount, input.Assets[0].Return = finance.MaxMoney-6, -9999
+	input.Liabilities = append(input.Liabilities, finance.Liability{
+		Name: "Car", Type: "loan", Amount: finance.MaxMoney - 7, Rate: 9999, Start: input.Year, Duration: 5,
+	})
+	p, err := s.Save(input)
 	check(t, err)
 	if p.Revision != 2 {
 		t.Fatal(p)
@@ -108,7 +137,7 @@ func TestPersistenceAndIndependence(t *testing.T) {
 	settings := Preferences{Selected: p.ID, Theme: "dark", Real: true}
 	check(t, s.SetPreferences(settings))
 	check(t, s.Close())
-	s = mustOpen(t, path)
+	s = openStore()
 	if got := prefs(t, s); got != settings {
 		t.Fatal(got)
 	}
@@ -129,7 +158,7 @@ func TestPersistenceAndIndependence(t *testing.T) {
 	}
 	for _, table := range []string{"people", "assets", "liabilities"} {
 		var count int
-		check(t, s.db.QueryRow("SELECT count(*) FROM "+table+" WHERE plan_id=?", p.ID).Scan(&count))
+		check(t, s.db.QueryRow("SELECT count(*) FROM "+table+" WHERE plan_id=$1", p.ID).Scan(&count))
 		if count != 0 {
 			t.Fatalf("%s records orphaned", table)
 		}
@@ -240,24 +269,87 @@ func TestDatabaseFailures(t *testing.T) {
 	}
 }
 func TestConcurrentSave(t *testing.T) {
-	s := mustOpen(t, ":memory:")
+	withDatabases(t, testConcurrentSave)
+}
+
+func testConcurrentSave(t *testing.T, openStore func() *Store) {
+	s := openStore()
+	other := openStore()
 	original := load(t, s, prefs(t, s).Selected)
-	results := make(chan error, 2)
-	for _, name := range []string{"First", "Second"} {
+	type result struct {
+		plan finance.Plan
+		err  error
+	}
+	results := make(chan result, 2)
+	for i, writer := range []*Store{s, other} {
 		go func() {
 			p := original
-			p.Name = name
-			_, err := s.Save(p)
-			results <- err
+			p.Name = []string{"First", "Second"}[i]
+			p.Spending = int64(i+1) * 100
+			p.People = append([]finance.Person(nil), original.People...)
+			p.People[0].Income = p.Spending * 3
+			saved, err := writer.Save(p)
+			results <- result{saved, err}
 		}()
 	}
-	a, b := <-results, <-results
-	if a != nil {
-		a, b = b, a
+	winner, stale := <-results, <-results
+	if winner.err != nil {
+		winner, stale = stale, winner
 	}
-	check(t, a)
-	expect(t, b, ErrConflict)
-	if p := load(t, s, original.ID); p.Revision != 2 || (p.Name != "First" && p.Name != "Second") {
-		t.Fatalf("unexpected winner %+v", p)
+	check(t, winner.err)
+	expect(t, stale.err, ErrConflict)
+	if winner.plan.Revision != 2 {
+		t.Fatal("unexpected revision", winner.plan.Revision)
 	}
+	expectPlan(t, s, winner.plan)
+}
+
+func TestConcurrentDelete(t *testing.T) {
+	withDatabases(t, func(t *testing.T, openStore func() *Store) {
+		s, other := openStore(), openStore()
+		first := prefs(t, s).Selected
+		second, err := s.Create("Second")
+		check(t, err)
+		results := make(chan error, 2)
+		go func() { results <- s.Delete(first) }()
+		go func() { results <- other.Delete(second.ID) }()
+		a, b := <-results, <-results
+		if a != nil {
+			a, b = b, a
+		}
+		check(t, a)
+		expect(t, b, ErrInvalid)
+		plans, err := s.List()
+		check(t, err)
+		if len(plans) != 1 || plans[0].ID != prefs(t, s).Selected {
+			t.Fatal("expected one selected plan after concurrent deletion", plans)
+		}
+	})
+}
+
+func TestChildWriteRollback(t *testing.T) {
+	withDatabases(t, func(t *testing.T, openStore func() *Store) {
+		s := openStore()
+		base := load(t, s, prefs(t, s).Selected)
+		// Fail on the second person after updating the parent and replacing children.
+		runSQL(t, s.db, "CREATE UNIQUE INDEX one_person ON people(plan_id)")
+		if _, err := s.Save(household(base)); err == nil {
+			t.Fatal("expected a unique constraint failure")
+		}
+		expectPlan(t, s, base)
+		if _, err := s.db.Exec("INSERT INTO assets VALUES ('unknown',0,'asset','equity',1,2020,0)"); err == nil {
+			t.Fatal("missing parent accepted")
+		}
+	})
+}
+
+func TestDeleteLockFailure(t *testing.T) {
+	s := mustOpen(t, ":memory:")
+	p, err := s.Create("Pinned")
+	check(t, err)
+	runSQL(t, s.db, "CREATE TRIGGER stop BEFORE UPDATE ON preferences BEGIN SELECT RAISE(ABORT,'blocked'); END;")
+	if err := s.Delete(p.ID); err == nil || !strings.Contains(err.Error(), "blocked") {
+		t.Fatal("expected selection lock failure")
+	}
+	expectPlan(t, s, p)
 }

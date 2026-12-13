@@ -1,6 +1,6 @@
 # Finplan
 
-A financial independence planner with local and Google sign-in modes. Create standalone scenarios for one person or a couple, project annual balances in USD, and compare assumptions by switching between named plans. A single binary includes the UI, tax assumptions, migration and SQLite driver. The default local mode works offline. See [Sign-in and plan ownership](AUTHENTICATION.md) for Google setup, deployment and the schema v2 upgrade. Old databases with unowned plans require a fresh file.
+A financial independence planner with local and Google sign-in modes. Create standalone scenarios for one person or a couple, project annual balances in USD, and compare assumptions by switching between named plans. A single binary includes the UI, tax assumptions, migrations and both SQLite and PostgreSQL drivers. The default local mode works offline. See [Sign-in and plan ownership](AUTHENTICATION.md) for Google setup, deployment and the schema v2 upgrade. Old databases with unowned plans require a fresh file.
 
 Read [Initial goals and design decisions](DECISIONS.md) for the reasons behind named plans, annual accounting, local storage and the scope of the first release.
 
@@ -15,6 +15,10 @@ On Windows, launch `finplan.exe` or use PowerShell.
 On Linux, run `./finplan`. Open [127.0.0.1:8080](http://127.0.0.1:8080/) in a browser on the same computer. Keep the process running while editing. Press Ctrl+C after the status says **Saved** to stop the server. If the port is busy, use `--port 9090` or `--port 0` for a free port and follow the printed address.
 
 The database path defaults to `%APPDATA%\finplan\finplan.db` on Windows and `$XDG_CONFIG_HOME/finplan/finplan.db` (usually `~/.config/finplan/finplan.db`) on Linux. Override with `--db "D:\Finance\finplan.db"`. To back up, stop the app and copy that file. To review a backup, run with `--db` pointing at a separate copy.
+
+For an external PostgreSQL server, see [Database setup and integration testing](DATABASE.md). Set `FINPLAN_DB_DRIVER=postgres` and `FINPLAN_DB_URL` together. SQLite accepts `FINPLAN_DB_PATH` and remains the default.
+
+**Development data.** The new schema separates plan owners. Back up any old version 1 file and use a fresh database. Finplan refuses to assign unowned data to an account.
 
 **Privacy.** SQLite stores inputs unencrypted. Use a private folder on a trusted computer. The server defaults to IPv4 loopback and checks host and origin. Local mode has no login, so other local processes and users on the computer could access the data while it runs. See [environment configuration and safe container deployment](CONFIGURATION.md) before changing the listener or using a proxy.
 
@@ -34,20 +38,21 @@ See [Calculation notes](CALCULATIONS.md) for annual timing, inflation, returns, 
 
 ## Build and verify
 
-Use Go 1.25 or later. Building the first time needs access to the Go module cache or proxy. The shipped application has no C runtime, JavaScript build system, hosted fonts, AI or analytics.
+Use Go 1.25 or later. The direct database dependencies are `modernc.org/sqlite` and `github.com/jackc/pgx/v5`. Building the first time needs access to the Go module cache or proxy. The shipped application has no C runtime, JavaScript build system, hosted fonts, AI or analytics.
 
 ```powershell
 $env:CGO_ENABLED = "0"
-.\scripts\check.ps1
+go test -count=1 ./...
 go build -trimpath -o finplan.exe ./cmd/finplan
 ```
 
-The check script runs vet, uncached tests and a strict statement coverage check. The same commands work without PowerShell on Linux.
+Run `go test -count=1 ./...` with no service for SQLite alone. For both backends, set [FINPLAN_TEST_POSTGRES_URL](DATABASE.md#integration-tests) to a disposable database. Then run `.\scripts\check.ps1` for vet, uncached tests and strict statement coverage of every application package. The equivalent Linux commands follow.
 
 ```sh
 export CGO_ENABLED=0
 go vet ./...
-go test -count=1 -covermode=atomic -coverprofile=coverage.out ./...
+packages=$(go list -deps -f '{{if .Module}}{{if .Module.Main}}{{.ImportPath}}{{end}}{{end}}' ./cmd/finplan)
+go test -count=1 -covermode=atomic -coverprofile=coverage.out $packages
 awk 'NR > 1 {total += $2; if ($2 > 0 && $3 == 0) {print; missed++}} END {exit (total == 0 || missed > 0)}' coverage.out
 go build -trimpath -o finplan ./cmd/finplan
 ```
@@ -71,5 +76,5 @@ On a fresh Ubuntu runner use `make browser PLAYWRIGHT_FLAGS=--with-deps` to inst
 ## Internal interfaces
 
 - `internal/finance` is independent of storage and HTTP. `Project(Plan)` returns the annual records and summary or a validation error. `Projection.Today` converts a fresh nominal result once. The Go engine uses integer cents and basis points. Browser inputs use dollars and percentages.
-- `internal/storage` owns SQL, embedded migrations, optimistic revisions and transactional updates. It stores identities, plan inputs and preferences. A future PostgreSQL implementation can use the same relational structure and adapt driver setup, placeholders, migrations and locking here.
+- `internal/storage` owns SQL, embedded migrations, optimistic revisions and transactional updates. It stores identities, plan inputs and preferences. SQLite and PostgreSQL share the same queries, ordered child records and ownership checks.
 - `internal/web` serves the embedded files and a JSON API. [Hosted sessions](AUTHENTICATION.md#deployment) require additional headers. JSON uses the exported Go field names. Under `/api/v1`, use GET/POST `plans`, GET/PUT/DELETE `plans/{id}`, POST `plans/{id}/duplicate`, GET/PUT `preferences` and POST `project?real=true` for a preview without saving. GET `benefit?earnings=5000000&years=35&age=67` estimates annual Social Security in cents. POST and PUT require JSON. Stale revisions return 409.

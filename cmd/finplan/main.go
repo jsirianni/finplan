@@ -12,11 +12,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"time"
 
-	"finplan/internal/storage"
 	"finplan/internal/web"
 )
 
@@ -47,12 +45,9 @@ func start(ctx context.Context, args []string, output io.Writer, configDir func(
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(c.db), 0700); err != nil {
-		return errors.New("cannot create SQLite directory, check FINPLAN_DB_PATH and permissions")
-	}
-	store, err := storage.Open(c.db)
+	store, label, err := openDatabase(c.db, configDir)
 	if err != nil {
-		return errors.New("cannot open SQLite database, check FINPLAN_DB_PATH and permissions")
+		return err
 	}
 	defer store.Close()
 	ln, err := listen("tcp4", net.JoinHostPort(c.bind, strconv.Itoa(c.port)))
@@ -74,7 +69,7 @@ func start(ctx context.Context, args []string, output io.Writer, configDir func(
 	if c.publicURL == "" {
 		c.publicURL = "http://" + ln.Addr().String()
 	}
-	fmt.Fprintf(output, "Finplan is ready at %s/\nPress Ctrl+C to stop.\n", c.publicURL)
+	fmt.Fprintf(output, "Finplan is ready at %s/\nDatabase: %s\nPress Ctrl+C to stop.\n", c.publicURL, label)
 	return serve(ctx, srv, ln)
 }
 

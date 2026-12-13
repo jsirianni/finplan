@@ -19,7 +19,7 @@ import (
 //go:embed static/*
 var files embed.FS
 
-// PlanStore keeps request handling independent of SQLite and its migrations.
+// PlanStore keeps request handling independent of the database driver and migrations.
 type PlanStore interface {
 	List() ([]storage.Summary, error)
 	Get(string) (finance.Plan, error)
@@ -108,7 +108,7 @@ func endpoint(fn func(*http.Request) (any, error)) http.HandlerFunc {
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		v, err := fn(r)
 		if err != nil {
-			code, msg := http.StatusInternalServerError, "Database error. Check the database file and retry."
+			code, msg := http.StatusInternalServerError, "Database error. Check database availability and retry."
 			switch {
 			case errors.Is(err, storage.ErrInvalid):
 				code, msg = http.StatusBadRequest, err.Error()

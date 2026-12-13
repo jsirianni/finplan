@@ -64,6 +64,9 @@ func parseConfig(args []string, output io.Writer, env func(string) string, confi
 	if c.db == "" {
 		c.db = env("FINPLAN_DB_PATH")
 	}
+	if env("FINPLAN_DB_DRIVER") == "postgres" {
+		return c, nil
+	}
 	if c.db == "" {
 		root, err := configDir()
 		if err != nil {

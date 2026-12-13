@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"database/sql"
 
 	"finplan/internal/finance"
@@ -31,7 +32,8 @@ func collect[T any](rows *sql.Rows, err error, scan func(*T) error) ([]T, error)
 // Get reads a plan and its ordered child records from the same snapshot.
 func (s *Store) Get(id string) (finance.Plan, error) {
 	var p finance.Plan
-	err := s.transaction(func(tx *sql.Tx) error {
+	opts := &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
+	err := s.transact(context.Background(), opts, func(tx *sql.Tx) error {
 		if err := tx.QueryRow(`SELECT id,name,revision,start_year,life_age,fi_enabled,gross,state,
             inflation,withdrawal_rate,debt_rate,spending,fi_spending,retirement_spending FROM plans WHERE id=$1 AND owner_id=$2`, id, s.owner).
 			Scan(&p.ID, &p.Name, &p.Revision, &p.Year, &p.LifeAge, &p.FIEnabled, &p.Gross, &p.State,

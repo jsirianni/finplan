@@ -1,0 +1,87 @@
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
+)
+
+// OpenPostgres opens a bounded pool and initializes the same schema as SQLite.
+// Driver errors may contain credentials or connection details. Report the stage
+// that failed without returning those errors to the startup logger.
+func OpenPostgres(raw string) (*Store, error) {
+	config, err := postgresConfig(raw)
+	if err != nil {
+		return nil, err
+	}
+	db := stdlib.OpenDB(*config)
+	db.SetMaxOpenConns(10)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
+		_ = db.Close() // Keep the original failure and redact driver details.
+		return nil, errors.New("cannot connect to PostgreSQL: check FINPLAN_DB_URL, credentials, TLS and network access")
+	}
+	s := &Store{db: db, owner: "local"}
+	if err := s.transact(ctx, nil, func(tx *sql.Tx) error {
+		// Serialize even the first CREATE TABLE across concurrent app starts.
+		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext('finplan.schema_migrations'))"); err != nil {
+			return err
+		}
+		return migrate(tx)
+	}); err != nil {
+		_ = db.Close() // Keep the original failure and redact driver details.
+		if errors.Is(err, errUnowned) || errors.Is(err, errUnsupported) {
+			return nil, err
+		}
+		return nil, errors.New("PostgreSQL migration failed: check schema permissions, existing tables and locks")
+	}
+	return s, nil
+}
+
+func postgresConfig(raw string) (*pgx.ConnConfig, error) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") ||
+		u.Hostname() == "" || strings.TrimSpace(u.User.Username()) == "" ||
+		strings.Trim(u.Path, "/ ") == "" || u.Fragment != "" {
+		return nil, fmt.Errorf("%w: FINPLAN_DB_URL needs a postgres URL with user, host and database", ErrInvalid)
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid FINPLAN_DB_URL query", ErrInvalid)
+	}
+	for key, values := range q {
+		switch key {
+		case "sslmode", "sslrootcert", "sslcert", "sslkey", "search_path":
+			if len(values) == 1 && values[0] != "" {
+				continue
+			}
+		}
+		return nil, fmt.Errorf("%w: unsupported, empty or repeated FINPLAN_DB_URL parameter", ErrInvalid)
+	}
+	switch q.Get("sslmode") {
+	case "":
+		q.Set("sslmode", "verify-full")
+	case "verify-full", "require", "disable":
+	default:
+		return nil, fmt.Errorf("%w: FINPLAN_DB_URL sslmode must be verify-full, require or disable", ErrInvalid)
+	}
+	u.RawQuery = q.Encode()
+	config, err := pgx.ParseConfig(u.String())
+	if err != nil {
+		return nil, fmt.Errorf("%w: check FINPLAN_DB_URL port and TLS settings", ErrInvalid)
+	}
+	config.ConnectTimeout = 5 * time.Second
+	config.RuntimeParams["statement_timeout"] = "30000"
+	// UPDATE ... WHERE revision=... must recheck the winner's revision after
+	// a row lock wait. Get explicitly requests a consistent multi-query snapshot.
+	config.RuntimeParams["default_transaction_isolation"] = "read committed"
+	return config, nil
+}
