@@ -14,6 +14,22 @@ import (
 	"testing"
 )
 
+// Startup tests share the test process with the real environment parser.
+// Keep only the explicit disposable PostgreSQL integration setting. Each
+// test can still supply its own runtime options with t.Setenv.
+func TestMain(m *testing.M) {
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		upper := strings.ToUpper(name)
+		if strings.HasPrefix(upper, "FINPLAN_") && upper != "FINPLAN_TEST_POSTGRES_URL" {
+			if err := os.Unsetenv(name); err != nil {
+				panic(err)
+			}
+		}
+	}
+	os.Exit(m.Run())
+}
+
 func TestCommand(t *testing.T) {
 	args, oldExit := os.Args, exit
 	defer func() { os.Args, exit = args, oldExit }()
