@@ -168,12 +168,13 @@ func endpoint(fn func(*http.Request) (any, error)) http.HandlerFunc {
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		}
+		if errors.Is(err, context.Canceled) {
+			w.WriteHeader(http.StatusRequestTimeout)
+			return
+		}
 		if err != nil {
 			code, msg := http.StatusInternalServerError, "Database error. Check database availability and retry."
 			switch {
-			case errors.Is(err, context.Canceled):
-				w.WriteHeader(http.StatusRequestTimeout)
-				return
 			case errors.Is(err, context.DeadlineExceeded):
 				code, msg = http.StatusGatewayTimeout, "Request timed out. Please retry."
 			case errors.Is(err, errSessionExpired), errors.Is(err, storage.ErrAccessRevoked):
