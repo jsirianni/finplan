@@ -10,7 +10,7 @@ if command -v dpkg >/dev/null; then
   install_package() { dpkg --force-confold -i "$package"; }
   remove_package() { dpkg -r finplan; }
 else
-  dnf -y --setopt=install_weak_deps=False install systemd util-linux shadow-utils gzip
+  dnf -y --setopt=install_weak_deps=False install systemd util-linux shadow-utils gzip diffutils
   package=(finplan_*_linux_amd64.rpm)
   install_package() { rpm -Uvh --replacepkgs "$package"; }
   remove_package() { rpm -e finplan; }
