@@ -60,6 +60,9 @@ func NewWithOrigin(store PlanStore, port int, publicURL string) http.Handler {
 			http.Error(w, "API keys require HTTPS and Google sign-in", http.StatusUnauthorized)
 			return
 		}
+		if serveDocs(w, r) {
+			return
+		}
 		app.ServeHTTP(w, r)
 	})
 }

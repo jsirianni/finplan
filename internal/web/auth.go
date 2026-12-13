@@ -56,7 +56,7 @@ type hosted struct {
 	sessions  map[string]session
 }
 
-// Hosted protects every route except the sign-in page and provider round trip.
+// Hosted protects every route except docs, the sign-in page and provider round trip.
 // Sessions and pending flows belong to this process and vanish on restart.
 func Hosted(store *storage.Store, origin url.URL, ttl time.Duration, provider Provider) http.Handler {
 	h := &hosted{store: store, origin: origin, ttl: ttl, provider: provider, now: time.Now,
@@ -97,6 +97,9 @@ func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 	// Never fall back to browser authentication when a credential was supplied.
 	if len(auth) != 0 {
 		h.bearer(w, r, auth)
+		return
+	}
+	if serveDocs(w, r) {
 		return
 	}
 	switch {
