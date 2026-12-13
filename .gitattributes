@@ -3,3 +3,7 @@ go.mod text eol=lf
 go.sum text eol=lf
 Makefile text eol=lf
 internal/web/static/openapi.json text eol=lf
+package/**/*.sh text eol=lf
+package/*.service text eol=lf
+package/*.yaml text eol=lf
+scripts/*.sh text eol=lf

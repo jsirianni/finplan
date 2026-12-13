@@ -12,7 +12,7 @@ On Windows, launch `finplan.exe` or use PowerShell.
 .\finplan.exe
 ```
 
-On Linux, run `./finplan`. Use `--config config.yaml` for a [YAML configuration file and the complete environment and flag mapping](CONFIGURATION.md#sources-and-precedence). Open [127.0.0.1:8080](http://127.0.0.1:8080/) in a browser on the same computer. Keep the process running while editing. Press Ctrl+C after the status says **Saved** to stop the server. If the port is busy, use `--server-port 9090` or `--server-port 0` for a free port and follow the printed address.
+On Linux, [install a DEB or RPM with a systemd service](RELEASING.md#linux-packages) or run `./finplan` from the archive. Use `--config config.yaml` for a [YAML configuration file and the complete environment and flag mapping](CONFIGURATION.md#sources-and-precedence). Open [127.0.0.1:8080](http://127.0.0.1:8080/) in a browser on the same computer. Keep the process running while editing. Press Ctrl+C after the status says **Saved** to stop the server. If the port is busy, use `--server-port 9090` or `--server-port 0` for a free port and follow the printed address.
 
 The database path defaults to `%APPDATA%\finplan\finplan.db` on Windows and `$XDG_CONFIG_HOME/finplan/finplan.db` (usually `~/.config/finplan/finplan.db`) on Linux. Override with `--database-path "D:\Finance\finplan.db"`. To back up, stop the app and copy that file. To review a backup, run with `--database-path` pointing at a separate copy.
 

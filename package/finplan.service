@@ -1,0 +1,40 @@
+[Unit]
+Description=Finplan financial independence planner
+Documentation=https://github.com/jsirianni/finplan
+After=network.target
+
+[Service]
+Type=simple
+User=finplan
+Group=finplan
+WorkingDirectory=/var/lib/finplan
+ExecStart=/usr/bin/finplan --config /etc/finplan/config.yaml
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+
+StateDirectory=finplan
+StateDirectoryMode=0700
+LogsDirectory=finplan
+LogsDirectoryMode=0750
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

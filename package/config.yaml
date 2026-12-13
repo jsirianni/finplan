@@ -1,0 +1,19 @@
+# See /usr/share/doc/finplan/CONFIGURATION.md. Restart finplan after edits.
+# Set auth.mode and server.public_url before binding to the network.
+server:
+  bind: 127.0.0.1
+  port: 8080
+
+database:
+  driver: sqlite
+  path: /var/lib/finplan/data/finplan.db
+
+logging:
+  output: file
+  file:
+    path: /var/log/finplan/finplan.log
+    rotation:
+      max_size_mb: 100
+      max_backups: 7
+      max_age_days: 30
+      compress: true
