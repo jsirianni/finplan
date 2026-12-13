@@ -112,7 +112,7 @@ func dataRoutes(mux routeRegistrar, store PlanStore) {
 	mux.HandleFunc("POST "+base+"plans/{id}/duplicate", body(func(r *http.Request, n named) (any, error) {
 		return store.Duplicate(r.Context(), r.PathValue("id"), n.Name)
 	}))
-	mux.HandleFunc("PUT "+base+"plans/{id}", body(func(r *http.Request, raw json.RawMessage) (any, error) {
+	mux.HandleFunc("PUT "+base+"plans/{id}", withProjectionSlot(body(func(r *http.Request, raw json.RawMessage) (any, error) {
 		p, err := replacementPlan(raw)
 		if err != nil {
 			return nil, err
@@ -120,17 +120,36 @@ func dataRoutes(mux routeRegistrar, store PlanStore) {
 		if p.ID != r.PathValue("id") {
 			return nil, fmt.Errorf("%w: plan ID mismatch", storage.ErrInvalid)
 		}
-		if _, err := finance.Project(p); err != nil {
+		if _, err := finance.ProjectContext(r.Context(), p); err != nil {
 			return nil, fmt.Errorf("%w: %v", storage.ErrInvalid, err)
 		}
 		return store.Save(r.Context(), p)
-	}))
+	})))
 	mux.HandleFunc("GET "+base+"preferences", endpoint(func(r *http.Request) (any, error) { return store.Preferences(r.Context()) }))
 	mux.HandleFunc("PUT "+base+"preferences", body(func(r *http.Request, p storage.Preferences) (any, error) {
 		return p, store.SetPreferences(r.Context(), p)
 	}))
-	mux.HandleFunc("POST "+base+"project", body(project))
+	mux.HandleFunc("POST "+base+"project", withProjectionSlot(body(project)))
 	mux.HandleFunc("GET "+base+"benefit", endpoint(benefit))
+}
+
+// All session, bearer and local muxes share the same process budget.
+// Keep the slot through response encoding and the write, including failures.
+var projectionSlots = make(chan struct{}, 4)
+
+func withProjectionSlot(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case projectionSlots <- struct{}{}:
+			defer func() { <-projectionSlots }()
+			next(w, r)
+		default:
+			w.Header().Set("Retry-After", "1")
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "Projections are busy. Please retry in one second."})
+		}
+	}
 }
 
 func endpoint(fn func(*http.Request) (any, error)) http.HandlerFunc {
@@ -140,14 +159,26 @@ func endpoint(fn func(*http.Request) (any, error)) http.HandlerFunc {
 		// Bound pool waits and database work within the server's 30s write timeout.
 		ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 		defer cancel()
-		v, err := fn(r.WithContext(ctx))
+		var v any
+		err := ctx.Err()
+		if err == nil {
+			v, err = fn(r.WithContext(ctx))
+		}
+		// Cancellation overrides any partial result or validation wrapper.
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		if errors.Is(err, context.Canceled) {
+			w.WriteHeader(http.StatusRequestTimeout)
+			return
+		}
 		if err != nil {
 			code, msg := http.StatusInternalServerError, "Database error. Check database availability and retry."
 			switch {
-			case errors.Is(err, errSessionExpired), errors.Is(err, storage.ErrAccessRevoked):
-				code, msg = http.StatusUnauthorized, err.Error()
 			case errors.Is(err, context.DeadlineExceeded):
 				code, msg = http.StatusGatewayTimeout, "Request timed out. Please retry."
+			case errors.Is(err, errSessionExpired), errors.Is(err, storage.ErrAccessRevoked):
+				code, msg = http.StatusUnauthorized, err.Error()
 			case errors.Is(err, storage.ErrInvalid):
 				code, msg = http.StatusBadRequest, err.Error()
 			case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrAPIKeyNotFound):
@@ -179,9 +210,9 @@ func body[T any](fn func(*http.Request, T) (any, error)) http.HandlerFunc {
 }
 
 func project(r *http.Request, p finance.Plan) (any, error) {
-	out, err := finance.Project(p)
+	out, err := finance.ProjectContext(r.Context(), p)
 	if err == nil && r.URL.Query().Get("real") == "true" {
-		err = out.Today(p.Inflation)
+		err = out.TodayContext(r.Context(), p.Inflation)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", storage.ErrInvalid, err)

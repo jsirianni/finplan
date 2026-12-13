@@ -912,6 +912,18 @@
           }
         }
       },
+      "ProjectionBusy": {
+        "description": "All four projection slots are busy. Wait at least one second before retrying. No save was attempted.",
+        "headers": {
+          "Retry-After": { "schema": { "type": "integer" }, "example": 1 }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "example": { "error": "Projections are busy. Please retry in one second." }
+          }
+        }
+      },
       "Timeout": {
         "description": "The request timed out. Check saved state before retrying writes.",
         "content": {

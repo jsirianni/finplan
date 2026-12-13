@@ -422,12 +422,35 @@ function notify(){
   clearTimeout(timer)
   timer=setTimeout(()=>flush().catch(error),350)
 }
+function clearProjection(){
+  result=null
+  $('results').hidden=true
+  $('retry-preview').hidden=true
+  hideTip()
+  inspectGraph=()=>{}
+  graphIndex=0
+  $('chart').onpointermove=null
+}
+$('retry-preview').onclick=()=>lock(async()=>{
+  // lock flushes any unsaved edits, which also refreshes the preview.
+  if(!result)await preview()
+})
 async function preview(){
   checkInputs()
   const request=++previewID, rev=changed
-  const data=await api('project?real='+prefs.Real,'POST',plan)
+  let data
+  try{
+    data=await api('project?real='+prefs.Real,'POST',plan)
+  }catch(e){
+    if(request!==previewID||rev!==changed)return
+    clearProjection()
+    $('retry-preview').hidden=false
+    throw e
+  }
   if(request===previewID&&rev===changed){
     result=data
+    $('retry-preview').hidden=true
+    $('results').hidden=false
     message()
     renderResults()
   }
@@ -482,6 +505,7 @@ function setStart(item,year){
 }
 async function load(p){
   previewID++
+  clearProjection()
   plan=p
   plan.Assets??=[]
   plan.Liabilities??=[]
@@ -492,7 +516,8 @@ async function load(p){
   prefs.Selected=p.ID
   renderInputs()
   renderStatus()
-  await preview()
+  // Retain the new selection even when its preview needs a retry.
+  await preview().catch(error)
 }
 async function refresh(){
   const list=await api('plans')

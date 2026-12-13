@@ -52,38 +52,41 @@
         <button data-real="true">Today’s dollars</button>
       </div>
     </div>
-    <div id="reminder" hidden></div>
-    <div id="metrics"></div>
-    <section class="card projection">
-      <div class="row">
-        <h2>Financial timeline</h2>
-        <div id="views" class="seg">
-          <button data-view="wealth">Net worth</button>
-          <button data-view="balance">Balances</button>
-          <button data-view="cash">Cash flow</button>
+    <button id="retry-preview" hidden>Retry preview</button>
+    <div id="results" hidden>
+      <div id="reminder" hidden></div>
+      <div id="metrics"></div>
+      <section class="card projection">
+        <div class="row">
+          <h2>Financial timeline</h2>
+          <div id="views" class="seg">
+            <button data-view="wealth">Net worth</button>
+            <button data-view="balance">Balances</button>
+            <button data-view="cash">Cash flow</button>
+          </div>
         </div>
-      </div>
-      <div id="legend"></div>
-      <div id="chart" tabindex="0" role="img" aria-label="Annual projection. Use left and right arrows for details.">
-        <svg id="plot"></svg>
-        <div id="empty-chart" hidden>
-          <span data-icon="trend"></span>
-          <strong>Start your projection</strong>
-          <small>Enter your income, spending or assets in Plan inputs.</small>
+        <div id="legend"></div>
+        <div id="chart" tabindex="0" role="img" aria-label="Annual projection. Use left and right arrows for details.">
+          <svg id="plot"></svg>
+          <div id="empty-chart" hidden>
+            <span data-icon="trend"></span>
+            <strong>Start your projection</strong>
+            <small>Enter your income, spending or assets in Plan inputs.</small>
+          </div>
+          <div id="tip" hidden></div>
         </div>
-        <div id="tip" hidden></div>
-      </div>
-      <div id="milestones"></div>
-    </section>
-    <section class="card annual">
-      <div class="row"><h2>Annual breakdown</h2><span class="muted" id="period"></span></div>
-      <div class="scroll">
-        <table>
-          <thead><tr><th>Year</th><th>Age</th><th>Phase</th><th>Income</th><th>Spending</th><th>Growth</th><th>Assets</th><th>Debt</th><th>Net worth</th></tr></thead>
-          <tbody id="records"></tbody>
-        </table>
-      </div>
-    </section>
+        <div id="milestones"></div>
+      </section>
+      <section class="card annual">
+        <div class="row"><h2>Annual breakdown</h2><span class="muted" id="period"></span></div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Year</th><th>Age</th><th>Phase</th><th>Income</th><th>Spending</th><th>Growth</th><th>Assets</th><th>Debt</th><th>Net worth</th></tr></thead>
+            <tbody id="records"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
     <footer>Stored on this computer · Annual projections are estimates</footer>
   </main>
 </div>

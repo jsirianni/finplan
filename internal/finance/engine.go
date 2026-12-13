@@ -1,6 +1,7 @@
 package finance
 
 import (
+	"context"
 	"errors"
 	"math"
 	"slices"
@@ -264,6 +265,15 @@ func discount(p Plan) float64 {
 // Project returns nominal results. Row 0 is the opening snapshot; row t+1
 // covers the year starting at age Age+t. No period is counted twice.
 func Project(p Plan) (Projection, error) {
+	return ProjectContext(context.Background(), p)
+}
+
+// ProjectContext checks for cancellation before validation and between
+// projection years. It never returns a partial projection.
+func ProjectContext(ctx context.Context, p Plan) (Projection, error) {
+	if err := ctx.Err(); err != nil {
+		return Projection{}, err
+	}
 	if err := p.Validate(); err != nil {
 		return Projection{}, err
 	}
@@ -282,6 +292,9 @@ func Project(p Plan) (Projection, error) {
 	opening.StartWorth = opening.NetWorth
 	needs := make([]int64, n)
 	for t := 0; t < n; t++ {
+		if err := ctx.Err(); err != nil {
+			return Projection{}, err
+		}
 		r := &out.Rows[t+1]
 		*r = Row{Year: p.Year + t, Age: who.Age + t, Phase: phase(who, p.FIEnabled, t)}
 		infl := factor(p.Inflation, t)
@@ -303,6 +316,9 @@ func Project(p Plan) (Projection, error) {
 	// Discount one year at a time, preserving negative future offsets until display.
 	pv := 0.0
 	for i := n; i >= 0; i-- {
+		if err := ctx.Err(); err != nil {
+			return Projection{}, err
+		}
 		r := &out.Rows[i]
 		if i < n {
 			pv = (pv + float64(needs[i])) / (1 + d)

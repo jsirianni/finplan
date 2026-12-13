@@ -385,6 +385,9 @@
       "500": {
         "$ref": "#/components/responses/Internal"
       },
+      "503": {
+        "$ref": "#/components/responses/ProjectionBusy"
+      },
       "504": {
         "$ref": "#/components/responses/Timeout"
       }
@@ -738,7 +741,11 @@
       },
       "500": {
         "$ref": "#/components/responses/Internal"
-      }
+      },
+      "503": {
+        "$ref": "#/components/responses/ProjectionBusy"
+      },
+      "504": {"$ref":"#/components/responses/Timeout"}
     }
   },
   "GET /api/v1/benefit": {
