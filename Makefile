@@ -1,6 +1,6 @@
 ARCH ?= amd64
 REVIVE := github.com/mgechev/revive@v1.13.0
-GOSEC := github.com/securego/gosec/v2/cmd/gosec@v2.22.11
+GOSEC := github.com/securego/gosec/v2/cmd/gosec@v2.30.0
 
 .PHONY: check lint security test-race build browser generate-api check-api
 

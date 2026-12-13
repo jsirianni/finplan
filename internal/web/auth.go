@@ -82,6 +82,7 @@ func (h *hosted) cookie(r *http.Request, kind string) string {
 }
 
 func (h *hosted) setCookie(w http.ResponseWriter, kind, value string, ttl time.Duration) {
+	// #nosec G124 -- Hosted configuration permits HTTP only on localhost and 127.0.0.1.
 	http.SetCookie(w, &http.Cookie{Name: h.cookieName(kind), Value: value, Path: "/", HttpOnly: true,
 		Secure: h.origin.Scheme == "https", SameSite: http.SameSiteLaxMode, MaxAge: int(ttl / time.Second)})
 }
