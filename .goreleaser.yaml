@@ -1,0 +1,24 @@
+version: 2
+project_name: finplan
+dist: dist/release
+
+builds:
+  - main: ./cmd/finplan
+    binary: finplan
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: [-s -w]
+
+archives:
+  - formats: [tar.gz]
+    name_template: "finplan_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [README.md, CONFIGURATION.md]
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+release:
+  disable: true
