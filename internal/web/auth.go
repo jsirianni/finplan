@@ -98,6 +98,14 @@ func (h *hosted) setCookie(w http.ResponseWriter, kind, value string, ttl time.D
 		Secure: h.origin.Scheme == "https", SameSite: http.SameSiteLaxMode, MaxAge: int(ttl / time.Second)})
 }
 
+func requireSignIn(w http.ResponseWriter, r *http.Request) {
+	if r.Method == "GET" && r.URL.Path == "/" {
+		http.ServeFileFS(w, r, files, "static/login.html")
+		return
+	}
+	http.Error(w, "sign in required", http.StatusUnauthorized)
+}
+
 func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 	auth := r.Header.Values("Authorization")
@@ -143,12 +151,8 @@ func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 		delete(h.pending, h.cookie(r, "flow"))
 	}
 	h.mu.Unlock()
-	if !ok && r.Method == "GET" && path == "/" {
-		http.ServeFileFS(w, r, files, "static/login.html")
-		return
-	}
 	if !ok {
-		http.Error(w, "sign in required", http.StatusUnauthorized)
+		requireSignIn(w, r)
 		return
 	}
 	if logout {
@@ -167,7 +171,7 @@ func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 		h.mu.Lock()
 		delete(h.sessions, key)
 		h.mu.Unlock()
-		http.Error(w, "sign in required", http.StatusUnauthorized)
+		requireSignIn(w, r)
 		return
 	}
 	if err != nil {

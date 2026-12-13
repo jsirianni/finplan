@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,6 +63,10 @@ func testHostedOwnerSuspension(t *testing.T, open func(string) (*storage.Store, 
 	checkKeys(fresh, 401)
 	if err := reopened.SetSuspended(t.Context(), "fixture", "test", "alice", false); err != nil {
 		t.Fatal(err)
+	}
+	page := idle.request("GET", "/", nil, 200)
+	if !strings.Contains(page.Body.String(), `href="/auth/login"`) {
+		t.Fatal("first visit with revoked session did not offer sign-in")
 	}
 	idle.api("GET", "plans", nil, 401, nil)
 	alice.api("GET", "session", nil, 401, nil)
