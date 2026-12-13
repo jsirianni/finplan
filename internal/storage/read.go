@@ -6,6 +6,7 @@ import (
 	"finplan/internal/finance"
 )
 
+// List returns plan summaries ordered by name and ID.
 func (s *Store) List() ([]Summary, error) {
 	rows, err := s.db.Query("SELECT id,name,revision FROM plans ORDER BY name,id")
 	return collect(rows, err, func(x *Summary) error { return rows.Scan(&x.ID, &x.Name, &x.Revision) })
@@ -27,9 +28,9 @@ func collect[T any](rows *sql.Rows, err error, scan func(*T) error) ([]T, error)
 	return items, rows.Err()
 }
 
+// Get reads a plan and its ordered child records from the same snapshot.
 func (s *Store) Get(id string) (finance.Plan, error) {
 	var p finance.Plan
-	// Read parent and ordered child records from the same snapshot.
 	err := s.transaction(func(tx *sql.Tx) error {
 		if err := tx.QueryRow(`SELECT id,name,revision,start_year,life_age,fi_enabled,gross,state,
             inflation,withdrawal_rate,debt_rate,spending,fi_spending,retirement_spending FROM plans WHERE id=?`, id).

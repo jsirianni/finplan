@@ -9,6 +9,7 @@ const TaxModelVersion = "Kaironome US 2026"
 
 const earningsCap = 184_500
 
+// Taxes separates estimated annual income and payroll taxes.
 type Taxes struct {
 	Federal, State, FICA int64 // nominal cents
 }
@@ -35,6 +36,7 @@ var stateRates = map[string]int64{
 	"OK": 500, "RI": 500, "SC": 500, "VT": 500, "WI": 500, "WV": 500,
 }
 
+// ValidState reports whether the tax model recognizes the state code.
 func ValidState(state string) bool {
 	_, ok := stateRates[state]
 	return ok

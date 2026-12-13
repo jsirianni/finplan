@@ -8,8 +8,10 @@ import (
 	"strings"
 )
 
+// MaxMoney is the largest permitted input amount in cents.
 const MaxMoney int64 = 1_000_000_000_000_000
 
+// Default constructs a Baseline plan starting in year with zero financial amounts.
 func Default(year int) Plan {
 	return Plan{Name: "Baseline", Year: year, LifeAge: 100, FIEnabled: true, Inflation: 300, WithdrawalRate: 400, DebtRate: 1500,
 		People: []Person{{Age: 32, FIAge: 55, RetirementAge: 67, Growth: 300}},
@@ -21,6 +23,7 @@ func validAge(n int) bool      { return n >= 18 && n <= 120 }
 func validRate(n int) bool     { return n >= -10000 && n <= 10000 }
 func validName(s string) bool  { return strings.TrimSpace(s) != "" && len(s) <= 256 }
 
+// Validate checks the plan inputs before storage or projection.
 func (p Plan) Validate() error {
 	if !validName(p.Name) || p.Year < 1900 || p.Year > 9999 {
 		return errors.New("enter a plan name and valid starting year")
