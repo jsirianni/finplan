@@ -15,8 +15,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
-	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -30,11 +30,19 @@ func (d discovery) RoundTrip(r *http.Request) (*http.Response, error) {
 		return http.DefaultTransport.RoundTrip(r)
 	}
 	data := fmt.Sprintf(`{"issuer":%q,"authorization_endpoint":"%s/login","token_endpoint":"%s/token","jwks_uri":"%s/keys"}`, googleIssuer, d, d, d)
-	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(data))}, nil
+	return googleResponse(strings.NewReader(data)), nil
 }
 
-// Test the real code exchange and signature verification against a local
-// token endpoint and key set. Only discovery is intercepted.
+func googleResponse(body io.Reader) *http.Response {
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(body)}
+}
+
+func googleClaims() map[string]any {
+	now := time.Now()
+	return map[string]any{"iss": googleIssuer, "sub": "42", "aud": "client", "exp": now.Add(time.Hour).Unix(), "iat": now.Unix(),
+		"email": "alice@example.test", "email_verified": true, "nonce": "once"}
+}
+
 func TestGoogle(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -42,10 +50,10 @@ func TestGoogle(t *testing.T) {
 	}
 	enc := base64.RawURLEncoding.EncodeToString
 	verifier := oauth2.GenerateVerifier()
-	claims := map[string]any{"iss": googleIssuer, "sub": "42", "aud": "client", "exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(),
-		"email": "alice@example.test", "email_verified": true, "nonce": "once"}
+	claims := googleClaims()
 	tokens := map[string]string{}
-	sign := func(c map[string]any) string {
+	sign := func(t *testing.T, c map[string]any) string {
+		t.Helper()
 		payload, _ := json.Marshal(c)
 		msg := enc([]byte(`{"alg":"RS256","kid":"one"}`)) + "." + enc(payload)
 		hash := sha256.Sum256([]byte(msg))
@@ -55,7 +63,7 @@ func TestGoogle(t *testing.T) {
 		}
 		return msg + "." + enc(sig)
 	}
-	tokens["ok"] = sign(claims)
+	tokens["ok"] = sign(t, claims)
 	tokens["tampered"] = tokens["ok"] + "x"
 	tokens["missing"] = ""
 	for field, value := range map[string]any{
@@ -64,70 +72,44 @@ func TestGoogle(t *testing.T) {
 	} {
 		c := maps.Clone(claims)
 		c[field] = value
-		tokens[field] = sign(c)
+		tokens[field] = sign(t, c)
 	}
-	var stall atomic.Bool
-	var exchanges, keys, cancelled, healthy atomic.Int32
-	stopped := make(chan struct{})
-	release := make(chan struct{})
+	keys := fmt.Sprintf(`{"keys":[{"kty":"RSA","kid":"one","alg":"RS256","n":"%s","e":"AQAB"}]}`, enc(key.N.Bytes()))
+	for _, tc := range []struct {
+		name   string
+		outage bool
+	}{
+		{"signing key refresh recovers", false},
+		{"signing keys remain unavailable", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Issue the token on the same simulated clock as the verifier.
+				testKeyRefresh(t, sign(t, googleClaims()), keys, verifier, tc.outage)
+			})
+		})
+	}
+
+	// Exercise the real HTTP exchange and signature verification over loopback.
+	// Only discovery is intercepted here.
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/keys" {
-			keys.Add(1)
-			if stall.Swap(false) {
-				// Return headers but never finish the body. The HTTP client
-				// must stop the read independently of the verification context.
-				w.WriteHeader(http.StatusOK)
-				w.(http.Flusher).Flush()
-				select {
-				case <-r.Context().Done():
-					cancelled.Add(1)
-					close(stopped)
-				case <-release:
-				}
-				return
-			}
-			healthy.Add(1)
-			fmt.Fprintf(w, `{"keys":[{"kty":"RSA","kid":"one","alg":"RS256","n":"%s","e":"AQAB"}]}`, enc(key.N.Bytes()))
+			io.WriteString(w, keys)
 			return
 		}
 		if r.URL.Path != "/token" || r.FormValue("code_verifier") != verifier || r.FormValue("redirect_uri") != origin+Callback {
 			http.Error(w, "private response", 400)
 			return
 		}
-		exchanges.Add(1)
 		_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "private", "token_type": "Bearer", "id_token": tokens[r.FormValue("code")]})
 	}))
 	defer server.Close()
-	defer close(release)
 	ctx := oidc.ClientContext(context.Background(), &http.Client{Transport: discovery(server.URL)})
 	provider, err := Google(ctx, "client", "private", origin+Callback)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Run("signing key refresh recovers", func(t *testing.T) {
-		p, err := newGoogle(ctx, "client", "private", origin+Callback, 250*time.Millisecond)
-		if err != nil {
-			t.Fatal(err)
-		}
-		stall.Store(true)
-		defer func() {
-			t.Logf("exchanges=%d keys=%d cancelled=%d healthy=%d", exchanges.Load(), keys.Load(), cancelled.Load(), healthy.Load())
-		}()
-		bounded, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-		defer cancel()
-		if _, err := p.Verify(bounded, "ok", "once", verifier); err != errLogin {
-			t.Fatal("expected sanitized timeout")
-		}
-		select {
-		case <-stopped:
-		case <-bounded.Done():
-			t.Fatal("signing key request outlived the client timeout")
-		}
-		if _, err := p.Verify(bounded, "ok", "once", verifier); err != nil {
-			t.Fatal("refresh did not recover", err)
-		}
-	})
 	login, err := url.Parse(provider.LoginURL("state", "once", verifier))
 	if err != nil {
 		t.Fatal(err)
@@ -152,5 +134,100 @@ func TestGoogle(t *testing.T) {
 	}
 	if _, err := Google(oidc.ClientContext(context.Background(), &http.Client{Transport: discovery("bad\"")}), "client", "private", ""); err == nil {
 		t.Fatal("invalid discovery response")
+	}
+}
+
+// Keep all HTTP operations inside synctest so the clock can advance while
+// go-oidc waits for the key response body.
+type refreshTransport struct {
+	token, keys        string
+	requests, timeouts int
+	stop               <-chan struct{}
+}
+
+func (tr *refreshTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Body != nil {
+		defer r.Body.Close()
+	}
+	switch r.URL.Path {
+	case "/.well-known/openid-configuration":
+		return discovery("https://accounts.example.test").RoundTrip(r)
+	case "/token":
+		data := fmt.Sprintf(`{"access_token":"private","token_type":"Bearer","id_token":%q}`, tr.token)
+		return googleResponse(strings.NewReader(data)), nil
+	case "/keys":
+		tr.requests++
+		if tr.keys == "" {
+			return googleResponse(stalledKeyReader{r.Context(), tr}), nil
+		}
+		return googleResponse(strings.NewReader(tr.keys)), nil
+	default:
+		return nil, fmt.Errorf("unexpected Google endpoint %q", r.URL.Path)
+	}
+}
+
+type stalledKeyReader struct {
+	request   context.Context
+	transport *refreshTransport
+}
+
+func (b stalledKeyReader) Read([]byte) (int, error) {
+	select {
+	case <-b.request.Done():
+		if b.request.Err() == context.DeadlineExceeded {
+			b.transport.timeouts++
+		}
+		return 0, b.request.Err()
+	case <-b.transport.stop:
+		// Unblock the background refresh if the client timeout regresses.
+		return 0, io.ErrClosedPipe
+	}
+}
+
+func testKeyRefresh(t *testing.T, token, keys, verifier string, outage bool) {
+	const timeout = 250 * time.Millisecond
+	tr := &refreshTransport{token: token, stop: t.Context().Done()}
+	ctx := oidc.ClientContext(t.Context(), &http.Client{Transport: tr})
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	p, err := newGoogle(ctx, "client", "private", origin+Callback, timeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	checkTimeout := func(wantRequests int) {
+		t.Helper()
+		start := time.Now()
+		id, err := p.Verify(ctx, "ok", "once", verifier)
+		// go-oidc can wake the verifier before clearing its shared refresh.
+		// Let the background goroutine finish before the next sign-in.
+		synctest.Wait()
+		if err != errLogin || id != (Identity{}) {
+			t.Fatal("expected a sanitized sign-in failure and empty identity")
+		}
+		if elapsed := time.Since(start); elapsed != timeout || ctx.Err() != nil {
+			t.Fatalf("refresh took %v, want %v with caller still active (caller error %v)", elapsed, timeout, ctx.Err())
+		}
+		if tr.requests != wantRequests || tr.timeouts != wantRequests {
+			t.Fatalf("got %d signing-key requests and %d timed-out reads, want %d of each", tr.requests, tr.timeouts, wantRequests)
+		}
+	}
+	checkTimeout(1)
+	if outage {
+		checkTimeout(2)
+		return
+	}
+
+	tr.keys = keys
+	want := Identity{"google", googleIssuer, "42", "alice@example.test"}
+	for _, phase := range []string{"recovery", "cached verification"} {
+		id, err := p.Verify(ctx, "ok", "once", verifier)
+		synctest.Wait()
+		if err != nil || id != want || ctx.Err() != nil {
+			t.Fatalf("%s failed (verification error %v, caller error %v)", phase, err, ctx.Err())
+		}
+		if tr.requests != 2 {
+			t.Fatalf("%s made %d total signing-key requests, want 2", phase, tr.requests)
+		}
 	}
 }
