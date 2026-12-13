@@ -1,4 +1,5 @@
-FROM scratch
+# Include the public CA bundle for HTTPS identity providers and database TLS.
+FROM gcr.io/distroless/static-debian12:nonroot
 ARG TARGETARCH
 COPY --chmod=0555 linux_${TARGETARCH}/finplan /finplan
 COPY --chown=65532:65532 rootfs/ /
