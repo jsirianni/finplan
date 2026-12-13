@@ -69,7 +69,9 @@ func startWithDatabase(ctx context.Context, args []string, output, diagnostics i
 			result = logs.failure(err.Error())
 			return
 		}
-		result = runServer(ctx, c, logs, listen, open)
+		result = withServerLogs(c, logs, func(serverLogs runtimeLogs) error {
+			return runServer(ctx, c, serverLogs, listen, open)
+		})
 	}
 	owner := &cobra.Command{Use: "owner", Short: "Manage hosted owner access", Run: func(*cobra.Command, []string) {
 		result = logs.failure("usage: finplan owner suspend|enable GOOGLE_SUBJECT")
@@ -100,7 +102,6 @@ func runServer(ctx context.Context, cfg config.Config, logs runtimeLogs, listen 
 	if auth.Origin == nil && !net.ParseIP(c.Bind).IsLoopback() {
 		logs.err.Warn("anyone who can reach this listener can read and change the shared local account", "bind", c.Bind)
 	}
-	logs.out.Info("starting")
 	store, label, err := open(cfg.Database)
 	if err != nil {
 		return logs.failure(err.Error())

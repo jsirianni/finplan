@@ -14,6 +14,8 @@ import (
 
 // Config is the validated server configuration.
 type Config struct {
+	Source   string
+	Logging  Logging
 	Server   Server
 	Database Database
 	Auth     Auth
@@ -33,6 +35,11 @@ type Database struct{ Driver, Path, URL string }
 func Load(flags *pflag.FlagSet, configDir func() (string, error)) (Config, error) {
 	var c Config
 	v, err := sources(flags)
+	if err != nil {
+		return c, err
+	}
+	c.Source = v.GetString("config")
+	c.Logging, err = logging(v)
 	if err != nil {
 		return c, err
 	}
