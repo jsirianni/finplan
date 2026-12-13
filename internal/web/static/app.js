@@ -113,7 +113,7 @@ function validYear(input){
 }
 
 const years=$('years')
-let editor,active
+let editor,active,anchor
 function closeYears(){
   if(!editor)return
   editor.setAttribute('aria-expanded','false')
@@ -143,6 +143,7 @@ function openYears(input,filter=false){
   editor.setAttribute('aria-expanded','true')
   years.innerHTML=options.map(n=>`<div role="option" id="year-${n}">${n}</div>`).join('')
   const box=input.parentElement.getBoundingClientRect()
+  anchor=box
   const above=innerHeight-box.bottom<200&&box.top>innerHeight-box.bottom
   Object.assign(years.style,{left:box.left+'px',width:box.width+'px',
     top:above?'auto':box.bottom+3+'px',bottom:above?innerHeight-box.top+3+'px':'auto'})
@@ -180,7 +181,12 @@ $('inputs').addEventListener('keydown',e=>{
 document.addEventListener('pointerdown',e=>{
   if(editor&&!years.contains(e.target)&&!editor.parentElement.contains(e.target))closeYears()
 })
-document.addEventListener('scroll',e=>{if(e.target!==years)closeYears()},true)
+document.addEventListener('scroll',e=>{
+  if(!editor||e.target===years)return
+  // A queued scroll from focusing an invalid field can arrive after opening.
+  const box=editor.parentElement.getBoundingClientRect()
+  if(box.top!==anchor.top||box.left!==anchor.left)closeYears()
+},true)
 window.addEventListener('resize',closeYears)
 
 function field(path,label,kind='int',options){
