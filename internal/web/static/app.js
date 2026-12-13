@@ -64,6 +64,117 @@ function ownerOf(path){
   let keys=path.split('.'), key=keys.pop()
   return [keys.reduce((obj,k)=>obj[k],plan),key]
 }
+// Every year or age editor shares one list, even for plans with many accounts.
+let yearFieldID=0
+function yearField(label,value,attr){
+  const id='year-input-'+(++yearFieldID)
+  return `<div class="year"><label for="${id}">${label}</label>
+    <span class="control"><input id="${id}" ${attr} value="${html(value)}" inputmode="numeric" autocomplete="off"
+      role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="years" aria-describedby="${id}-error">
+      <button type="button" tabindex="-1" aria-label="Show choices" data-choices>${icon('down')}</button></span>
+    <span class="danger" id="${id}-error" hidden></span></div>`
+}
+function yearLimits(input){
+  const {path,kind}=input.dataset
+  if(kind==='worked')return [0,80]
+  if(kind==='claim')return [62,70]
+  const [obj,key]=ownerOf(path)
+  const primary=plan.People[0]
+  switch(key){
+    case 'Year': return [1900,9999]
+    case 'Age': return [18,obj===primary?plan.LifeAge-1:120]
+    case 'LifeAge': return [primary.Age+1,120]
+    case 'FIAge': return [18,obj.RetirementAge-1]
+    case 'RetirementAge': return [plan.FIEnabled?obj.FIAge+1:18,120]
+    case 'Duration': return [1,150]
+    case 'Start': return kind==='age'?[primary.Age,primary.Age+9999-plan.Year]:[plan.Year,9999]
+  }
+}
+function validYear(input){
+  const [min,max]=yearLimits(input)
+  const value=input.value.trim()
+  const valid=/^\d+$/.test(value)&&Number(value)>=min&&Number(value)<=max
+  const hint=$(input.id+'-error')
+  hint.hidden=valid
+  hint.textContent=valid?'':min>max?'Raise retirement age to allow an earlier FI age.':
+    `Enter a whole number from ${min} to ${max} for ${input.labels[0].textContent.toLowerCase()}.`
+  input.setCustomValidity(hint.textContent)
+  if(valid)input.removeAttribute('aria-invalid')
+  else input.setAttribute('aria-invalid','true')
+  return valid
+}
+
+const years=$('years')
+let editor,active
+function closeYears(){
+  if(!editor)return
+  editor.setAttribute('aria-expanded','false')
+  editor.removeAttribute('aria-activedescendant')
+  editor=null
+  active=null
+  years.hidden=true
+  years.replaceChildren()
+}
+function highlightYear(index){
+  active?.removeAttribute('aria-selected')
+  active=years.children[Math.max(0,Math.min(index,years.childElementCount-1))]
+  active.setAttribute('aria-selected','true')
+  editor.setAttribute('aria-activedescendant',active.id)
+  active.scrollIntoView({block:'nearest'})
+}
+function openYears(input,filter=false){
+  closeYears()
+  const [min,max]=yearLimits(input)
+  const value=input.value.trim()
+  const options=[]
+  for(let n=min;n<=max;n++){
+    if(!filter||String(n).startsWith(value))options.push(n)
+  }
+  if(!options.length)return
+  editor=input
+  editor.setAttribute('aria-expanded','true')
+  years.innerHTML=options.map(n=>`<div role="option" id="year-${n}">${n}</div>`).join('')
+  const box=input.parentElement.getBoundingClientRect()
+  const above=innerHeight-box.bottom<200&&box.top>innerHeight-box.bottom
+  Object.assign(years.style,{left:box.left+'px',width:box.width+'px',
+    top:above?'auto':box.bottom+3+'px',bottom:above?innerHeight-box.top+3+'px':'auto'})
+  years.hidden=false
+  highlightYear(options.indexOf(Number(value)))
+  active.scrollIntoView({block:'center'})
+}
+function chooseYear(option){
+  const input=editor
+  input.value=option.textContent
+  closeYears()
+  input.dispatchEvent(new Event('input',{bubbles:true}))
+}
+years.onmousedown=e=>e.preventDefault()
+years.onclick=e=>{
+  if(e.target.role==='option')chooseYear(e.target)
+}
+$('inputs').addEventListener('keydown',e=>{
+  const input=e.target
+  if(input.role!=='combobox')return
+  if(e.key==='Escape'||e.key==='Tab'){closeYears();return}
+  if(e.key==='Enter'&&editor){
+    e.preventDefault()
+    chooseYear(active)
+    return
+  }
+  if(!editor&&!['ArrowUp','ArrowDown'].includes(e.key))return
+  const steps={ArrowDown:1,ArrowUp:-1,PageDown:5,PageUp:-5,Home:-Infinity,End:Infinity}
+  if(!Object.hasOwn(steps,e.key))return
+  e.preventDefault()
+  if(!editor)return openYears(input)
+  const index=Array.prototype.indexOf.call(years.children,active)
+  highlightYear(index+steps[e.key])
+})
+document.addEventListener('pointerdown',e=>{
+  if(editor&&!years.contains(e.target)&&!editor.parentElement.contains(e.target))closeYears()
+})
+document.addEventListener('scroll',e=>{if(e.target!==years)closeYears()},true)
+window.addEventListener('resize',closeYears)
+
 function field(path,label,kind='int',options){
   const [obj,k]=ownerOf(path)
   const money=kind==='usd', rate=kind==='rate'
@@ -71,6 +182,7 @@ function field(path,label,kind='int',options){
   if(kind==='toggle')return `<label class="toggle">${label}<input type="checkbox" ${attr} ${obj[k]?'checked':''}></label>`
   if(kind==='select')return `<label>${label}<select ${attr}>${Object.entries(options).map(([id,text])=>`<option value="${id}" ${obj[k]===id?'selected':''}>${text}</option>`).join('')}</select></label>`
   const v=kind==='age'?obj[k]-plan.Year+plan.People[0].Age:rate||money?obj[k]/100:obj[k]
+  if(kind==='int'||kind==='age')return yearField(label,v,attr)
   return `<label>${label}<span class="control">${money?'<b>$</b>':''}<input ${attr} ${kind==='text'?'maxlength="100"':'inputmode="decimal"'} value="${html(money?v.toLocaleString('en-US',{maximumFractionDigits:2}):v)}">${rate?'<b>%</b>':''}</span></label>`
 }
 const pair=(a,b)=>`<div class="pair">${a}${b}</div>`
@@ -113,8 +225,8 @@ function items(key){
       ${pair(f('Start','Start year'),f('Start','At age','age'))}
       ${asset?pair(f('Amount',pension?'Annual income':'Amount','usd'),pension?'':f('Return','Annual return','rate')):pair(f('Amount',loan?'Principal':'Annual amount','usd'),f('Rate',loan?'Interest':'Annual growth','rate'))+f('Duration','Duration in years')+hint(`Through ${item.Start+item.Duration-1}, inclusive`)}
       ${pension?`<details><summary>Estimate Social Security</summary>
-       <label>Average annual earnings ($)<input type="number" value="0" min="0" step="0.01"></label>
-       ${pair('<label>Years worked<input type="number" value="35" min="0" max="80"></label>','<label>Claim age<input type="number" min="62" max="70" value="67"></label>')}
+       <label>Average annual earnings ($)<input type="number" required value="0" min="0" step="0.01"></label>
+       ${pair(yearField('Years worked',35,'data-kind="worked"'),yearField('Claim age',67,'data-kind="claim"'))}
        <button data-estimate="${i}">Use estimate</button>
        ${hint('Approximate annual benefit in today’s dollars. Check the start year after applying.')}</details>`:''}
       ${item.Type==='inheritance'?hint('Inflation-adjusted from today’s dollars at the start year.'):''}
@@ -129,6 +241,12 @@ function items(key){
   return contents+`<button class="add" data-add="${key}">${icon('plus')}Add ${label}</button>`
 }
 function renderInputs(){
+  closeYears()
+  // A type change can rebuild the section before its toggle event fires.
+  $('inputs').querySelectorAll('.group').forEach(group=>{
+    const name=group.dataset.group
+    sectionOpen[group.open?'add':'delete'](name)
+  })
   const top=document.querySelector("aside").scrollTop
   const joint=plan.People.length===2
   const people=fn=>plan.People.map((_,i)=>(joint?`<strong>${i?'Partner':'You'}</strong>`:'')+fn((k,...args)=>field('People.'+i+'.'+k,...args))).join('')
@@ -155,11 +273,8 @@ function renderInputs(){
     else estimators.set(item,button.parentElement)
     estimators.get(item).querySelector('button[data-estimate]').dataset.estimate=button.dataset.estimate
   })
+  $('inputs').querySelectorAll('.year input').forEach(validYear)
   document.querySelector('aside').scrollTop=top
-  $('inputs').querySelectorAll('.group').forEach(group=>{
-    const name=group.dataset.group
-    group.ontoggle=()=>{if(group.isConnected)sectionOpen[group.open?'add':'delete'](name)}
-  })
 }
 
 async function api(path,method='GET',body){
@@ -199,12 +314,12 @@ async function preview(){
   }
 }
 function checkInputs(){
-  const invalid=$('inputs').querySelector('[aria-invalid="true"]')
+  const invalid=$('inputs').querySelector('[data-path][aria-invalid="true"]')
   if(invalid){
     invalid.closest('.group').open=true
     const row=invalid.closest('.asset-row')
     if(row)showAsset(row.querySelector('[data-asset]').dataset.asset)
-    throw new Error('Check the highlighted input. Enter a number with up to two decimal places for currency and rates.')
+    throw new Error(invalid.validationMessage||'Check the highlighted input. Enter a number with up to two decimal places for currency and rates.')
   }
 }
 async function flush(){
@@ -338,6 +453,39 @@ function changeItemType(obj,v){
     obj.Duration=v==='mortgage'?30:v==='loan'?10:1
   }
 }
+function changeYear(input){
+  const {path,kind}=input.dataset
+  if(!validYear(input)){
+    input.dataset.draft=''
+    return
+  }
+  delete input.dataset.draft
+  const [obj,key]=ownerOf(path)
+  const n=Number(input.value)
+  if(key==='Year'){
+    // Current balances follow the plan year. Future events keep their dates.
+    for(const item of [...plan.Assets,...plan.Liabilities])if(item.Start===plan.Year)item.Start=n
+  }
+  obj[key]=kind==='age'?plan.Year+n-plan.People[0].Age:n
+  if(key==='Start'||key==='Year'||path==='People.0.Age'){
+    $('inputs').querySelectorAll('input[data-path$=".Start"]').forEach(el=>{
+      if(el===input)return
+      if(key==='Start'&&el.dataset.path!==path)return
+      // Only editing the other half of a pair can replace an unfinished edit.
+      if(el.dataset.draft!==undefined&&el.dataset.path!==path)return
+      delete el.dataset.draft
+      const [item]=ownerOf(el.dataset.path)
+      el.value=el.dataset.kind==='age'?item.Start-plan.Year+plan.People[0].Age:item.Start
+      validYear(el)
+    })
+  }
+  if(['Start','Year','Duration'].includes(key)){
+    $('inputs').querySelectorAll('input[data-path$=".Duration"]').forEach(el=>{
+      const [record]=ownerOf(el.dataset.path)
+      el.closest('article').querySelector('small').textContent=`Through ${record.Start+record.Duration-1}, inclusive`
+    })
+  }
+}
 $('inputs').oninput=e=>{
   const input=e.target, {path,kind,joint}=input.dataset
   if(joint!==undefined||kind==='toggle'||kind==='select'){
@@ -360,9 +508,22 @@ $('inputs').oninput=e=>{
     notify()
     return
   }
-  if(!path)return
+  if(!path){
+    if(input.role==='combobox'){
+      validYear(input)
+      if(input===editor)openYears(input,true)
+    }
+    return
+  }
   const [obj,k]=ownerOf(path)
-  if(kind==='toggle')obj[k]=input.checked
+  if(input.role==='combobox'){
+    changeYear(input)
+    // A related edit, such as a later retirement, can make a draft valid.
+    $('inputs').querySelectorAll('.year input[data-path][aria-invalid="true"]').forEach(el=>{
+      if(el!==input&&validYear(el))changeYear(el)
+    })
+    if(input===editor)openYears(input,true)
+  }else if(kind==='toggle')obj[k]=input.checked
   else if(kind==='select'){
     if(k==='Type')changeItemType(obj,input.value)
     obj[k]=input.value
@@ -370,32 +531,13 @@ $('inputs').oninput=e=>{
     obj[k]=input.value
   }else{
     const raw=input.value.replaceAll(',','').trim()
-    const fixed=kind==='rate'||kind==='usd'
-    if(!(fixed?/^-?\d+(\.\d{0,2})?$/:/^\d+$/).test(raw)||!Number.isSafeInteger(Math.round(Number(raw)*100))){
+    if(!/^-?\d+(\.\d{0,2})?$/.test(raw)||!Number.isSafeInteger(Math.round(Number(raw)*100))){
       input.setAttribute('aria-invalid','true')
       notify()
       return
     }
     input.removeAttribute('aria-invalid')
-    let n=Number(raw)
-    if(kind==='age')n=plan.Year+n-plan.People[0].Age
-    if(k==='Year'){
-      // Current balances track the starting year. Future events keep their dates.
-      for(const item of [...plan.Assets,...plan.Liabilities])if(item.Start===plan.Year)item.Start=n
-    }
-    obj[k]=fixed?Math.round(n*100):n
-    if(k==='Start'||k==='Age'||k==='Year'||k==='Duration'){
-      $('inputs').querySelectorAll('input[data-path$=".Start"]').forEach(el=>{
-        if(el===input)return
-        el.removeAttribute('aria-invalid')
-        const [record]=ownerOf(el.dataset.path)
-        el.value=el.dataset.kind==='age'?record.Start-plan.Year+plan.People[0].Age:record.Start
-      })
-      $('inputs').querySelectorAll('input[data-path$=".Duration"]').forEach(el=>{
-        const [record]=ownerOf(el.dataset.path)
-        el.closest('article').querySelector('small').textContent=`Through ${record.Start+record.Duration-1}, inclusive`
-      })
-    }
+    obj[k]=Math.round(Number(raw)*100)
   }
   if(kind==='toggle'||k==='Type'){
     renderInputs()
@@ -408,6 +550,7 @@ $('inputs').oninput=e=>{
 }
 $('inputs').addEventListener('focusout',e=>{
   const el=e.target
+  if(el===editor&&!el.parentElement.contains(e.relatedTarget))closeYears()
   if(el.dataset.kind==='usd'&&!el.hasAttribute('aria-invalid')){
     const [obj,k]=ownerOf(el.dataset.path)
     el.value=(obj[k]/100).toLocaleString('en-US',{maximumFractionDigits:2})
@@ -416,6 +559,13 @@ $('inputs').addEventListener('focusout',e=>{
 $('inputs').onclick=async e=>{
   const button=e.target.closest('button')
   if(!button)return
+  if(button.hasAttribute('data-choices')){
+    const input=button.previousElementSibling
+    if(editor===input)return closeYears()
+    if(e.pointerType!=='touch')input.focus({preventScroll:true})
+    openYears(input)
+    return
+  }
   const {add,remove,index,estimate,asset}=button.dataset
   if(asset!==undefined){
     const open=button.getAttribute('aria-expanded')==='true'
@@ -438,7 +588,7 @@ $('inputs').onclick=async e=>{
       const pension=plan.Assets[estimate]
       const inputs=Array.from(button.parentElement.querySelectorAll('input'))
       if(!inputs.every(el=>el.reportValidity()))return
-      const [earnings,years,age]=inputs.map(el=>el.valueAsNumber)
+      const [earnings,years,age]=inputs.map(el=>Number(el.value))
       const data=await api(`benefit?earnings=${Math.round(earnings*100)}&years=${years}&age=${age}`)
       if(!plan.Assets.includes(pension)||pension.Type!=='pension')return
       checkInputs()
