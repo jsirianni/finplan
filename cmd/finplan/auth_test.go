@@ -109,6 +109,18 @@ func TestAuthConfig(t *testing.T) {
 func hostedStartupEnv(t *testing.T) {
 	t.Helper()
 	clearDatabaseEnv(t)
+	// Ignore additional runtime options as the server gains settings.
+	// Empty auth variables are invalid, so remove them for this test.
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		upper := strings.ToUpper(name)
+		if strings.HasPrefix(upper, "FINPLAN_") && !strings.HasPrefix(upper, "FINPLAN_TEST_") {
+			t.Setenv(name, "")
+			if err := os.Unsetenv(name); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	t.Setenv("FINPLAN_DB_PATH", ":memory:")
 	t.Setenv("FINPLAN_BIND", "127.0.0.1")
 	t.Setenv("FINPLAN_PORT", "0")
@@ -149,7 +161,11 @@ func TestHostedStartupIgnoresRuntimeDatabase(t *testing.T) {
 	t.Setenv("FINPLAN_BIND", "0.0.0.0")
 	t.Setenv("FINPLAN_PORT", "8080")
 	t.Setenv("FINPLAN_SESSION_TTL", "invalid")
+	t.Setenv("FINPLAN_UNRELATED_OPTION", "inherited")
 	hostedStartupEnv(t)
+	if _, ok := os.LookupEnv("FINPLAN_UNRELATED_OPTION"); ok {
+		t.Fatal("runtime option inherited")
+	}
 
 	stopped := errors.New("stop before opening a database")
 	called := false
