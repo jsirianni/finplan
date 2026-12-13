@@ -1,0 +1,94 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"maps"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+)
+
+type discovery bool
+
+func (d discovery) RoundTrip(*http.Request) (*http.Response, error) {
+	if !d {
+		return nil, errors.New("discovery unavailable")
+	}
+	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"issuer":"https://accounts.google.com"}`))}, nil
+}
+
+func TestAuthConfig(t *testing.T) {
+	valid := map[string]string{"FINPLAN_AUTH_MODE": "google", "FINPLAN_PUBLIC_URL": "https://plans.example", "FINPLAN_GOOGLE_CLIENT_ID": "id", "FINPLAN_GOOGLE_CLIENT_SECRET": "private"}
+	parse := func(values map[string]string) (authConfig, error) {
+		return parseAuth(func(name string) (string, bool) { v, ok := values[name]; return v, ok })
+	}
+	cfg, err := parse(valid)
+	if err != nil || cfg.origin.String() != "https://plans.example" || cfg.ttl != 12*time.Hour {
+		t.Fatal(err)
+	}
+	for _, ok := range []discovery{false, true} {
+		ctx := oidc.ClientContext(context.Background(), &http.Client{Transport: ok})
+		_, err := cfg.hosted(ctx, nil)
+		if (err == nil) != bool(ok) {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ key, value string }{
+		{"FINPLAN_AUTH_MODE", "local"}, {"FINPLAN_AUTH_MODE", "other"}, {"FINPLAN_PUBLIC_URL", "http://plans.example"}, {"FINPLAN_PUBLIC_URL", "http://localhost:0"},
+		{"FINPLAN_PUBLIC_URL", "http://127.0.0.1:65536"}, {"FINPLAN_PUBLIC_URL", "https://me:private@example.com"}, {"FINPLAN_PUBLIC_URL", "https://example.com/"},
+		{"FINPLAN_PUBLIC_URL", "https://example.com?token=private"}, {"FINPLAN_PUBLIC_URL", "not a URL"}, {"FINPLAN_SESSION_TTL", "0s"}, {"FINPLAN_SESSION_TTL", "169h"},
+		{"FINPLAN_SESSION_TTL", "nonsense"}, {"FINPLAN_GOOGLE_CLIENT_SECRET", " private"}, {"FINPLAN_GOOGLE_CLIENT_SECRET", ""},
+	} {
+		v := maps.Clone(valid)
+		v[tc.key] = tc.value
+		if _, err := parse(v); err == nil || strings.Contains(err.Error(), "private") {
+			t.Fatal(tc.key, err)
+		}
+	}
+	for key := range valid {
+		v := maps.Clone(valid)
+		delete(v, key)
+		if _, err := parse(v); err == nil {
+			t.Fatal(key)
+		}
+	}
+	for _, origin := range []string{"http://localhost:9090", "http://127.0.0.1:9191", "https://plans.example:9443"} {
+		v := maps.Clone(valid)
+		v["FINPLAN_PUBLIC_URL"] = origin
+		v["FINPLAN_SESSION_TTL"] = "45m"
+		cfg, err := parse(v)
+		if err != nil || cfg.ttl != 45*time.Minute || cfg.origin.String() != origin {
+			t.Fatal(origin, err)
+		}
+	}
+	for _, v := range []map[string]string{nil, {"FINPLAN_AUTH_MODE": "local"}} {
+		if cfg, err := parse(v); err != nil || cfg.origin != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestHostedStartup(t *testing.T) {
+	t.Setenv("FINPLAN_AUTH_MODE", "invalid")
+	root := func() (string, error) { return t.TempDir(), nil }
+	if err := run(context.Background(), []string{"--port", "0"}, io.Discard, root); err == nil {
+		t.Fatal("unknown mode")
+	}
+	t.Setenv("FINPLAN_AUTH_MODE", "google")
+	t.Setenv("FINPLAN_GOOGLE_CLIENT_ID", "id")
+	t.Setenv("FINPLAN_GOOGLE_CLIENT_SECRET", "private")
+	t.Setenv("FINPLAN_PUBLIC_URL", "https://plans.example")
+	for _, ok := range []discovery{false, true} {
+		ctx, cancel := context.WithCancel(oidc.ClientContext(context.Background(), &http.Client{Transport: ok}))
+		cancel()
+		err := run(ctx, []string{"--port", "0"}, io.Discard, root)
+		if (err == nil) != bool(ok) {
+			t.Fatal(err)
+		}
+	}
+}

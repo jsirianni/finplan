@@ -199,3 +199,13 @@ dialog h2{overflow-wrap:anywhere}
 #reminder{background:color-mix(in srgb,var(--amber) 8%,var(--card));border-left:3px solid var(--amber);font-size:13px;padding:10px 14px;border-radius:4px}
 #empty-chart{position:absolute;pointer-events:none;top:50%;left:50%;transform:translate(-50%,-50%);display:grid;justify-items:center;gap:4px;width:min(295px,74%);font-size:14px;text-align:center;border:1px solid var(--border);padding:14px 20px;border-radius:12px;background:var(--card);box-shadow:var(--shadow)}
 #empty-chart span{color:var(--teal);padding:7px;background:var(--tint);border-radius:9px}
+
+.sign-in{display:grid;place-items:center;min-height:100dvh;padding:20px}
+.sign-in main.card{max-width:380px;padding:32px}
+.sign-in h1{margin-top:28px}
+.sign-in p{color:var(--muted);margin:8px 0 24px}
+.sign-in a[href="/auth/login"]{display:block;text-align:center;background:#106953;color:white;border-radius:8px;padding:12px;text-decoration:none;font-weight:600}
+.sign-in a[href="/auth/login"]:hover{background:#095541}
+#account{border-top:1px solid var(--border);padding-top:8px;margin-top:4px;min-width:188px;max-width:230px}
+#account small,#identity{display:block;padding:0 12px;overflow-wrap:anywhere}
+#identity{font-size:13px;margin:3px 0 5px}

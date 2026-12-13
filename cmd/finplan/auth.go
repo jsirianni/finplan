@@ -1,0 +1,78 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"finplan/internal/storage"
+	"finplan/internal/web"
+)
+
+type authConfig struct {
+	origin           *url.URL
+	clientID, secret string
+	ttl              time.Duration
+}
+
+func parseAuth(lookup func(string) (string, bool)) (authConfig, error) {
+	var cfg authConfig
+	values := make(map[string]string)
+	for _, name := range []string{"FINPLAN_AUTH_MODE", "FINPLAN_PUBLIC_URL", "FINPLAN_GOOGLE_CLIENT_ID", "FINPLAN_GOOGLE_CLIENT_SECRET", "FINPLAN_SESSION_TTL"} {
+		if value, ok := lookup(name); ok {
+			if value == "" || strings.TrimSpace(value) != value {
+				return cfg, errors.New(name + " must be nonempty without surrounding whitespace")
+			}
+			values[name] = value
+		}
+	}
+	mode := values["FINPLAN_AUTH_MODE"]
+	if mode == "" || mode == "local" {
+		delete(values, "FINPLAN_AUTH_MODE")
+		if len(values) > 0 {
+			return cfg, errors.New("set FINPLAN_AUTH_MODE=google when configuring a public URL or authentication")
+		}
+		return cfg, nil
+	}
+	if mode != "google" {
+		return cfg, errors.New("FINPLAN_AUTH_MODE must be local or google")
+	}
+	cfg.clientID, cfg.secret = values["FINPLAN_GOOGLE_CLIENT_ID"], values["FINPLAN_GOOGLE_CLIENT_SECRET"]
+	if cfg.clientID == "" || cfg.secret == "" {
+		return cfg, errors.New("Google authentication requires FINPLAN_GOOGLE_CLIENT_ID and FINPLAN_GOOGLE_CLIENT_SECRET")
+	}
+	raw := values["FINPLAN_PUBLIC_URL"]
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil || strings.HasSuffix(u.Host, ":") || raw != u.Scheme+"://"+u.Host ||
+		(u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost"))) {
+		return cfg, errors.New("FINPLAN_PUBLIC_URL must be an HTTPS origin without path or trailing slash (HTTP allowed only for localhost or 127.0.0.1)")
+	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return cfg, errors.New("FINPLAN_PUBLIC_URL needs a port from 1 to 65535")
+		}
+	}
+	cfg.origin = u
+	cfg.ttl = 12 * time.Hour
+	if value := values["FINPLAN_SESSION_TTL"]; value != "" {
+		cfg.ttl, err = time.ParseDuration(value)
+		if err != nil || cfg.ttl < time.Minute || cfg.ttl > 7*24*time.Hour {
+			return cfg, errors.New("FINPLAN_SESSION_TTL must be a duration between 1m and 168h")
+		}
+	}
+	return cfg, nil
+}
+
+func (c authConfig) hosted(ctx context.Context, store *storage.Store) (http.Handler, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	provider, err := web.Google(ctx, c.clientID, c.secret, c.origin.String()+web.Callback)
+	if err != nil {
+		return nil, err
+	}
+	return web.Hosted(store, *c.origin, c.ttl, provider), nil
+}
