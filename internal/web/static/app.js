@@ -74,6 +74,14 @@ function yearField(label,value,attr){
       <button type="button" tabindex="-1" aria-label="Show choices" data-choices>${icon('down')}</button></span>
     <span class="danger" id="${id}-error" hidden></span></div>`
 }
+function personField(person,key){
+  const i=plan.People.indexOf(person)
+  return $('inputs').querySelector(`[data-path="People.${i}.${key}"]`)
+}
+function ageValue(input){
+  const text=input.value.trim(), age=Number(text)
+  return /^\d+$/.test(text)&&age>=18&&age<=120?age:null
+}
 function yearLimits(input){
   const {path,kind}=input.dataset
   if(kind==='worked')return [0,80]
@@ -84,8 +92,8 @@ function yearLimits(input){
     case 'Year': return [1900,9999]
     case 'Age': return [18,obj===primary?plan.LifeAge-1:120]
     case 'LifeAge': return [primary.Age+1,120]
-    case 'FIAge': return [18,obj.RetirementAge-1]
-    case 'RetirementAge': return [plan.FIEnabled?obj.FIAge+1:18,120]
+    case 'FIAge': return [18,(ageValue(personField(obj,'RetirementAge'))??120)-1]
+    case 'RetirementAge': return [plan.FIEnabled?(ageValue(personField(obj,'FIAge'))??18)+1:18,120]
     case 'Duration': return [1,150]
     case 'Start': return kind==='age'?[primary.Age,primary.Age+9999-plan.Year]:[plan.Year,9999]
   }
@@ -96,7 +104,7 @@ function validYear(input){
   const valid=/^\d+$/.test(value)&&Number(value)>=min&&Number(value)<=max
   const hint=$(input.id+'-error')
   hint.hidden=valid
-  hint.textContent=valid?'':min>max?'Raise retirement age to allow an earlier FI age.':
+  hint.textContent=valid?'':min>max?'FI age must be earlier than retirement age.':
     `Enter a whole number from ${min} to ${max} for ${input.labels[0].textContent.toLowerCase()}.`
   input.setCustomValidity(hint.textContent)
   if(valid)input.removeAttribute('aria-invalid')
@@ -313,8 +321,12 @@ async function preview(){
     renderResults()
   }
 }
-function checkInputs(){
-  const invalid=$('inputs').querySelector('[data-path][aria-invalid="true"]')
+function checkInputs(disablingFI=false){
+  const invalid=[...$('inputs').querySelectorAll('[data-path][aria-invalid="true"]')].find(input=>{
+    if(!disablingFI)return true
+    if(input.dataset.path.endsWith('.FIAge'))return false
+    return !input.dataset.path.endsWith('.RetirementAge')||ageValue(input)===null
+  })
   if(invalid){
     invalid.closest('.group').open=true
     const row=invalid.closest('.asset-row')
@@ -350,11 +362,19 @@ async function persistPrefs(){
   setPreferences()
   await api('preferences','PUT',prefs)
 }
+// Remember which dates are fixed even when the plan year briefly matches them.
+const scheduled=new WeakSet()
+function setStart(item,year){
+  item.Start=year
+  if(year===plan.Year)scheduled.delete(item)
+  else scheduled.add(item)
+}
 async function load(p){
   previewID++
   plan=p
   plan.Assets??=[]
   plan.Liabilities??=[]
+  for(const item of [...plan.Assets,...plan.Liabilities])setStart(item,item.Start)
   changed=saved=0
   expanded.clear()
   $('plans').value=p.ID
@@ -453,6 +473,14 @@ function changeItemType(obj,v){
     obj.Duration=v==='mortgage'?30:v==='loan'?10:1
   }
 }
+// Evaluate both visible drafts before committing either age.
+function changePhaseAges(person){
+  const fi=personField(person,'FIAge'), retire=personField(person,'RetirementAge')
+  const validFI=!plan.FIEnabled||validYear(fi)
+  if(!validYear(retire)||!validFI)return
+  if(plan.FIEnabled)person.FIAge=Number(fi.value)
+  person.RetirementAge=Number(retire.value)
+}
 function changeYear(input){
   const {path,kind}=input.dataset
   if(!validYear(input)){
@@ -464,9 +492,10 @@ function changeYear(input){
   const n=Number(input.value)
   if(key==='Year'){
     // Current balances follow the plan year. Future events keep their dates.
-    for(const item of [...plan.Assets,...plan.Liabilities])if(item.Start===plan.Year)item.Start=n
+    for(const item of [...plan.Assets,...plan.Liabilities])if(!scheduled.has(item))item.Start=n
   }
-  obj[key]=kind==='age'?plan.Year+n-plan.People[0].Age:n
+  if(key==='Start')setStart(obj,kind==='age'?plan.Year+n-plan.People[0].Age:n)
+  else obj[key]=n
   if(key==='Start'||key==='Year'||path==='People.0.Age'){
     $('inputs').querySelectorAll('input[data-path$=".Start"]').forEach(el=>{
       if(el===input)return
@@ -489,7 +518,7 @@ function changeYear(input){
 $('inputs').oninput=e=>{
   const input=e.target, {path,kind,joint}=input.dataset
   if(joint!==undefined||kind==='toggle'||kind==='select'){
-    try{ checkInputs() }
+    try{ checkInputs(path==='FIEnabled'&&!input.checked) }
     catch(err){
       if(kind==='select')input.value=ownerOf(path)[0][ownerOf(path)[1]]
       else input.checked=!input.checked
@@ -517,14 +546,19 @@ $('inputs').oninput=e=>{
   }
   const [obj,k]=ownerOf(path)
   if(input.role==='combobox'){
-    changeYear(input)
-    // A related edit, such as a later retirement, can make a draft valid.
-    $('inputs').querySelectorAll('.year input[data-path][aria-invalid="true"]').forEach(el=>{
-      if(el!==input&&validYear(el))changeYear(el)
-    })
+    if(k==='FIAge'||k==='RetirementAge')changePhaseAges(obj)
+    else{
+      changeYear(input)
+      // A related edit, such as a longer life expectancy, can make a draft valid.
+      $('inputs').querySelectorAll('.year input[data-path][aria-invalid="true"]').forEach(el=>{
+        if(el!==input&&validYear(el))changeYear(el)
+      })
+    }
     if(input===editor)openYears(input,true)
-  }else if(kind==='toggle')obj[k]=input.checked
-  else if(kind==='select'){
+  }else if(kind==='toggle'){
+    obj[k]=input.checked
+    if(k==='FIEnabled'&&!input.checked)plan.People.forEach(changePhaseAges)
+  }else if(kind==='select'){
     if(k==='Type')changeItemType(obj,input.value)
     obj[k]=input.value
   }else if(kind==='text'){
@@ -593,7 +627,7 @@ $('inputs').onclick=async e=>{
       if(!plan.Assets.includes(pension)||pension.Type!=='pension')return
       checkInputs()
       pension.Amount=data.Amount
-      pension.Start=Math.max(plan.Year,plan.Year+age-plan.People[0].Age)
+      setStart(pension,Math.max(plan.Year,plan.Year+age-plan.People[0].Age))
     }else return
     renderInputs()
     notify()
