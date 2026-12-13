@@ -266,7 +266,9 @@ func (h *hosted) finish(w http.ResponseWriter, r *http.Request) {
 		delete(h.pending, key)
 		h.mu.Unlock()
 	}()
-	h.setCookie(w, "flow", "", -time.Second)
+	// Consume only the server-side entry. A late response could otherwise
+	// delete the shared cookie already set by a newer tab. The cookie
+	// expires after five minutes or is replaced on the next login.
 	if !h.now().Before(flow.expires) || q.Has("error") || len(q["code"]) != 1 || q.Get("code") == "" {
 		http.Error(w, "invalid or expired sign-in", http.StatusBadRequest)
 		return
