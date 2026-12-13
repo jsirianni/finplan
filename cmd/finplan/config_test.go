@@ -85,7 +85,7 @@ func TestMappedPort(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
 		go func() {
-			done <- start(ctx, nil, io.Discard, nil, func(network, address string) (net.Listener, error) {
+			done <- start(ctx, nil, io.Discard, io.Discard, nil, func(network, address string) (net.Listener, error) {
 				if network != "tcp4" || address != "127.0.0.1:0" {
 					t.Errorf("unexpected listener %s %s", network, address)
 				}

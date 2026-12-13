@@ -35,14 +35,14 @@ func TestStartup(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var log bytes.Buffer
-	if err := run(ctx, []string{"--port", "0"}, &log, root); err != nil || !strings.Contains(log.String(), "http://127.0.0.1:") {
+	if err := run(ctx, []string{"--port", "0"}, &log, io.Discard, root); err != nil || !strings.Contains(log.String(), "http://127.0.0.1:") {
 		t.Fatal(log.String(), err)
 	}
 	path := filepath.Join(dir, "finplan", "finplan.db")
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(ctx, []string{"--help"}, io.Discard, root); err != nil {
+	if err := run(ctx, []string{"--help"}, io.Discard, io.Discard, root); err != nil {
 		t.Fatal(err)
 	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -52,11 +52,11 @@ func TestStartup(t *testing.T) {
 	defer ln.Close()
 	port := strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
 	for _, args := range [][]string{{"extra"}, {"--bad"}, {"--db", filepath.Join(path, "nested")}, {"--db", dir}, {"--port", port}} {
-		if err := run(ctx, args, io.Discard, root); err == nil {
+		if err := run(ctx, args, io.Discard, io.Discard, root); err == nil {
 			t.Fatal(args)
 		}
 	}
-	if err := run(ctx, nil, io.Discard, func() (string, error) { return "", errors.New("missing home") }); err == nil {
+	if err := run(ctx, nil, io.Discard, io.Discard, func() (string, error) { return "", errors.New("missing home") }); err == nil {
 		t.Fatal("config")
 	}
 	ln.Close()

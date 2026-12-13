@@ -22,6 +22,17 @@ For an external PostgreSQL server, see [Database setup and integration testing](
 
 **Privacy.** SQLite stores inputs unencrypted. Use a private folder on a trusted computer. The server defaults to IPv4 loopback and checks host and origin. Local mode has no login, so other local processes and users on the computer could access the data while it runs. See [environment configuration and safe container deployment](CONFIGURATION.md) before changing the listener or using a proxy.
 
+## Runtime logs
+
+Each runtime line is a JSON object with UTC time, level and message. Standard output carries startup, the listening URL and graceful shutdown. Standard error carries startup failures, HTTP server diagnostics and one error per 5xx response. Each 5xx record includes the status, method and route pattern. Ordinary 4xx responses stay out of the logs. A fatal error exits with status 1. Use `--help` for plain-text usage.
+
+```json
+{"time":"2026-01-01T12:00:00Z","level":"INFO","msg":"listening","address":"127.0.0.1:8080","url":"http://127.0.0.1:8080/","database":"SQLite"}
+{"time":"2026-01-01T12:01:00Z","level":"ERROR","msg":"startup failed","reason":"cannot bind listener"}
+```
+
+The logger omits the database path and raw errors. Server diagnostics report their source without request data or panic text. Ctrl+C and SIGTERM trigger graceful shutdown.
+
 ## Your first two plans
 
 1. Fill in **Baseline**. Enter current age, annual take-home income and spending. For gross income toggle **Use gross income** and choose the state. Joint plans use separate earnings and phase ages, with shared spending following the first person's age.

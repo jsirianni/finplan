@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -18,7 +19,7 @@ type discovery bool
 
 func (d discovery) RoundTrip(*http.Request) (*http.Response, error) {
 	if !d {
-		return nil, errors.New("discovery unavailable")
+		return nil, errors.New("discovery unavailable: SECRET")
 	}
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"issuer":"https://accounts.google.com"}`))}, nil
 }
@@ -105,7 +106,7 @@ func TestAuthConfig(t *testing.T) {
 func TestHostedStartup(t *testing.T) {
 	t.Setenv("FINPLAN_AUTH_MODE", "invalid")
 	root := func() (string, error) { return t.TempDir(), nil }
-	if err := run(context.Background(), []string{"--port", "0"}, io.Discard, root); err == nil {
+	if err := run(context.Background(), []string{"--port", "0"}, io.Discard, io.Discard, root); err == nil {
 		t.Fatal("unknown mode")
 	}
 	t.Setenv("FINPLAN_AUTH_MODE", "google")
@@ -115,7 +116,11 @@ func TestHostedStartup(t *testing.T) {
 	for _, ok := range []discovery{false, true} {
 		ctx, cancel := context.WithCancel(oidc.ClientContext(context.Background(), &http.Client{Transport: ok}))
 		cancel()
-		err := run(ctx, []string{"--port", "0"}, io.Discard, root)
+		var logs bytes.Buffer
+		err := run(ctx, []string{"--port", "0"}, &logs, &logs, root)
+		if strings.Contains(logs.String(), "private") || strings.Contains(logs.String(), "SECRET") {
+			t.Fatal("logged Google credentials or raw discovery error")
+		}
 		if (err == nil) != bool(ok) {
 			t.Fatal(err)
 		}

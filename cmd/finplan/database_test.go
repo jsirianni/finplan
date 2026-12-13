@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -84,16 +85,32 @@ func TestPostgresStartup(t *testing.T) {
 	t.Setenv("FINPLAN_DB_URL", pgtest.URL(t))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	var output bytes.Buffer
-	if err := run(ctx, []string{"--port=0"}, &output, nil); err == nil || !strings.Contains(err.Error(), "FINPLAN_DB_PATH") {
+	var output, diagnostics bytes.Buffer
+	if err := run(ctx, []string{"--port=0"}, &output, &diagnostics, nil); err == nil || !strings.Contains(err.Error(), "FINPLAN_DB_PATH") {
 		t.Fatalf("expected the inherited SQLite path to conflict, got %v", err)
 	}
 	// Equivalent to passing -e FINPLAN_DB_PATH= in the documented Docker command.
 	t.Setenv("FINPLAN_DB_PATH", "")
-	if err := run(ctx, []string{"--port=0"}, &output, nil); err != nil {
+	if err := run(ctx, []string{"--port=0"}, &output, &diagnostics, nil); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(output.String(), "Database: PostgreSQL\n") || strings.Contains(output.String(), "postgres://") {
-		t.Fatal("expected a PostgreSQL banner without connection details")
+	for _, buf := range []*bytes.Buffer{&output, &diagnostics} {
+		if strings.Contains(buf.String(), "postgres://") || strings.Contains(buf.String(), "postgresql://") {
+			t.Fatal("logged PostgreSQL connection details")
+		}
+	}
+	var listening bool
+	for output.Len() > 0 {
+		line, err := output.ReadBytes('\n')
+		var record struct{ Msg, Database string }
+		if err != nil || json.Unmarshal(line, &record) != nil {
+			t.Fatal("expected JSON startup records")
+		}
+		if record.Msg == "listening" && record.Database == "PostgreSQL" {
+			listening = true
+		}
+	}
+	if !listening {
+		t.Fatal("expected listening log to identify PostgreSQL")
 	}
 }
