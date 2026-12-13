@@ -2,6 +2,7 @@ package storage
 
 import (
 	"database/sql"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -68,6 +69,7 @@ func testOwnerIsolation(t *testing.T, openStore func() *Store) {
 
 func TestUnownedDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy.db")
+	check(t, os.WriteFile(path, nil, 0600))
 	db, err := sql.Open("sqlite", path)
 	check(t, err)
 	runSQL(t, db, "CREATE TABLE schema_migrations (version INTEGER); INSERT INTO schema_migrations VALUES(1)")

@@ -47,6 +47,10 @@ smoke() (
     else
       curl -fsS "${headers[@]}" "$url/api/v1/plans" | jq -e 'any(.[]; .Name == "Smoke")'
     fi
+    # Check the actual mounted file without a shell in the distroless image.
+    docker cp "$container:/data/finplan.db" - | tar -tvf - | awk '
+      $1 == "-rw-------" { private = 1 }
+      END { exit !private }'
     docker rm -f "$container" >/dev/null
     container=
   done

@@ -77,6 +77,18 @@ func TestDatabaseConfiguration(t *testing.T) {
 	}
 }
 
+func TestRejectParentTraversalBeforeMkdir(t *testing.T) {
+	clearDatabaseEnv(t)
+	root := t.TempDir()
+	_, _, err := openDatabase(root + "/current/../unintended/plans.db")
+	if err == nil || !strings.Contains(err.Error(), "..") {
+		t.Fatal("expected SQLite path guidance", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "unintended")); !os.IsNotExist(err) {
+		t.Fatal("created a directory before validating the path", err)
+	}
+}
+
 func TestPostgresStartup(t *testing.T) {
 	clearDatabaseEnv(t)
 	// The release image supplies a SQLite path even without a mounted volume.
