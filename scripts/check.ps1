@@ -8,7 +8,13 @@ try {
     go vet ./...
     if ($LASTEXITCODE -ne 0) { throw 'go vet failed' }
 
-    go test -count=1 -covermode=atomic '-coverprofile=coverage.out' ./...
+    # The shared PostgreSQL fixture is test-only. Measure every package in the binary.
+    $packages = @(go list -deps -f '{{if .Module}}{{if .Module.Main}}{{.ImportPath}}{{end}}{{end}}' ./cmd/finplan)
+    if ($LASTEXITCODE -ne 0 -or $packages.Count -eq 0) { throw 'Cannot list application packages' }
+    if (-not $env:FINPLAN_TEST_POSTGRES_URL) {
+        throw 'Strict coverage needs a disposable PostgreSQL server. See DATABASE.md, or use go test ./... for SQLite alone.'
+    }
+    go test -count=1 -covermode=atomic '-coverprofile=coverage.out' @packages
     if ($LASTEXITCODE -ne 0) { throw 'Go tests failed' }
 
     $blocks = @(Get-Content -LiteralPath coverage.out | Select-Object -Skip 1)
@@ -18,7 +24,7 @@ try {
         $missed | Write-Output
         throw 'Some Go statements were never executed'
     }
-    Write-Output "All Go statements covered ($($blocks.Count) blocks)."
+    Write-Output "All application statements covered ($($blocks.Count) blocks)."
 } finally {
     Pop-Location
     $env:CGO_ENABLED = $previous

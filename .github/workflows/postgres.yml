@@ -1,0 +1,46 @@
+name: PostgreSQL
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    name: SQLite and PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+        env:
+          POSTGRES_USER: finplan
+          POSTGRES_PASSWORD: disposable
+          POSTGRES_DB: finplan_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U finplan -d finplan_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Check migrations, concurrent writes, ownership and the HTTP API
+        env:
+          FINPLAN_TEST_POSTGRES_URL: postgres://finplan:disposable@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/finplan_test?sslmode=disable
+        run: go test -race -count=1 -v ./cmd/finplan ./internal/storage ./internal/web
