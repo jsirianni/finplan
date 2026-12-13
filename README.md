@@ -14,9 +14,9 @@ On Windows, launch `finplan.exe` or use PowerShell.
 
 On Linux, run `./finplan`. Open [127.0.0.1:8080](http://127.0.0.1:8080/) in a browser on the same computer. Keep the process running while editing. Press Ctrl+C after the status says **Saved** to stop the server. If the port is busy, use `--port 9090` or `--port 0` for a free port and follow the printed address.
 
-The database path is printed at startup. It defaults to `%APPDATA%\finplan\finplan.db` on Windows and `$XDG_CONFIG_HOME/finplan/finplan.db` (usually `~/.config/finplan/finplan.db`) on Linux. Override with `--db "D:\Finance\finplan.db"`. To back up, stop the app and copy that file. To review a backup, run with `--db` pointing at a separate copy.
+The database path defaults to `%APPDATA%\finplan\finplan.db` on Windows and `$XDG_CONFIG_HOME/finplan/finplan.db` (usually `~/.config/finplan/finplan.db`) on Linux. Override with `--db "D:\Finance\finplan.db"`. To back up, stop the app and copy that file. To review a backup, run with `--db` pointing at a separate copy.
 
-**Privacy.** SQLite stores inputs unencrypted. Use a private folder on a trusted computer. The server binds only to IPv4 loopback and checks host and origin. It has no login, so other local processes and users on the computer could access the data while it runs. Do not publish the port through a reverse proxy.
+**Privacy.** SQLite stores inputs unencrypted. Use a private folder on a trusted computer. The server defaults to IPv4 loopback and checks host and origin. It has no login, so other local processes and users on the computer could access the data while it runs. See [environment configuration and safe container deployment](CONFIGURATION.md) before changing the listener or using a proxy.
 
 ## Your first two plans
 
