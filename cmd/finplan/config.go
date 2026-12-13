@@ -58,13 +58,25 @@ func parseConfig(args []string, output io.Writer, env func(string) string, confi
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.Scheme+"://"+u.Host != c.publicURL || strings.HasSuffix(u.Host, ":") {
 			return c, errors.New("FINPLAN_PUBLIC_URL must be an HTTP or HTTPS origin without credentials, path, query or fragment")
 		}
-		if port := u.Port(); port != "" {
+		// net/url recognizes only the last port. Any other colon must
+		// belong to a bracketed IPv6 literal.
+		port := u.Port()
+		host := strings.TrimSuffix(u.Host, ":"+port)
+		if strings.ContainsAny(host, ":[]") {
+			addr, err := netip.ParseAddr(u.Hostname())
+			if err != nil || !addr.Is6() || addr.Zone() != "" || host != "["+u.Hostname()+"]" {
+				return c, errors.New("FINPLAN_PUBLIC_URL requires a hostname or bracketed IPv6 address")
+			}
+			host = "[" + addr.String() + "]"
+		}
+		c.publicURL = u.Scheme + "://" + host
+		if port != "" {
 			n, err := strconv.ParseUint(port, 10, 16)
 			if err != nil || n == 0 || strconv.Itoa(int(n)) != port {
 				return c, errors.New("FINPLAN_PUBLIC_URL requires a valid port from 1 to 65535")
 			}
-			if (u.Scheme == "http" && n == 80) || (u.Scheme == "https" && n == 443) {
-				c.publicURL = strings.TrimSuffix(c.publicURL, ":"+port)
+			if (u.Scheme == "http" && n != 80) || (u.Scheme == "https" && n != 443) {
+				c.publicURL += ":" + port
 			}
 		}
 	} else if c.bind != "127.0.0.1" {
