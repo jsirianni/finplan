@@ -49,7 +49,7 @@ func TestAuthConfig(t *testing.T) {
 		{"FINPLAN_PUBLIC_URL", "https://example.com?token=private"}, {"FINPLAN_PUBLIC_URL", "not a URL"}, {"FINPLAN_SESSION_TTL", "0s"}, {"FINPLAN_SESSION_TTL", "169h"},
 		{"FINPLAN_PUBLIC_URL", "https://plans.example:443:443"}, {"FINPLAN_PUBLIC_URL", "https://2001:db8::1"},
 		{"FINPLAN_PUBLIC_URL", "https://plans.example:0443"}, {"FINPLAN_PUBLIC_URL", "http://EXAMPLE.com:80"},
-		{"FINPLAN_SESSION_TTL", "nonsense"}, {"FINPLAN_GOOGLE_CLIENT_SECRET", " private"}, {"FINPLAN_GOOGLE_CLIENT_SECRET", ""},
+		{"FINPLAN_LOGIN_PROXY", "0.0.0.0"}, {"FINPLAN_LOGIN_PROXY", "10.0.0.0/8"}, {"FINPLAN_SESSION_TTL", "nonsense"}, {"FINPLAN_GOOGLE_CLIENT_SECRET", " private"}, {"FINPLAN_GOOGLE_CLIENT_SECRET", ""},
 	} {
 		v := maps.Clone(valid)
 		v[tc.key] = tc.value

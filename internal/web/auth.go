@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"maps"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -18,13 +19,15 @@ import (
 const Callback = "/auth/callback"
 
 const (
-	logoutRoute = "POST " + base + "logout"
-	loginTTL    = 5 * time.Minute
-	maxPending  = 4096
-	maxSessions = 4096
+	logoutRoute         = "POST " + base + "logout"
+	loginTTL            = 5 * time.Minute
+	maxPending          = 4096
+	maxPendingPerSource = 32
+	maxSessions         = 4096
 )
 
 type pending struct {
+	source                 netip.Addr
 	state, nonce, verifier string
 	expires                time.Time
 	verifying              bool
@@ -47,21 +50,27 @@ type session struct {
 }
 
 type hosted struct {
-	store     *storage.Store
-	origin    url.URL
-	provider  Provider
-	ttl       time.Duration
-	now       func() time.Time
-	mu        sync.Mutex
-	nextSweep time.Time
-	pending   map[string]pending
-	sessions  map[string]session
+	loginProxy netip.Addr
+	store      *storage.Store
+	origin     url.URL
+	provider   Provider
+	ttl        time.Duration
+	now        func() time.Time
+	mu         sync.Mutex
+	nextSweep  time.Time
+	pending    map[string]pending
+	sessions   map[string]session
 }
 
 // Hosted protects every route except docs, the sign-in page and provider round trip.
 // Sessions and pending flows belong to this process and vanish on restart.
 func Hosted(store *storage.Store, origin url.URL, ttl time.Duration, provider Provider) http.Handler {
-	h := &hosted{store: store, origin: origin, ttl: ttl, provider: provider, now: time.Now,
+	return HostedWithProxy(store, origin, ttl, provider, netip.MustParseAddr("127.0.0.1"))
+}
+
+// HostedWithProxy accepts a single client address from the specified TLS proxy.
+func HostedWithProxy(store *storage.Store, origin url.URL, ttl time.Duration, provider Provider, proxy netip.Addr) http.Handler {
+	h := &hosted{loginProxy: proxy, store: store, origin: origin, ttl: ttl, provider: provider, now: time.Now,
 		pending: make(map[string]pending), sessions: make(map[string]session)}
 	return boundary(h.serve)
 }
@@ -150,12 +159,43 @@ func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 	current.app.ServeHTTP(w, r)
 }
 
+// Direct connections use their peer. Only a configured TLS terminator
+// may supply the dedicated, overwritten source header for plaintext upstreams.
+func (h *hosted) loginSource(r *http.Request) (netip.Addr, bool) {
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	addr := peer.Addr().Unmap()
+	if h.origin.Scheme == "https" && r.TLS == nil {
+		values := r.Header.Values("X-Finplan-Client-IP")
+		if addr != h.loginProxy || len(values) != 1 {
+			return netip.Addr{}, false
+		}
+		addr, err = netip.ParseAddr(values[0])
+		if err != nil || addr.Zone() != "" || addr.IsUnspecified() {
+			return netip.Addr{}, false
+		}
+		addr = addr.Unmap()
+	}
+	// Keep rotating IPv6 privacy addresses on the same subnet together.
+	if addr.Is6() {
+		addr = netip.PrefixFrom(addr, 64).Masked().Addr()
+	}
+	return addr, true
+}
+
 func (h *hosted) start(w http.ResponseWriter, r *http.Request) {
+	source, ok := h.loginSource(r)
+	if !ok {
+		http.Error(w, "trusted login source required", http.StatusForbidden)
+		return
+	}
 	key := rand.Text()
 	now := h.now()
-	flow := pending{state: rand.Text(), nonce: rand.Text(), verifier: oauth2.GenerateVerifier(), expires: now.Add(loginTTL)}
+	flow := pending{source: source, state: rand.Text(), nonce: rand.Text(), verifier: oauth2.GenerateVerifier(), expires: now.Add(loginTTL)}
 	h.mu.Lock()
-	delete(h.pending, h.cookie(r, "flow"))
+	previous := h.cookie(r, "flow")
 	// Sweep on demand at most once per minute. Both maps are capped, and
 	// lookups always enforce expiry even between sweeps.
 	if !now.Before(h.nextSweep) {
@@ -163,11 +203,21 @@ func (h *hosted) start(w http.ResponseWriter, r *http.Request) {
 		maps.DeleteFunc(h.pending, func(_ string, f pending) bool { return !now.Before(f.expires) })
 		maps.DeleteFunc(h.sessions, func(_ string, s session) bool { return !now.Before(s.expires) })
 	}
-	if len(h.pending) >= maxPending {
+	// Count only live flows. The global cap bounds this scan and there is
+	// no separate map of client addresses to expire or exhaust.
+	count := 0
+	for token, f := range h.pending {
+		if token != previous && f.source == source && now.Before(f.expires) {
+			count++
+		}
+	}
+	_, replacing := h.pending[previous]
+	if count >= maxPendingPerSource || (!replacing && len(h.pending) >= maxPending) {
 		h.mu.Unlock()
 		http.Error(w, "too many pending logins", http.StatusTooManyRequests)
 		return
 	}
+	delete(h.pending, previous)
 	h.pending[key] = flow
 	h.mu.Unlock()
 	h.setCookie(w, "flow", key, loginTTL)

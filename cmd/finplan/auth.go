@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 )
 
 type authConfig struct {
+	loginProxy       netip.Addr
 	origin           *url.URL
 	clientID, secret string
 	ttl              time.Duration
@@ -21,7 +23,7 @@ type authConfig struct {
 func parseAuth(lookup func(string) (string, bool)) (authConfig, error) {
 	var cfg authConfig
 	values := make(map[string]string)
-	for _, name := range []string{"FINPLAN_AUTH_MODE", "FINPLAN_PUBLIC_URL", "FINPLAN_GOOGLE_CLIENT_ID", "FINPLAN_GOOGLE_CLIENT_SECRET", "FINPLAN_SESSION_TTL"} {
+	for _, name := range []string{"FINPLAN_AUTH_MODE", "FINPLAN_PUBLIC_URL", "FINPLAN_GOOGLE_CLIENT_ID", "FINPLAN_GOOGLE_CLIENT_SECRET", "FINPLAN_SESSION_TTL", "FINPLAN_LOGIN_PROXY"} {
 		if value, ok := lookup(name); ok {
 			if name == "FINPLAN_PUBLIC_URL" && value == "" {
 				continue
@@ -53,6 +55,14 @@ func parseAuth(lookup func(string) (string, bool)) (authConfig, error) {
 		return cfg, errors.New("FINPLAN_PUBLIC_URL must be an HTTPS origin without path or trailing slash (HTTP allowed only for localhost or 127.0.0.1)")
 	}
 	cfg.origin = u
+	cfg.loginProxy = netip.MustParseAddr("127.0.0.1")
+	if value := values["FINPLAN_LOGIN_PROXY"]; value != "" {
+		addr, err := netip.ParseAddr(value)
+		if err != nil || !addr.Is4() || addr.IsUnspecified() || u.Scheme != "https" {
+			return cfg, errors.New("FINPLAN_LOGIN_PROXY requires a single IPv4 proxy address and HTTPS public origin")
+		}
+		cfg.loginProxy = addr
+	}
 	cfg.ttl = 12 * time.Hour
 	if value := values["FINPLAN_SESSION_TTL"]; value != "" {
 		cfg.ttl, err = time.ParseDuration(value)
@@ -70,5 +80,5 @@ func (c authConfig) hosted(ctx context.Context, store *storage.Store) (http.Hand
 	if err != nil {
 		return nil, err
 	}
-	return web.Hosted(store, *c.origin, c.ttl, provider), nil
+	return web.HostedWithProxy(store, *c.origin, c.ttl, provider, c.loginProxy), nil
 }

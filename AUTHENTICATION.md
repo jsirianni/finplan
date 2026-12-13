@@ -8,7 +8,7 @@ Hosted mode requires Google sign-in. Anonymous visitors can see the sign-in page
 
 ## Environment
 
-All five settings are read at startup. Omit unused variables. Empty authentication values or surrounding whitespace fail startup. See [server configuration](CONFIGURATION.md) for the listener and database settings. Local mode also supports `FINPLAN_PUBLIC_URL` for container port mapping.
+All settings are read at startup. Omit unused variables. Empty authentication values or surrounding whitespace fail startup. See [server configuration](CONFIGURATION.md) for the listener and database settings. Local mode also supports `FINPLAN_PUBLIC_URL` for container port mapping.
 
 | Variable | Type and allowed values | Default and requirement | Example |
 | --- | --- | --- | --- |
@@ -17,6 +17,7 @@ All five settings are read at startup. Omit unused variables. Empty authenticati
 | `FINPLAN_GOOGLE_CLIENT_ID` | Nonempty Google web client ID | Required with Google | `123-example.apps.googleusercontent.com` |
 | `FINPLAN_GOOGLE_CLIENT_SECRET` | Nonempty secret from the same client | Required with Google. Inject from your secret store. | `<secret from Google>` |
 | `FINPLAN_SESSION_TTL` | Go duration from `1m` to `168h` | Absolute session lifetime, defaults to `12h` | `8h` |
+| `FINPLAN_LOGIN_PROXY` | IPv4 peer address of the only trusted TLS proxy | Defaults to `127.0.0.1`. Only set for hosted HTTPS. | `10.0.0.2` |
 
 An incomplete Google configuration, Google credentials or a session lifetime in local mode, or failed discovery stops startup. Invalid credentials will fail during sign-in. There is no fallback to local plans.
 
@@ -42,7 +43,9 @@ Run one Finplan process behind a TLS reverse proxy on the same host. Set the pub
 
 Login uses a one-use, five-minute browser-bound state, a nonce, PKCE and verified ID tokens. The server uses an opaque HttpOnly, SameSite=Lax session cookie scoped to the host and root path. HTTPS adds Secure and the `__Host-` prefix. HTTP is reserved for loopback tests. Sessions live in memory. A restart signs everyone out. Signing out revokes that session and cancels any pending sign-in from that browser, including verification already in progress. Sign-out does not sign the user out of Google. Use a single process until sessions and pending logins can be shared.
 
-Each process retains up to 4,096 pending sign-ins and 4,096 sessions. A full pool returns HTTP 429 for new sign-ins. Login attempts trigger cleanup at most once per minute. Each request still checks expiry immediately.
+For HTTPS, restrict backend access to the trusted proxy. On every login start the proxy must **overwrite** `X-Finplan-Client-IP` with the single client IP it observed. For example, at an nginx edge directly serving clients, use `proxy_set_header X-Finplan-Client-IP $remote_addr;` in the proxied location. Never copy a browser-supplied value. If the proxy connects from another address, set `FINPLAN_LOGIN_PROXY` to its exact IPv4 address. A missing or invalid address or unexpected peer on the plaintext HTTPS upstream returns 403 on login starts. Direct HTTP loopback tests use the TCP peer. Standard forwarded headers are ignored.
+
+One IPv4 address or IPv6 /64 may hold up to 32 pending sign-ins. New attempts over the limit return 429 until a callback finishes or a five-minute flow expires. Existing sessions and callbacks remain usable. A browser can replace its own pending flow. Each process retains up to 4,096 pending sign-ins and 4,096 sessions. A full pool returns HTTP 429 for new sign-ins. Login attempts trigger cleanup at most once per minute. Each request still checks expiry immediately.
 
 Browser sessions first GET `/api/v1/session` and send the returned public `View` value in `X-Finplan-View` on subsequent API calls. This lets the server reject requests from a stale page after account changes. The session cookie authenticates the request. Use the server's `RemainingMS` for expiry timers and recheck the session when a tab becomes visible. Include the exact public Origin on writes, including POST `/api/v1/logout`. Missing credentials or a stale view return 401. A foreign plan ID gives the same 404 as an unknown ID.
 
