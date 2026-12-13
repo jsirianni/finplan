@@ -35,6 +35,7 @@ type sessionInfo struct {
 	Label, View string
 	Expires     int64
 	RemainingMS int64
+	APIKeys     bool
 }
 
 type session struct {
@@ -85,10 +86,17 @@ func (h *hosted) setCookie(w http.ResponseWriter, kind, value string, ttl time.D
 
 func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
-	callback := r.Method == "GET" && r.URL.EscapedPath() == Callback
+	auth := r.Header.Values("Authorization")
+	callback := len(auth) == 0 && r.Method == "GET" && r.URL.EscapedPath() == Callback
+	browserWrite := len(auth) == 0 && r.Method != "GET" && r.Method != "HEAD"
 	if r.Host != h.origin.Host || !callback && (!sameOrigin(r, h.origin.String()) ||
-		(r.Method != "GET" && r.Method != "HEAD" && r.Header.Get("Origin") == "")) {
+		(browserWrite && r.Header.Get("Origin") == "")) {
 		http.Error(w, "untrusted request", http.StatusForbidden)
+		return
+	}
+	// Never fall back to browser authentication when a credential was supplied.
+	if len(auth) != 0 {
+		h.bearer(w, r, auth)
 		return
 	}
 	switch {
@@ -200,9 +208,12 @@ func (h *hosted) finish(w http.ResponseWriter, r *http.Request) {
 	view, token := rand.Text(), rand.Text()
 	expires := h.now().Add(h.ttl)
 	app := application(owner, func() sessionInfo {
-		return sessionInfo{Label: id.Label, View: view, Expires: expires.Unix(),
+		return sessionInfo{Label: id.Label, View: view, Expires: expires.Unix(), APIKeys: h.origin.Scheme == "https",
 			RemainingMS: max(0, expires.Sub(h.now()).Milliseconds())}
 	})
+	if h.origin.Scheme == "https" {
+		keyRoutes(app, owner)
+	}
 	h.mu.Lock()
 	if _, ok := h.pending[key]; !ok || !h.now().Before(flow.expires) {
 		h.mu.Unlock()

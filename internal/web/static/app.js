@@ -303,6 +303,7 @@ function showAccount(){
   if(!session.View)return
   $('identity').textContent=session.Label
   $('account').hidden=false
+  if(session.APIKeys)setupKeys()
   const channel=new BroadcastChannel('finplan-session')
   $('logout').onclick=async()=>{
     if(changed!==saved&&!confirm('Sign out and discard unsaved edits?'))return
@@ -332,6 +333,65 @@ function showAccount(){
   // Never restore an old account's DOM from the back/forward cache.
   window.addEventListener('pagehide',()=>{document.documentElement.hidden=true})
   window.addEventListener('pageshow',e=>{if(e.persisted)leave()})
+}
+function setupKeys(){
+  const dialog=$('keys'), form=$('key-form'), list=$('key-list')
+  const clearSecret=()=>{
+    $('secret').textContent=''
+    $('disclosure').hidden=true
+    form.hidden=false
+  }
+  async function run(action){
+    dialog.inert=true
+    $('key-error').textContent=''
+    try{await action()}
+    catch(e){$('key-error').textContent=e.message}
+    finally{dialog.inert=false}
+  }
+  function keyRow({ID,Name,Masked,CreatedAt}){
+    const row=document.createElement('li')
+    row.className='row'
+    const date=new Date(CreatedAt).toLocaleDateString(undefined,{dateStyle:'medium'})
+    row.innerHTML=`<div><strong>${html(Name)}</strong><small>${html(Masked)} · Created ${date}</small></div>
+      <button class="danger">Revoke</button>`
+    row.querySelector('button').onclick=()=>{
+      if(!confirm(`Revoke “${Name}” (${Masked})? Any tool using this key will lose access.`))return
+      run(async()=>{
+        await api('api-keys/'+encodeURIComponent(ID),'DELETE')
+        row.remove()
+      })
+    }
+    return row
+  }
+  $('manage-keys').hidden=false
+  $('manage-keys').onclick=()=>{
+    $('manage').open=false
+    list.replaceChildren()
+    dialog.showModal()
+    run(async()=>list.replaceChildren(...(await api('api-keys')).map(keyRow)))
+  }
+  form.onsubmit=e=>{
+    e.preventDefault()
+    const Name=$('key-name').value.trim()
+    if(!Name)return
+    run(async()=>{
+      const created=await api('api-keys','POST',{Name})
+      if(!dialog.open||leaving)return
+      list.prepend(keyRow(created))
+      form.reset()
+      form.hidden=true
+      $('secret').textContent=created.Secret
+      $('disclosure').hidden=false
+    })
+  }
+  $('dismiss-key').onclick=clearSecret
+  $('close-keys').onclick=()=>dialog.close()
+  dialog.oncancel=e=>{if(dialog.inert)e.preventDefault()}
+  dialog.onclose=()=>{
+    clearSecret()
+    form.reset()
+  }
+  window.addEventListener('pagehide',clearSecret)
 }
 async function api(path,method='GET',body){
   const headers={'Content-Type':'application/json'}

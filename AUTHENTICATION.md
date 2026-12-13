@@ -44,11 +44,38 @@ Login uses a one-use, five-minute browser-bound state, a nonce, PKCE and verifie
 
 Each process retains up to 4,096 pending sign-ins and 4,096 sessions. A full pool returns HTTP 429 for new sign-ins. Login attempts trigger cleanup at most once per minute. Each request still checks expiry immediately.
 
-Authenticated API clients first GET `/api/v1/session` and send the returned public `View` value in `X-Finplan-View` on subsequent API calls. This lets the server reject requests from a stale page after account changes. The session cookie authenticates the request. Use the server's `RemainingMS` for expiry timers and recheck the session when a tab becomes visible. Include the exact public Origin on writes, including POST `/api/v1/logout`. Missing credentials or a stale view return 401. A foreign plan ID gives the same 404 as an unknown ID.
+Browser sessions first GET `/api/v1/session` and send the returned public `View` value in `X-Finplan-View` on subsequent API calls. This lets the server reject requests from a stale page after account changes. The session cookie authenticates the request. Use the server's `RemainingMS` for expiry timers and recheck the session when a tab becomes visible. Include the exact public Origin on writes, including POST `/api/v1/logout`. Missing credentials or a stale view return 401. A foreign plan ID gives the same 404 as an unknown ID.
+
+## API keys
+
+Use keys only with Google sign-in and an HTTPS `FINPLAN_PUBLIC_URL`. The proxy must accept API traffic exclusively over TLS, preserve Host and Authorization, and keep the backend listener private. The configured origin determines transport policy. Finplan ignores forwarded headers. Exclude credentials and response bodies from proxy traces and logs.
+
+1. Sign in, open **… → API keys** and enter a name for one trusted tool. Select **Create key**. Each key has **full access to all your financial data**, including future plans, edits, deletions and preferences. There are no scopes or per-plan grants.
+2. Copy the secret into a secret manager before dismissing it. Finplan displays it once. Inject it into the tool's environment. Keep it out of URLs, command arguments, shell history, source files, prompts and logs. If you lose the key, revoke it and create a replacement.
+3. Select **Revoke** next to the matching name, masked prefix and creation date to block its next request. Other keys remain active. Keys survive sign-out and restart. Revoke an exposed key immediately. For routine rotation, create and test its replacement before revoking the old one.
+
+Send one `Authorization: Bearer <api-key>` header on [v1 data requests](README.md) for plans, preferences, projections and benefits. Omit browser cookies and `X-Finplan-View`. No Origin is required. Invalid, revoked or mixed credentials return 401. A valid key cannot start a login, access browser sessions or manage keys (403). Another owner's plan or key ID looks missing (404).
+
+Only a signed-in HTTPS browser session with the normal view and origin checks can use `/api/v1/api-keys`. GET lists `ID`, `Name`, `Masked` and `CreatedAt` (UTC). POST JSON `{"Name":"Import"}` with a 1–80 character name returns the metadata plus `Secret`. DELETE `/api/v1/api-keys/{id}` revokes the key. Use the public ID for deletion.
+
+### Add an asset from Node.js
+
+From the repository root with Node 24 or later, inject `FINPLAN_API_KEY` from your secret manager for this shell. Set `FINPLAN_PUBLIC_URL` to the exact HTTPS origin. Leave `FINPLAN_PLAN_ID` unset for the first run. The [example](scripts/add-asset.mjs) lists plan IDs and names. Choose a disposable plan for the second run, which adds a real $100 cash asset named **Example cash**.
+
+```sh
+export FINPLAN_PUBLIC_URL=https://plans.example.com
+unset FINPLAN_PLAN_ID
+node scripts/add-asset.mjs
+export FINPLAN_PLAN_ID='replace-with-your-plan-id'
+node scripts/add-asset.mjs
+unset FINPLAN_API_KEY FINPLAN_PLAN_ID
+```
+
+The script fetches the complete plan, appends to `Assets`, sends the whole document including its original `Revision` to PUT `/api/v1/plans/{id}`, and reads it back to verify the revision and all fields. On HTTP 409, fetch the latest plan and review the concurrent changes. Reapply just the intended addition to the new document if still missing, then PUT with that document's revision. Never copy a newer revision onto a stale plan. If a request times out, check the saved plan before retrying.
 
 ## Development data
 
-Use a fresh SQLite file via `--db` in a private, persistent directory or an empty [PostgreSQL schema](DATABASE.md). The app initializes schema version 2 on startup. Back up any existing v1 database before upgrading. Startup refuses v1 files because their plans have no owner. Keep the backup separate and use the old version offline to inspect it if needed. There is no automatic assignment or import to the first account. Local mode has its own separate owner even in a v2 file.
+Use a fresh SQLite file via `--db` in a private, persistent directory or an empty [PostgreSQL schema](DATABASE.md). The app initializes schema version 3 on startup and automatically upgrades version 2 while preserving owners, plans and preferences. Back up any existing v1 database before upgrading. Startup refuses v1 files because their plans have no owner. Keep the backup separate and use the old version offline to inspect it if needed. There is no automatic assignment or import to the first account. Local mode has its own separate owner in the same database.
 
 The database stores a stable internal user ID for each provider, issuer and subject combination. Email is used only as a display label. Every new user receives an independent Baseline, selected plan, theme and dollar display mode.
 
@@ -60,7 +87,7 @@ Run `go test ./...` to exercise local signed ID tokens, rejected callbacks, logo
 cd browser
 npm install --ignore-scripts --no-save --no-package-lock @playwright/test@1.66.0
 npx playwright install --only-shell chromium
-npx playwright test auth.spec.mjs --reporter=list
+npx playwright test auth.spec.mjs example.spec.mjs --reporter=list
 ```
 
 The browser test builds a test-only server with a local identity fixture, disposable SQLite storage and dynamically allocated loopback ports. The production binary includes no test sign-in route.

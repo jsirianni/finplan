@@ -30,6 +30,9 @@ var (
 //go:embed 001_initial.sql
 var initialSchema string
 
+//go:embed 003_api_keys.sql
+var apiKeySchema string
+
 // Store is bound to one owner for its lifetime. All owners share a connection pool.
 type Store struct {
 	db    *sql.DB
@@ -103,15 +106,20 @@ func migrate(ctx context.Context, tx *sql.Tx) error {
 		if _, err := user(ctx, tx, "local", "local", "local", "local"); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations (version) VALUES (2)")
-		return err
 	case 1:
 		return errUnowned
 	case 2:
+		// Existing owners and their data need no changes.
+	case 3:
 		return nil
 	default:
 		return fmt.Errorf("%w %d", errUnsupported, version)
 	}
+	if _, err := tx.ExecContext(ctx, apiKeySchema); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations (version) VALUES (3)")
+	return err
 }
 
 // ForIdentity returns a view of this database for a verified external identity.

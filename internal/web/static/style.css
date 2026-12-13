@@ -209,3 +209,15 @@ dialog h2{overflow-wrap:anywhere}
 #account{border-top:1px solid var(--border);padding-top:8px;margin-top:4px;min-width:188px;max-width:230px}
 #account small,#identity{display:block;padding:0 12px;overflow-wrap:anywhere}
 #identity{font-size:13px;margin:3px 0 5px}
+
+#keys{width:min(480px,92vw)}
+#keys .row{justify-content:space-between}
+#keys p{margin:8px 0 18px}
+#key-form{align-items:end}
+#key-form label{flex:1}
+#disclosure{padding:14px;background:var(--tint);border-radius:10px}
+#secret{display:block;overflow-wrap:anywhere;user-select:all;margin-bottom:14px}
+#key-list{margin:0;padding:0}
+#key-list li{padding:12px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
+#key-list li:last-child{padding-bottom:0}
+#key-list:empty::after{content:"No active keys";color:var(--muted)}

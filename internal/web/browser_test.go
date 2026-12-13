@@ -3,6 +3,7 @@
 package web
 
 import (
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,13 +19,17 @@ import (
 
 // TestAuthBrowserServer is only compiled into the test binary used by Playwright.
 func TestAuthBrowserServer(t *testing.T) {
+	ca := os.Getenv("FINPLAN_TEST_CA")
+	if ca == "" {
+		t.Skip("started by Playwright")
+	}
 	db, err := storage.Open(":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
 	app := httptest.NewUnstartedServer(nil)
-	origin := url.URL{Scheme: "http", Host: app.Listener.Addr().String()}
+	origin := url.URL{Scheme: "https", Host: app.Listener.Addr().String()}
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		for _, name := range []string{"alice", "bob"} {
@@ -34,8 +39,12 @@ func TestAuthBrowserServer(t *testing.T) {
 	defer provider.Close()
 	// The other hostname exercises Chrome's real cross-site callback behavior.
 	app.Config.Handler = Hosted(db, origin, time.Minute, fixture{strings.Replace(provider.URL, "127.0.0.1", "localhost", 1)})
-	app.Start()
+	app.StartTLS()
 	defer app.Close()
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: app.Certificate().Raw})
+	if err := os.WriteFile(ca, cert, 0600); err != nil {
+		t.Fatal(err)
+	}
 	fmt.Println(app.URL)
 	_, _ = io.Copy(io.Discard, os.Stdin)
 }

@@ -1,6 +1,6 @@
 # Finplan
 
-A financial independence planner with local and Google sign-in modes. Create standalone scenarios for one person or a couple, project annual balances in USD, and compare assumptions by switching between named plans. A single binary includes the UI, tax assumptions, migrations and both SQLite and PostgreSQL drivers. The default local mode works offline. See [Sign-in and plan ownership](AUTHENTICATION.md) for Google setup, deployment and the schema v2 upgrade. Old databases with unowned plans require a fresh file.
+A financial independence planner with local and Google sign-in modes. Create standalone scenarios for one person or a couple, project annual balances in USD, and compare assumptions by switching between named plans. A single binary includes the UI, tax assumptions, migrations and both SQLite and PostgreSQL drivers. The default local mode works offline. See [Sign-in and plan ownership](AUTHENTICATION.md) for Google setup, deployment and the schema v3 upgrade. [API keys](AUTHENTICATION.md#api-keys) let trusted tools work with your plans over HTTPS. Old databases with unowned plans require a fresh file.
 
 Read [Initial goals and design decisions](DECISIONS.md) for the reasons behind named plans, annual accounting, local storage and the scope of the first release.
 

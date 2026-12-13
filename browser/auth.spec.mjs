@@ -1,43 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { createInterface } from 'node:readline'
-import { test as base, expect } from '@playwright/test'
-
-const test = base.extend({
-  url: [async ({}, use) => {
-    const dir = await mkdtemp(join(tmpdir(), 'finplan-auth-'))
-    const executable = join(dir, process.platform === 'win32' ? 'auth.exe' : 'auth')
-    try {
-      execFileSync('go', ['test', '-c', '-tags', 'browser', '-o', executable, './internal/web'],
-        { cwd: join(import.meta.dirname, '..'), windowsHide: true, timeout: 90_000 })
-      const server = spawn(executable, ['-test.run=^TestAuthBrowserServer$'],
-        { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true })
-      const closed = new Promise(resolve => server.once('close', resolve))
-      try {
-        const lines = createInterface({ input: server.stdout })
-        const { value: url } = await lines[Symbol.asyncIterator]().next()
-        expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
-        await use(url)
-      } finally {
-        server.stdin.end()
-        const timeout = setTimeout(() => server.kill(), 3000)
-        await closed
-        clearTimeout(timeout)
-      }
-    } finally {
-      await rm(dir, { recursive: true, force: true })
-    }
-  }, { timeout: 120_000 }]
-})
-
-async function signIn(page, name) {
-  await page.getByRole('link', { name: 'Sign in with Google' }).click()
-  await page.getByRole('link', { name }).click()
-  await expect(page.locator('#records [data-row="1"]')).toBeVisible()
-  await expect(page.locator('#identity')).toHaveText(name + '@example.test')
-}
+import { test, expect, signIn } from './auth-fixtures.mjs'
 
 test('switching accounts clears other tabs and isolates plans and preferences', async ({ page, context, url }) => {
   const signOut = async () => {
@@ -109,4 +70,51 @@ test('a resumed tab rechecks the session before showing its plan', async ({ page
   await resume()
   await expect(page.getByRole('link', { name: 'Sign in with Google' })).toBeVisible()
   await expect(page.locator('#plans')).toHaveCount(0)
+})
+
+test('named API keys show the secret once and revoke independently', async ({ page, url, playwright }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(url)
+  await signIn(page, 'alice')
+  const dialog = page.getByRole('dialog', { name: 'API keys' })
+  const open = async () => {
+    await page.locator('#manage summary').click()
+    await page.getByRole('button', { name: 'API keys' }).click()
+    await expect(dialog).toContainText('full access to your financial data')
+  }
+  const create = async name => {
+    await dialog.getByLabel('Key name').fill(name)
+    await dialog.getByRole('button', { name: 'Create key' }).click()
+    await expect(dialog.getByText('Save this key now')).toBeVisible()
+    const secret = await dialog.locator('code').textContent()
+    expect(secret.length).toBeGreaterThan(40)
+    return secret
+  }
+  await open()
+  const first = await create('Agent <one>')
+  await dialog.getByRole('button', { name: 'I saved it' }).click()
+  await expect(page.locator('#secret')).toBeEmpty()
+  const second = await create('Import')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#secret')).toBeEmpty()
+  await open()
+  const rows = dialog.getByRole('listitem')
+  await expect(rows).toHaveCount(2)
+  const agent = rows.filter({ hasText: 'Agent <one>' })
+  await expect(agent).toContainText(first.slice(0, 11) + '…')
+  await expect(agent).toContainText('Created')
+  await expect(page.locator('#secret')).toBeEmpty()
+  page.once('dialog', d => d.accept())
+  await agent.getByRole('button', { name: 'Revoke' }).click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('Import')
+  const client = await playwright.request.newContext({ ignoreHTTPSErrors: true })
+  try {
+    for (const [secret, status] of [[first, 401], [second, 200]]) {
+      const response = await client.get(url + '/api/v1/plans', { headers: { Authorization: 'Bearer ' + secret } })
+      expect(response.status()).toBe(status)
+    }
+  } finally {
+    await client.dispose()
+  }
 })

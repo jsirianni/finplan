@@ -1,0 +1,95 @@
+package storage
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// ErrAPIKeyNotFound covers revoked, unknown and other owners' keys.
+var ErrAPIKeyNotFound = errors.New("API key not found")
+
+// APIKey contains only public metadata. The prefix identifies the key in a
+// secret manager without revealing any of the random credential material.
+type APIKey struct {
+	ID, Name, Masked string
+	CreatedAt        time.Time
+}
+
+func keyPrefix(id string) string {
+	return "fp_" + id[:min(8, len(id))]
+}
+
+func keyInfo(id, name string, created int64) APIKey {
+	return APIKey{ID: id, Name: name, Masked: keyPrefix(id) + "…", CreatedAt: time.UnixMilli(created).UTC()}
+}
+
+func verifier(secret string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(secret)))
+}
+
+// CreateAPIKey returns the secret once. Only its SHA-256 digest goes to SQL.
+func (s *Store) CreateAPIKey(ctx context.Context, name string) (APIKey, string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > 80 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return APIKey{}, "", fmt.Errorf("%w: enter a key name of 1–80 printable characters", ErrInvalid)
+	}
+	id, created := rand.Text(), time.Now().UnixMilli()
+	var entropy [32]byte
+	rand.Read(entropy[:])
+	secret := keyPrefix(id) + "_" + base64.RawURLEncoding.EncodeToString(entropy[:])
+	_, err := s.db.ExecContext(ctx, "INSERT INTO api_keys (id,owner_id,name,created_at,verifier) VALUES ($1,$2,$3,$4,$5)", id, s.owner, name, created, verifier(secret))
+	if err != nil {
+		return APIKey{}, "", err
+	}
+	return keyInfo(id, name, created), secret, nil
+}
+
+// APIKeys lists this owner's keys, newest first.
+func (s *Store) APIKeys(ctx context.Context) ([]APIKey, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id,name,created_at FROM api_keys WHERE owner_id=$1 ORDER BY created_at DESC,id", s.owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	keys := []APIKey{}
+	for rows.Next() {
+		var id, name string
+		var created int64
+		if err := rows.Scan(&id, &name, &created); err != nil {
+			return nil, err
+		}
+		keys = append(keys, keyInfo(id, name, created))
+	}
+	return keys, rows.Err()
+}
+
+// RevokeAPIKey takes effect at the next credential lookup.
+func (s *Store) RevokeAPIKey(ctx context.Context, id string) error {
+	err := s.db.QueryRowContext(ctx, "DELETE FROM api_keys WHERE id=$1 AND owner_id=$2 RETURNING id", id, s.owner).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrAPIKeyNotFound
+	}
+	return err
+}
+
+// ForAPIKey resolves the owner on every request, without a credential cache.
+func (s *Store) ForAPIKey(ctx context.Context, secret string) (*Store, error) {
+	scoped := &Store{db: s.db}
+	err := s.db.QueryRowContext(ctx, "SELECT owner_id FROM api_keys WHERE verifier=$1", verifier(secret)).Scan(&scoped.owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrAPIKeyNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return scoped, nil
+}
