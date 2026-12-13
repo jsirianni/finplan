@@ -2,6 +2,12 @@
 
 The release workflow builds two static Linux archives and one multi-platform container image. The UI is embedded in both binaries. There are no OS packages. The build job has read-only repository access.
 
+## Update Go
+
+When Go ships a new stable release, update the `go` directive in [go.mod](go.mod) to the [latest stable version](https://go.dev/dl/), including the patch number. All Go workflows read that file with `go-version-file`. GoReleaser checks each Linux binary with `go version -m` before archiving it and fails if the compiler differs from `go.mod`.
+
+The update PR triggers a release preview. Check the race, PostgreSQL, browser and release smoke tests before merging. After merging, follow the publishing steps below with a fresh tag to rebuild both archives and the container image. Deploy the new tag or digest to pick up the updated Go runtime.
+
 ## Preview without publishing
 
 Run **Linux release** from the Actions tab using **Run workflow**, or change a release file in a PR. Both use the snapshot path. For local testing use Go from go.mod, GoReleaser OSS v2.20.6, Docker Buildx with amd64 and arm64 execution support (QEMU on a single-architecture machine), Skopeo, jq, curl and GNU coreutils on Linux.

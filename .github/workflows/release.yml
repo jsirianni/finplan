@@ -6,6 +6,8 @@ on:
       - .github/workflows/release.yml
       - .goreleaser.yaml
       - Dockerfile
+      - go.mod
+      - scripts/check-go-version.sh
       - scripts/release-smoke.sh
   workflow_dispatch:
   push:
