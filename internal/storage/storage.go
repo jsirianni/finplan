@@ -12,25 +12,31 @@ import (
 
 	"finplan/internal/finance"
 
-	_ "modernc.org/sqlite"
+	_ "modernc.org/sqlite" // Register the SQLite driver with database/sql.
 )
 
 var (
+	// ErrNotFound indicates that the requested plan does not exist.
 	ErrNotFound = errors.New("plan not found")
+	// ErrConflict signals that a newer revision has already been saved.
 	ErrConflict = errors.New("plan has changed in another window")
-	ErrInvalid  = errors.New("invalid input")
+	// ErrInvalid indicates an invalid input or operation.
+	ErrInvalid = errors.New("invalid input")
 )
 
 //go:embed 001_initial.sql
 var initialSchema string
 
+// Store persists plans and preferences in a local database.
 type Store struct{ db *sql.DB }
 
+// Summary identifies a plan and its latest revision in the plan list.
 type Summary struct {
 	ID, Name string
 	Revision int64
 }
 
+// Preferences holds the active plan and display settings.
 type Preferences struct {
 	Selected string
 	Theme    string
@@ -54,12 +60,12 @@ func open(driver, dsn string) (*Store, error) {
 	db.SetMaxOpenConns(1)
 	s := &Store{db}
 	if err = s.transaction(migrate); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("initialize database: %w", err)
+		return nil, fmt.Errorf("initialize database: %w", errors.Join(err, db.Close()))
 	}
 	return s, nil
 }
 
+// Close releases the database connection.
 func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) transaction(fn func(*sql.Tx) error) error {
@@ -99,12 +105,14 @@ func migrate(tx *sql.Tx) error {
 	}
 }
 
+// Preferences reads the current selection and display settings.
 func (s *Store) Preferences() (Preferences, error) {
 	var p Preferences
 	err := s.db.QueryRow("SELECT selected,theme,real_terms FROM preferences WHERE singleton=1").Scan(&p.Selected, &p.Theme, &p.Real)
 	return p, err
 }
 
+// SetPreferences saves display settings and selects an existing plan.
 func (s *Store) SetPreferences(p Preferences) error {
 	if p.Theme != "dark" && p.Theme != "light" {
 		return fmt.Errorf("%w: theme must be dark or light", ErrInvalid)
@@ -209,8 +217,12 @@ func (s *Store) Save(p finance.Plan) (finance.Plan, error) {
 		if err != nil {
 			return err
 		}
-		for _, table := range []string{"people", "assets", "liabilities"} {
-			if _, err = tx.Exec("DELETE FROM "+table+" WHERE plan_id=?", p.ID); err != nil {
+		for _, query := range []string{
+			"DELETE FROM people WHERE plan_id=?",
+			"DELETE FROM assets WHERE plan_id=?",
+			"DELETE FROM liabilities WHERE plan_id=?",
+		} {
+			if _, err = tx.Exec(query, p.ID); err != nil {
 				return err
 			}
 		}

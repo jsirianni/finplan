@@ -5,3 +5,5 @@
 /dist/
 *.test
 *.sqlite*
+/browser/node_modules/
+/browser/test-results/

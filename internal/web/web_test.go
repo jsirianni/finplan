@@ -66,22 +66,22 @@ func TestPlans(t *testing.T) {
 	if x.Rows[1].Assets != 4_854_369 {
 		t.Fatal(x)
 	}
-	var copy finance.Plan
-	call("POST", path+"/duplicate", map[string]string{"Name": "What if"}, 200, &copy)
-	if copy.ID == p.ID || copy.Spending != p.Spending {
-		t.Fatal(copy)
+	var duplicate finance.Plan
+	call("POST", path+"/duplicate", map[string]string{"Name": "What if"}, 200, &duplicate)
+	if duplicate.ID == p.ID || duplicate.Spending != p.Spending {
+		t.Fatal(duplicate)
 	}
 	var prefs storage.Preferences
 	call("GET", "preferences", nil, 200, &prefs)
-	if prefs.Selected != copy.ID {
+	if prefs.Selected != duplicate.ID {
 		t.Fatal(prefs)
 	}
 	prefs.Theme = "dark"
 	prefs.Real = true
 	prefs.Selected = p.ID
 	call("PUT", "preferences", prefs, 200, nil)
-	call("DELETE", "plans/"+copy.ID, nil, 204, nil)
-	call("GET", "plans/"+copy.ID, nil, 404, nil)
+	call("DELETE", "plans/"+duplicate.ID, nil, 204, nil)
+	call("GET", "plans/"+duplicate.ID, nil, 404, nil)
 	call("POST", "plans", "{}{}", 400, nil)
 	call("POST", "plans", "{", 400, nil)
 	call("POST", "plans", map[string]int{"Unknown": 0}, 400, nil)

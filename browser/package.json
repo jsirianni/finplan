@@ -1,0 +1,10 @@
+{
+  "name": "finplan-browser",
+  "private": true,
+  "scripts": {
+    "test": "playwright test --reporter=list"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}

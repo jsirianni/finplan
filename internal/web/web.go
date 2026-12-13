@@ -30,17 +30,18 @@ type PlanStore interface {
 	SetPreferences(storage.Preferences) error
 }
 
+// New serves the embedded application and API for the given loopback port.
 func New(store PlanStore, port int) http.Handler {
 	mux := http.NewServeMux()
 	for path, file := range map[string]string{"/{$}": "index.html", "/style.css": "style.css", "/app.js": "app.js"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, files, "static/"+file) })
 	}
 	const base = "/api/v1/"
-	mux.HandleFunc("GET "+base+"plans", endpoint(func(r *http.Request) (any, error) { return store.List() }))
+	mux.HandleFunc("GET "+base+"plans", endpoint(func(*http.Request) (any, error) { return store.List() }))
 	mux.HandleFunc("GET "+base+"plans/{id}", endpoint(func(r *http.Request) (any, error) { return store.Get(r.PathValue("id")) }))
 	mux.HandleFunc("DELETE "+base+"plans/{id}", endpoint(func(r *http.Request) (any, error) { return nil, store.Delete(r.PathValue("id")) }))
 	type named struct{ Name string }
-	mux.HandleFunc("POST "+base+"plans", body(func(r *http.Request, n named) (any, error) { return store.Create(n.Name) }))
+	mux.HandleFunc("POST "+base+"plans", body(func(_ *http.Request, n named) (any, error) { return store.Create(n.Name) }))
 	mux.HandleFunc("POST "+base+"plans/{id}/duplicate", body(func(r *http.Request, n named) (any, error) { return store.Duplicate(r.PathValue("id"), n.Name) }))
 	mux.HandleFunc("PUT "+base+"plans/{id}", body(func(r *http.Request, p finance.Plan) (any, error) {
 		if p.ID != r.PathValue("id") {
@@ -51,8 +52,8 @@ func New(store PlanStore, port int) http.Handler {
 		}
 		return store.Save(p)
 	}))
-	mux.HandleFunc("GET "+base+"preferences", endpoint(func(r *http.Request) (any, error) { return store.Preferences() }))
-	mux.HandleFunc("PUT "+base+"preferences", body(func(r *http.Request, p storage.Preferences) (any, error) { return p, store.SetPreferences(p) }))
+	mux.HandleFunc("GET "+base+"preferences", endpoint(func(*http.Request) (any, error) { return store.Preferences() }))
+	mux.HandleFunc("PUT "+base+"preferences", body(func(_ *http.Request, p storage.Preferences) (any, error) { return p, store.SetPreferences(p) }))
 	mux.HandleFunc("POST "+base+"project", body(project))
 	mux.HandleFunc("GET "+base+"benefit", endpoint(benefit))
 	local := "127.0.0.1:" + strconv.Itoa(port)

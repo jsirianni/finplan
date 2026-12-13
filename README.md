@@ -54,6 +54,20 @@ go build -trimpath -o finplan ./cmd/finplan
 
 Run additional randomized accounting checks with `go test ./internal/finance -fuzz=FuzzCashConservation -fuzztime=10s`. Review [browser acceptance checks](BROWSER-CHECKS.md) against a disposable database after changing the UI.
 
+### Reproduce CI
+
+Every pull request, merge group and push to `main` runs the full workflow, including changes confined to the embedded UI. From the repository root, use GNU Make with a POSIX shell and the Go version in `go.mod`. The race detector needs a C compiler on a supported host such as Linux amd64. Install Node.js 24.17.0 with npm for the browser tests only.
+
+```sh
+make check                 # gofmt, go mod tidy -diff, Revive, gosec and vet
+make test-race             # all packages, uncached
+make build ARCH=amd64      # dist/finplan-linux-amd64
+make build ARCH=arm64      # dist/finplan-linux-arm64
+make browser               # build a native binary, install Playwright and test in Chromium
+```
+
+On a fresh Ubuntu runner use `make browser PLAYWRIGHT_FLAGS=--with-deps` to install Chromium's system dependencies. Revive and gosec versions are pinned in the Makefile. Playwright and its dependencies are locked in `browser/package-lock.json`. The browser tests start a separate server on a free loopback port with a temporary database for each test. The strict coverage check above remains local.
+
 ## Internal interfaces
 
 - `internal/finance` is independent of storage and HTTP. `Project(Plan)` returns the annual records and summary or a validation error. `Projection.Today` converts a fresh nominal result once. The Go engine uses integer cents and basis points. Browser inputs use dollars and percentages.

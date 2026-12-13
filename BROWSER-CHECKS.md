@@ -1,5 +1,13 @@
 # Local browser acceptance checks
 
+## Automated and manual coverage
+
+Run `make browser` from the repository root as described in the [CI instructions](README.md#reproduce-ci). The Chromium suite checks Baseline's opening and first close, expanded growth and contributions, autosave and reload, independent FI settings and readiness after duplication, invalid loan duration and recovery, and mobile panel and table behavior.
+
+Still check the chart views, hover details and dollar modes by hand. Also verify application restart, theme persistence, future property activation, joint and gross income, state taxes and loan details, stale tabs, and the remaining plan management dialogs. Use the steps below for the full walkthrough.
+
+## Full walkthrough
+
 Use a disposable database with fictional data. On Windows run `./finplan.exe --port 18763 --db dist/demo.db` and open [the test server](http://127.0.0.1:18763/). Use a new file name for each clean run.
 
 1. The new plan is Baseline, with zero financial amounts. Set take-home income to $90,000, spending to $62,000, FI spending to $60,000 and retirement spending to $53,000. Use $64,500 in equities returning 5.8%. Keep the other defaults. Wait for **Saved**.
