@@ -6,9 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"finplan/internal/finance"
+	"finplan/internal/web"
 )
 
 func TestRuntimeLogs(t *testing.T) {
@@ -63,4 +68,42 @@ func TestRuntimeLogs(t *testing.T) {
 		t.Fatal(err, out.String())
 	}
 	check(&diag, "ERROR")
+}
+
+type failingStore struct{ web.PlanStore }
+
+func (failingStore) Duplicate(context.Context, string, string) (finance.Plan, error) {
+	return finance.Plan{}, errors.New("database SECRET")
+}
+
+func TestHTTPServerErrors(t *testing.T) {
+	var out, diag bytes.Buffer
+	handler := newLogs(&out, &diag).logServerErrors(web.New(failingStore{}, 8080))
+	request := func(method, path, body string, want int) {
+		t.Helper()
+		r := httptest.NewRequest(method, "http://localhost:8080"+path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("got status %d, want %d", w.Code, want)
+		}
+	}
+
+	const path = "/api/v1/plans/SECRET/duplicate?token=SECRET"
+	request("GET", "/api/v1/benefit?earnings=1&years=1&age=62", "", http.StatusOK)
+	request("POST", path, "{", http.StatusBadRequest)
+	if diag.Len() != 0 {
+		t.Fatalf("unexpected diagnostic %s", diag.String())
+	}
+	request("POST", path, `{"Name":"SECRET"}`, http.StatusInternalServerError)
+	var record struct {
+		Level, Method, Route string
+		Status               int
+	}
+	if err := json.Unmarshal(diag.Bytes(), &record); err != nil || strings.Count(diag.String(), "\n") != 1 ||
+		record.Level != "ERROR" || record.Status != 500 || record.Method != "POST" || record.Route != "POST /api/v1/plans/{id}/duplicate" ||
+		strings.Contains(diag.String(), "SECRET") || out.Len() != 0 {
+		t.Fatalf("unexpected HTTP logs: stdout=%q stderr=%q", out.String(), diag.String())
+	}
 }

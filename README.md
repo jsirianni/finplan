@@ -24,7 +24,7 @@ For an external PostgreSQL server, see [Database setup and integration testing](
 
 ## Runtime logs
 
-Each runtime line is a JSON object with UTC time, level and message. Standard output carries startup, the listening URL and graceful shutdown. Standard error carries startup failures and HTTP errors. A fatal error exits with status 1. Use `--help` for plain-text usage.
+Each runtime line is a JSON object with UTC time, level and message. Standard output carries startup, the listening URL and graceful shutdown. Standard error carries startup failures, HTTP server diagnostics and one error per 5xx response. Each 5xx record includes the status, method and route pattern. Ordinary 4xx responses stay out of the logs. A fatal error exits with status 1. Use `--help` for plain-text usage.
 
 ```json
 {"time":"2026-01-01T12:00:00Z","level":"INFO","msg":"listening","address":"127.0.0.1:8080","url":"http://127.0.0.1:8080/","database":"SQLite"}

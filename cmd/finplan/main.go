@@ -67,7 +67,7 @@ func start(ctx context.Context, args []string, output, diagnostics io.Writer, co
 	}
 	srv := &http.Server{
 		ErrorLog:          log.New(serverDiagnostics{logs.err}, "", 0),
-		Handler:           handler,
+		Handler:           logs.logServerErrors(handler),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute}
 	if c.publicURL == "" {
 		c.publicURL = "http://" + ln.Addr().String()
