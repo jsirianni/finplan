@@ -2,6 +2,8 @@
 
 A local, single-user financial independence planner. Create standalone scenarios for one person or a couple, project annual balances in USD, and compare assumptions by switching between named plans. A single binary includes the UI, tax assumptions, migration and SQLite driver. No account, network service or web asset download is needed at runtime.
 
+Read [Initial goals and design decisions](DECISIONS.md) for the reasons behind named plans, annual accounting, local storage and the scope of the first release.
+
 ## Run
 
 On Windows, launch `finplan.exe` or use PowerShell.
