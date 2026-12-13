@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -65,9 +66,24 @@ func TestGoogle(t *testing.T) {
 		c[field] = value
 		tokens[field] = sign(c)
 	}
+	var stall atomic.Bool
+	stopped := make(chan struct{})
+	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/keys" {
+			if stall.Swap(false) {
+				// Return headers but never finish the body. The HTTP client
+				// must stop the read independently of the verification context.
+				w.WriteHeader(http.StatusOK)
+				w.(http.Flusher).Flush()
+				select {
+				case <-r.Context().Done():
+					close(stopped)
+				case <-release:
+				}
+				return
+			}
 			fmt.Fprintf(w, `{"keys":[{"kty":"RSA","kid":"one","alg":"RS256","n":"%s","e":"AQAB"}]}`, enc(key.N.Bytes()))
 			return
 		}
@@ -78,11 +94,32 @@ func TestGoogle(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "private", "token_type": "Bearer", "id_token": tokens[r.FormValue("code")]})
 	}))
 	defer server.Close()
+	defer close(release)
 	ctx := oidc.ClientContext(context.Background(), &http.Client{Transport: discovery(server.URL)})
 	provider, err := Google(ctx, "client", "private", origin+Callback)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("signing key refresh recovers", func(t *testing.T) {
+		p, err := newGoogle(ctx, "client", "private", origin+Callback, 250*time.Millisecond)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stall.Store(true)
+		bounded, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if _, err := p.Verify(bounded, "ok", "once", verifier); err != errLogin {
+			t.Fatal("expected sanitized timeout")
+		}
+		select {
+		case <-stopped:
+		case <-bounded.Done():
+			t.Fatal("signing key request outlived the client timeout")
+		}
+		if _, err := p.Verify(bounded, "ok", "once", verifier); err != nil {
+			t.Fatal("refresh did not recover", err)
+		}
+	})
 	login, err := url.Parse(provider.LoginURL("state", "once", verifier))
 	if err != nil {
 		t.Fatal(err)
