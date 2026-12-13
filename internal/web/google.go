@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"net/http"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -29,7 +30,20 @@ const googleIssuer = "https://accounts.google.com"
 
 // Google uses the server-side authorization code flow with PKCE.
 func Google(ctx context.Context, id, secret, redirect string) (Provider, error) {
-	provider, err := oidc.NewProvider(ctx, googleIssuer)
+	return newGoogle(ctx, id, secret, redirect, 10*time.Second)
+}
+
+func newGoogle(ctx context.Context, id, secret, redirect string, timeout time.Duration) (Provider, error) {
+	// go-oidc refreshes signing keys in a shared background request.
+	// A callback deadline only bounds one caller's wait for that refresh.
+	client := &http.Client{Timeout: timeout}
+	if supplied, _ := ctx.Value(oauth2.HTTPClient).(*http.Client); supplied != nil {
+		client.Transport, client.CheckRedirect, client.Jar = supplied.Transport, supplied.CheckRedirect, supplied.Jar
+		if supplied.Timeout > 0 && supplied.Timeout < client.Timeout {
+			client.Timeout = supplied.Timeout
+		}
+	}
+	provider, err := oidc.NewProvider(oidc.ClientContext(ctx, client), googleIssuer)
 	if err != nil {
 		return nil, errors.New("unable to load Google OpenID configuration")
 	}
