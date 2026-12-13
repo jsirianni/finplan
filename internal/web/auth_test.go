@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
@@ -108,10 +109,10 @@ func (c client) login(name string) client {
 	flow, callback := c.start()
 	w := flow.request("GET", callback+name, nil, 200)
 	cookies := w.Result().Cookies()
-	if len(cookies) != 2 || cookies[0].MaxAge >= 0 {
-		c.t.Fatal("expected flow deletion")
+	if len(cookies) != 1 {
+		c.t.Fatal("expected only a session cookie")
 	}
-	c.cookie = cookies[1]
+	c.cookie = cookies[0]
 	if !c.cookie.HttpOnly || !c.cookie.Secure || c.cookie.SameSite != http.SameSiteLaxMode || c.cookie.Path != "/" || c.cookie.MaxAge != 3600 || c.cookie.Name != "__Host-finplan-session" {
 		c.t.Fatal("session cookie")
 	}
@@ -432,5 +433,89 @@ func TestLoopbackProvider(t *testing.T) {
 	c := w.Result().Cookies()[0]
 	if c.Secure || c.Name != "finplan-flow" || !c.HttpOnly {
 		t.Fatal("loopback cookie")
+	}
+}
+
+func TestStaleCallbackKeepsCurrentLogin(t *testing.T) {
+	h := testServer(t)
+	anon := client{t: t, handler: boundary(h.serve)}
+	first, old := anon.start()
+	current, callback := first.start()
+	// Both tabs now send the second cookie, even when returning with the first state.
+	for _, path := range []string{old + "alice", callback + "bob&state=duplicate", Callback + "?code=alice", callback + "bob&state=%ZZ"} {
+		w := current.request("GET", path, nil, 400)
+		if len(w.Result().Cookies()) != 0 || len(h.pending) != 1 || len(h.sessions) != 0 {
+			t.Fatal("unrelated response changed browser or login state")
+		}
+	}
+	w := current.request("GET", callback+"bob", nil, 200)
+	cookies := w.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != h.cookieName("session") {
+		t.Fatal("expected only a session cookie")
+	}
+	bob := anon
+	bob.cookie = cookies[0]
+	var info sessionInfo
+	bob.api("GET", "session", nil, 200, &info)
+	if info.Label != "bob@example.test" {
+		t.Fatal("wrong account")
+	}
+	current.request("GET", callback+"bob", nil, 400)
+	if len(h.sessions) != 1 || len(h.pending) != 0 {
+		t.Fatal("callback replay")
+	}
+
+	denied, cb := anon.start()
+	denied.request("GET", cb+"&error=access_denied", nil, 400)
+	denied.request("GET", cb+"alice", nil, 400)
+}
+
+func TestSupersededCallbackCannotClearNewFlow(t *testing.T) {
+	h := testServer(t)
+	p := pausedProvider{fixture{"https://id.example/login"}, make(chan struct{}), make(chan struct{})}
+	h.provider = p
+	anon := client{t: t, handler: boundary(h.serve)}
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, old := anon.start()
+	jar.SetCookies(&h.origin, []*http.Cookie{first.cookie})
+	req := httptest.NewRequest("GET", origin+old+"alice", nil)
+	for _, cookie := range jar.Cookies(&h.origin) {
+		req.AddCookie(cookie)
+	}
+	w := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		anon.handler.ServeHTTP(w, req)
+	}()
+	resume := sync.OnceFunc(func() { close(p.resume) })
+	defer func() { resume(); <-done }()
+	select {
+	case <-p.started:
+	case <-done:
+		t.Fatal("first callback did not reach verification")
+	}
+	// Apply the newer tab's login response before the older callback arrives.
+	current, callback := first.start()
+	jar.SetCookies(&h.origin, []*http.Cookie{current.cookie})
+	resume()
+	<-done
+	if w.Code != 400 {
+		t.Fatal("superseded callback", w.Code)
+	}
+	jar.SetCookies(&h.origin, w.Result().Cookies())
+	cookies := jar.Cookies(&h.origin)
+	if len(cookies) != 1 || cookies[0].Value != current.cookie.Value {
+		t.Fatal("late response lost the current flow cookie")
+	}
+	h.provider = p.fixture
+	current.cookie = cookies[0]
+	current.request("GET", callback+"bob", nil, 200)
+	current.request("GET", callback+"bob", nil, 400)
+	if len(h.pending) != 0 || len(h.sessions) != 1 {
+		t.Fatal("expected one completed sign-in")
 	}
 }
