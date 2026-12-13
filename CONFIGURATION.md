@@ -24,6 +24,12 @@ Open http://127.0.0.1:9090/. Save a plan, stop the container and run the same co
 
 **This example uses unauthenticated local mode.** Any client that can reach the listener can supply matching headers and read or change every local plan. Keep the network private, including access from other containers. SQLite files contain unencrypted financial data.
 
+## Projection capacity
+
+Each server admits four concurrent previews and plan replacements in total, including request reading, calculation and response encoding. Excess requests receive HTTP 503 with `Retry-After: 1` before any save. Wait at least one second and back off on repeated failures. Plan reads, session requests and other operations do not use these slots.
+
+Run `go test ./internal/web -run '^$' -bench BenchmarkFullPlanPreview -benchmem` to measure a 103-row inflation-adjusted preview with 256 assets and 256 liabilities.
+
 ## Reverse proxy
 
 For a protected proxy at `https://plans.example.org`, set `FINPLAN_PUBLIC_URL=https://plans.example.org`. Terminate TLS at the proxy and configure [Google sign-in](AUTHENTICATION.md) for separate user accounts. In local mode the proxy must enforce access and all clients share one account. Preserve the browser Host (including a nonstandard port) and Origin, serve at the root path and restrict upstream traffic to the proxy. Forwarded headers do not override validation. The upstream speaks HTTP. Requests without Origin still require the allowed Host. Cross-site browser requests are rejected.

@@ -1,10 +1,22 @@
 package finance
 
-import "errors"
+import (
+	"context"
+	"errors"
+)
 
 // Today converts a freshly calculated projection in place. Monetary flows
 // are expressed in start-of-period dollars and closing stocks at year end.
 func (out *Projection) Today(inflation int) error {
+	return out.TodayContext(context.Background(), inflation)
+}
+
+// TodayContext checks for cancellation between years. Discard the projection
+// on error because some rows may have already been converted.
+func (out *Projection) TodayContext(ctx context.Context, inflation int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	var l ledger
 	for i := 1; i < len(out.Rows); i++ {
 		r := &out.Rows[i]
@@ -27,6 +39,9 @@ func (out *Projection) Today(inflation int) error {
 			c := &r.Costs[j]
 			convert(flows, &c.Amount, &c.Principal, &c.Interest)
 			convert(balances, &c.Balance)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 	}
 	if l.invalid {
