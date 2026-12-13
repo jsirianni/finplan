@@ -9,7 +9,7 @@ import (
 )
 
 // openDatabase selects exactly one backend before creating any directories.
-// Only the returned label is suitable for the startup banner.
+// Only the returned label is suitable for the startup log.
 func openDatabase(path string) (*storage.Store, string, error) {
 	driver := os.Getenv("FINPLAN_DB_DRIVER")
 	raw := os.Getenv("FINPLAN_DB_URL")

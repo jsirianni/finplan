@@ -45,7 +45,7 @@ docker run --rm -p 127.0.0.1:8080:8080 \
   -v "$DB_CA:/run/secrets/db-ca.pem:ro" "ghcr.io/jsirianni/finplan:$FINPLAN_TAG"
 ```
 
-A `postgres://` or `postgresql://` URL must identify a user, host and database. The usual port is 5432. The password can be omitted for a server configured for another authentication method. The pool allows ten connections, with a five-second connection timeout and a 30-second statement timeout. API requests have a 25-second deadline including time spent waiting for a connection. The server banner identifies PostgreSQL without printing the URL.
+A `postgres://` or `postgresql://` URL must identify a user, host and database. The usual port is 5432. The password can be omitted for a server configured for another authentication method. The pool allows ten connections, with a five-second connection timeout and a 30-second statement timeout. API requests have a 25-second deadline including time spent waiting for a connection. The JSON listening log identifies PostgreSQL in the `database` field and omits the connection URL.
 
 Finplan accepts each of the following URL parameters once, with a nonempty value.
 

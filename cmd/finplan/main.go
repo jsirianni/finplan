@@ -5,14 +5,14 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
-	"log/slog"
+	"log"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
+	"syscall"
 	"time"
 
 	"finplan/internal/web"
@@ -21,56 +21,59 @@ import (
 var exit = os.Exit
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, os.Args[1:], os.Stdout, os.UserConfigDir); err != nil {
-		slog.Error("Finplan stopped", "error", err)
+	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr, os.UserConfigDir); err != nil {
 		exit(1)
 	}
 }
 
-func run(ctx context.Context, args []string, output io.Writer, configDir func() (string, error)) error {
-	return start(ctx, args, output, configDir, net.Listen)
+func run(ctx context.Context, args []string, output, diagnostics io.Writer, configDir func() (string, error)) error {
+	return start(ctx, args, output, diagnostics, configDir, net.Listen)
 }
 
-func start(ctx context.Context, args []string, output io.Writer, configDir func() (string, error), listen func(string, string) (net.Listener, error)) error {
+func start(ctx context.Context, args []string, output, diagnostics io.Writer, configDir func() (string, error), listen func(string, string) (net.Listener, error)) error {
+	logs := newLogs(output, diagnostics)
 	c, err := parseConfig(args, output, os.Getenv, configDir)
 	if errors.Is(err, flag.ErrHelp) {
 		return nil
 	}
 	if err != nil {
-		return err
+		return logs.failure(err.Error())
 	}
 	auth, err := parseAuth(os.LookupEnv)
 	if err != nil {
-		return err
+		return logs.failure(err.Error())
 	}
+	logs.out.Info("starting")
 	store, label, err := openDatabase(c.db)
 	if err != nil {
-		return err
+		return logs.failure(err.Error())
 	}
 	defer store.Close()
 	ln, err := listen("tcp4", net.JoinHostPort(c.bind, strconv.Itoa(c.port)))
 	if err != nil {
-		return err
+		return logs.failure("cannot bind listener")
 	}
 	defer ln.Close()
 	var handler http.Handler
 	if auth.origin != nil {
 		handler, err = auth.hosted(ctx, store)
 		if err != nil {
-			return err
+			return logs.failure("cannot initialize Google sign-in, check provider availability and configuration")
 		}
 	} else {
 		handler = web.NewWithOrigin(store, ln.Addr().(*net.TCPAddr).Port, c.publicURL)
 	}
-	srv := &http.Server{Handler: handler,
+	srv := &http.Server{
+		ErrorLog:          log.New(serverDiagnostics{logs.err}, "", 0),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute}
 	if c.publicURL == "" {
 		c.publicURL = "http://" + ln.Addr().String()
 	}
-	fmt.Fprintf(output, "Finplan is ready at %s/\nDatabase: %s\nPress Ctrl+C to stop.\n", c.publicURL, label)
-	return serve(ctx, srv, ln)
+	logs.out.Info("listening", "address", ln.Addr().String(), "url", c.publicURL+"/", "database", label)
+	return logs.finish(serve(ctx, srv, ln))
 }
 
 func serve(ctx context.Context, srv *http.Server, ln net.Listener) error {
