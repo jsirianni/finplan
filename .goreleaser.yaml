@@ -10,6 +10,8 @@ builds:
     goarch: [amd64, arm64]
     flags: [-trimpath]
     ldflags: [-s -w]
+    hooks:
+      post: 'bash scripts/check-go-version.sh "{{ .Path }}"'
 
 archives:
   - formats: [tar.gz]

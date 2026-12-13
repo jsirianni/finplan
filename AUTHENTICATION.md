@@ -81,7 +81,7 @@ The database stores a stable internal user ID for each provider, issuer and subj
 
 ## Automated checks without Google
 
-Run `go test ./...` to exercise local signed ID tokens, rejected callbacks, logout, expiry and ownership. For the Chromium test, use Node 24 and Go 1.25 or later. From the repository root run these commands.
+Run `go test ./...` to exercise local signed ID tokens, rejected callbacks, logout, expiry and ownership. For the Chromium test, use Node 24 and the Go version in [go.mod](go.mod). From the repository root run these commands.
 
 ```sh
 cd browser

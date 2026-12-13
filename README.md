@@ -61,7 +61,7 @@ See [Calculation notes](CALCULATIONS.md) for annual timing, inflation, returns, 
 
 ## Build and verify
 
-Use Go 1.25 or later. The direct database dependencies are `modernc.org/sqlite` and `github.com/jackc/pgx/v5`. Building the first time needs access to the Go module cache or proxy. The shipped application has no C runtime, JavaScript build system, hosted fonts, AI or analytics.
+Use the Go version in [go.mod](go.mod). The direct database dependencies are `modernc.org/sqlite` and `github.com/jackc/pgx/v5`. Building the first time needs access to the Go module cache or proxy. The shipped application has no C runtime, JavaScript build system, hosted fonts, AI or analytics.
 
 ```powershell
 $env:CGO_ENABLED = "0"
