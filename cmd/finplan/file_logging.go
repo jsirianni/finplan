@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 
 	"finplan/internal/config"
 	"gopkg.in/natefinch/lumberjack.v2"
@@ -12,6 +15,7 @@ import (
 
 func withServerLogs(c config.Config, console runtimeLogs, start func(runtimeLogs) error) error {
 	if c.Logging.Output == "stdio" {
+		console.out.Info("starting")
 		return start(console)
 	}
 	if !prepareLog(c) {
@@ -20,7 +24,14 @@ func withServerLogs(c config.Config, console runtimeLogs, start func(runtimeLogs
 	file := rotatingFile(c.Logging)
 	defer file.Close()
 	sink := logSink{file, console.err}
-	return start(newLogs(sink, sink))
+	logs := newLogs(sink, sink)
+	// Call the handler directly for the first event. Lumberjack can still
+	// fail here, for instance when an existing log requires immediate rotation.
+	record := slog.NewRecord(time.Now(), slog.LevelInfo, "starting", 0)
+	if err := logs.out.Handler().Handle(context.Background(), record); err != nil {
+		return errors.New("cannot write first server log record")
+	}
+	return start(logs)
 }
 
 // Lumberjack opens lazily and may rename an existing path if append fails.
@@ -45,7 +56,19 @@ func prepareLog(c config.Config) bool {
 	}
 	// #nosec G304 -- explicitly configured log destination, opened without truncation.
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-	return err == nil && f.Close() == nil
+	if err != nil {
+		return false
+	}
+	// Once created, the file has an identity. A different spelling through
+	// a symlinked parent or case-insensitive filesystem can now resolve to it.
+	info, err = f.Stat()
+	safe := err == nil && info.Mode().IsRegular()
+	for _, name := range protected {
+		if name != "" && safe && sameDestination(path, info, name) {
+			safe = false
+		}
+	}
+	return f.Close() == nil && safe
 }
 
 func sameDestination(path string, info os.FileInfo, name string) bool {

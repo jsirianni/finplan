@@ -77,7 +77,7 @@ func TestLogStartupFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := filepath.Join(dir, "data.db")
-	for _, path := range []string{dir, file, filepath.Join(file, "sub", "SECRET.log"), db, db + "-wal", db + "-journal", db + "-shm"} {
+	for _, path := range []string{dir, file, filepath.Join(dir, strings.Repeat("a", 300)), filepath.Join(file, "sub", "SECRET.log"), db, db + "-wal", db + "-journal", db + "-shm"} {
 		var diag bytes.Buffer
 		args := []string{"--config", file, "--logging-output=file", "--logging-file-path", path, "--database-path", db}
 		ctx, cancel := context.WithCancel(t.Context())
@@ -109,7 +109,7 @@ func TestFileConcurrency(t *testing.T) {
 		t.Fatal(err, diag.String())
 	}
 	data, err := os.ReadFile(c.Logging.Path)
-	if err != nil || bytes.Count(data, []byte("\n")) != 128 || bytes.Contains(data, []byte("SECRET")) {
+	if err != nil || bytes.Count(data, []byte("\n")) != 129 || bytes.Contains(data, []byte("SECRET")) {
 		t.Fatal(err, string(data))
 	}
 	for _, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {

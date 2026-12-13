@@ -102,7 +102,6 @@ func runServer(ctx context.Context, cfg config.Config, logs runtimeLogs, listen 
 	if auth.Origin == nil && !net.ParseIP(c.Bind).IsLoopback() {
 		logs.err.Warn("anyone who can reach this listener can read and change the shared local account", "bind", c.Bind)
 	}
-	logs.out.Info("starting")
 	store, label, err := open(cfg.Database)
 	if err != nil {
 		return logs.failure(err.Error())
