@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"finplan/internal/storage"
 	"finplan/internal/web"
 )
 
@@ -33,6 +34,12 @@ func run(ctx context.Context, args []string, output, diagnostics io.Writer, conf
 }
 
 func start(ctx context.Context, args []string, output, diagnostics io.Writer, configDir func() (string, error), listen func(string, string) (net.Listener, error)) error {
+	return startWithDatabase(ctx, args, output, diagnostics, configDir, listen, openDatabase)
+}
+
+type databaseOpener func(string) (*storage.Store, string, error)
+
+func startWithDatabase(ctx context.Context, args []string, output, diagnostics io.Writer, configDir func() (string, error), listen func(string, string) (net.Listener, error), open databaseOpener) error {
 	logs := newLogs(output, diagnostics)
 	c, err := parseConfig(args, output, os.Getenv, configDir)
 	if errors.Is(err, flag.ErrHelp) {
@@ -52,7 +59,7 @@ func start(ctx context.Context, args []string, output, diagnostics io.Writer, co
 		logs.err.Warn("anyone who can reach this listener can read and change the shared local account", "bind", c.bind)
 	}
 	logs.out.Info("starting")
-	store, label, err := openDatabase(c.db)
+	store, label, err := open(c.db)
 	if err != nil {
 		return logs.failure(err.Error())
 	}
