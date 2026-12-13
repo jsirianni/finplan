@@ -8,36 +8,61 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"finplan/internal/config"
+	"github.com/spf13/pflag"
 )
 
+func testConfig(t *testing.T, args []string, root func() (string, error)) (config.Config, error) {
+	t.Helper()
+	flags := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	config.Flags(flags, flags)
+	if err := flags.Parse(args); err != nil {
+		t.Fatal(err)
+	}
+	return config.Load(flags, root)
+}
+
 func TestConfig(t *testing.T) {
+	type expected struct {
+		bind, db, url string
+		port          int
+	}
+
 	root := func() (string, error) { return "home", nil }
 	for _, tc := range []struct {
 		name string
 		env  map[string]string
 		args []string
-		want config
+		want expected
 	}{
-		{"defaults", nil, nil, config{"127.0.0.1", filepath.Join("home", "finplan", "finplan.db"), "", 8080}},
-		{"container", map[string]string{"FINPLAN_BIND": "0.0.0.0", "FINPLAN_PORT": "9999", "FINPLAN_PUBLIC_URL": "https://Planner.example:443/", "FINPLAN_DB_PATH": "/data/app.db"}, nil, config{"0.0.0.0", "/data/app.db", "https://planner.example", 9999}},
-		{"IPv6", map[string]string{"FINPLAN_PUBLIC_URL": "https://[2001:0DB8::1]:8443/"}, nil, config{"127.0.0.1", filepath.Join("home", "finplan", "finplan.db"), "https://[2001:db8::1]:8443", 8080}},
-		{"IPv6 default port", map[string]string{"FINPLAN_PUBLIC_URL": "http://[::1]:80"}, nil, config{"127.0.0.1", filepath.Join("home", "finplan", "finplan.db"), "http://[::1]", 8080}},
-		{"flags", map[string]string{"FINPLAN_PORT": "bad", "FINPLAN_DB_PATH": "unused"}, []string{"--port", "0", "--db", "local.db"}, config{"127.0.0.1", "local.db", "", 0}},
+		{"defaults", nil, nil, expected{"127.0.0.1", filepath.Join("home", "finplan", "finplan.db"), "", 8080}},
+		{"container", map[string]string{"FINPLAN_SERVER_BIND": "0.0.0.0", "FINPLAN_AUTH_MODE": "local", "FINPLAN_SERVER_PORT": "9999", "FINPLAN_SERVER_PUBLIC_URL": "https://Planner.example:443/", "FINPLAN_DATABASE_PATH": "/data/app.db"}, nil, expected{"0.0.0.0", "/data/app.db", "https://planner.example", 9999}},
+		{"IPv6", map[string]string{"FINPLAN_SERVER_PUBLIC_URL": "https://[2001:0DB8::1]:8443/"}, nil, expected{"127.0.0.1", filepath.Join("home", "finplan", "finplan.db"), "https://[2001:db8::1]:8443", 8080}},
+		{"IPv6 default port", map[string]string{"FINPLAN_SERVER_PUBLIC_URL": "http://[::1]:80"}, nil, expected{"127.0.0.1", filepath.Join("home", "finplan", "finplan.db"), "http://[::1]", 8080}},
+		{"flags", map[string]string{"FINPLAN_SERVER_PORT": "bad", "FINPLAN_DATABASE_PATH": "unused"}, []string{"--server-port", "0", "--database-path", "local.db"}, expected{"127.0.0.1", "local.db", "", 0}},
 	} {
-		got, err := parseConfig(tc.args, io.Discard, func(k string) string { return tc.env[k] }, root)
-		if err != nil || got != tc.want {
-			t.Errorf("%s: %+v %v", tc.name, got, err)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			c, err := testConfig(t, tc.args, root)
+			got := expected{c.Server.Bind, c.Database.Path, c.Server.PublicURL, c.Server.Port}
+			if err != nil || got != tc.want {
+				t.Errorf("%+v %v", got, err)
+			}
+		})
 	}
 	for key, values := range map[string][]string{
-		"FINPLAN_PORT":    {"-1", "65536", "secret"},
-		"FINPLAN_BIND":    {"localhost", "::1", "0.0.0.0"},
-		"FINPLAN_DB_PATH": {"file:secret", "postgres://secret", " "},
-		"FINPLAN_PUBLIC_URL": {
+		"FINPLAN_SERVER_PORT":   {"-1", "65536", "secret"},
+		"FINPLAN_SERVER_BIND":   {"localhost", "::1", "0.0.0.0"},
+		"FINPLAN_DATABASE_PATH": {"file:secret", "postgres://secret", " "},
+		"FINPLAN_SERVER_PUBLIC_URL": {
 			"/", "https://user:secret@example.com", "http://example.com:0", "https://example.com:99999",
 			"http://example.com/path", "http://example.com?secret", "https://example.com#secret", "ftp://example.com", "http://%zz",
 			"https://plans.example.org:8443:9443", "https://plans.example.org:8443:443",
@@ -45,29 +70,47 @@ func TestConfig(t *testing.T) {
 		},
 	} {
 		for _, value := range values {
-			_, err := parseConfig(nil, io.Discard, func(k string) string {
-				if k == key {
-					return value
+			t.Run(key, func(t *testing.T) {
+				t.Setenv(key, value)
+				_, err := testConfig(t, nil, root)
+				if err == nil || strings.Contains(err.Error(), "secret") {
+					t.Errorf("%s=%s: %v", key, value, err)
 				}
-				return ""
-			}, root)
-			if err == nil || strings.Contains(err.Error(), "secret") {
-				t.Errorf("%s=%s: %v", key, value, err)
-			}
+			})
 		}
 	}
 }
 
 // A real proxy keeps the browser Host and Origin while changing the TCP destination.
 func TestMappedPort(t *testing.T) {
+	for _, source := range []string{"environment", "combined"} {
+		t.Run(source, func(t *testing.T) { testMappedPort(t, source == "combined") })
+	}
+}
+func testMappedPort(t *testing.T, combined bool) {
 	clearDatabaseEnv(t)
-	t.Setenv("FINPLAN_BIND", "127.0.0.1")
-	t.Setenv("FINPLAN_PORT", "0")
-	t.Setenv("FINPLAN_DB_PATH", filepath.Join(t.TempDir(), "volume", "test.db"))
+	var args []string
+	t.Setenv("FINPLAN_SERVER_BIND", "127.0.0.1")
+	t.Setenv("FINPLAN_SERVER_PORT", "0")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "volume", "test.db")
+	if combined {
+		file := filepath.Join(dir, "server.yaml")
+		if err := os.WriteFile(file, []byte("server:\n  port: 1234\n  public_url: https://unused.invalid\ndatabase:\n  path: '"+path+"'\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("FINPLAN_SERVER_PORT", "invalid")
+		if err := os.Unsetenv("FINPLAN_DATABASE_PATH"); err != nil {
+			t.Fatal(err)
+		}
+		args = []string{"--config", file, "--server-port", "0"}
+	} else {
+		t.Setenv("FINPLAN_DATABASE_PATH", path)
+	}
 	proxy := httptest.NewUnstartedServer(nil)
 	defer proxy.Close()
 	public := "http://" + proxy.Listener.Addr().String()
-	t.Setenv("FINPLAN_PUBLIC_URL", public)
+	t.Setenv("FINPLAN_SERVER_PUBLIC_URL", public)
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +129,7 @@ func TestMappedPort(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
 		go func() {
-			done <- start(ctx, nil, io.Discard, io.Discard, nil, func(network, address string) (net.Listener, error) {
+			done <- start(ctx, args, io.Discard, io.Discard, nil, func(network, address string) (net.Listener, error) {
 				if network != "tcp4" || address != "127.0.0.1:0" {
 					t.Errorf("unexpected listener %s %s", network, address)
 				}

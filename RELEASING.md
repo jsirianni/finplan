@@ -36,4 +36,4 @@ docker run --rm -e FINPLAN_AUTH_MODE=local -p 127.0.0.1:8080:8080 -v finplan-dat
 
 Expect `linux/amd64` and `linux/arm64`. The Docker client selects the host architecture. Pin the complete version tag or use `ghcr.io/jsirianni/finplan@sha256:…` with the top-level digest from inspection. There is no floating latest tag. Sign in to GHCR before pulling a private package.
 
-Open http://127.0.0.1:8080/. The process runs as UID and GID 65532. Mount a writable volume at `/data`. Restrict network access since this command explicitly enables a shared account without login. For a different host port, set the matching `FINPLAN_PUBLIC_URL` as shown in [configuration](CONFIGURATION.md).
+Open http://127.0.0.1:8080/. The process runs as UID and GID 65532. Mount a writable volume at `/data`. Restrict network access since this command explicitly enables a shared account without login. For a different host port, set the matching `FINPLAN_SERVER_PUBLIC_URL` as shown in [configuration](CONFIGURATION.md).

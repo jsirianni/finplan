@@ -16,21 +16,25 @@ import (
 
 func clearDatabaseEnv(t *testing.T) {
 	t.Helper()
-	for _, name := range []string{"FINPLAN_DB_DRIVER", "FINPLAN_DB_URL", "FINPLAN_DB_PATH"} {
+	for _, name := range []string{"FINPLAN_DATABASE_DRIVER", "FINPLAN_DATABASE_URL", "FINPLAN_DATABASE_PATH"} {
 		t.Setenv(name, "")
 	}
 }
 
 func TestDatabaseConfiguration(t *testing.T) {
 	open := func(flag string) (*storage.Store, string, error) {
-		c, err := parseConfig([]string{"--db", flag}, io.Discard, os.Getenv, func() (string, error) {
+		var args []string
+		if flag != "" {
+			args = []string{"--database-path", flag}
+		}
+		c, err := testConfig(t, args, func() (string, error) {
 			t.Fatal("unexpected SQLite fallback")
 			return "", nil
 		})
 		if err != nil {
 			return nil, "", err
 		}
-		return openDatabase(c.db)
+		return openDatabase(c.Database)
 	}
 	const secret = "postgres://user:secret@127.0.0.1/example"
 	for _, tc := range []struct {
@@ -47,9 +51,9 @@ func TestDatabaseConfiguration(t *testing.T) {
 		{"empty path", "sqlite", "  ", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("FINPLAN_DB_DRIVER", tc.driver)
-			t.Setenv("FINPLAN_DB_PATH", tc.path)
-			t.Setenv("FINPLAN_DB_URL", tc.raw)
+			t.Setenv("FINPLAN_DATABASE_DRIVER", tc.driver)
+			t.Setenv("FINPLAN_DATABASE_PATH", tc.path)
+			t.Setenv("FINPLAN_DATABASE_URL", tc.raw)
 			store, label, err := open(tc.flag)
 			if err == nil || store != nil || strings.Contains(label, "secret") || strings.Contains(err.Error(), "secret") {
 				t.Fatal("expected sanitized configuration failure")
@@ -59,8 +63,8 @@ func TestDatabaseConfiguration(t *testing.T) {
 
 	clearDatabaseEnv(t)
 	path := filepath.Join(t.TempDir(), "new", "plans.db")
-	t.Setenv("FINPLAN_DB_PATH", path)
-	t.Setenv("FINPLAN_DB_DRIVER", "sqlite")
+	t.Setenv("FINPLAN_DATABASE_PATH", path)
+	t.Setenv("FINPLAN_DATABASE_DRIVER", "sqlite")
 	for _, flag := range []string{"", path + ".override"} {
 		store, label, err := open(flag)
 		if err != nil {
@@ -80,7 +84,7 @@ func TestDatabaseConfiguration(t *testing.T) {
 func TestRejectParentTraversalBeforeMkdir(t *testing.T) {
 	clearDatabaseEnv(t)
 	root := t.TempDir()
-	_, _, err := openDatabase(root + "/current/../unintended/plans.db")
+	_, err := testConfig(t, []string{"--database-path", root + "/current/../unintended/plans.db"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "..") {
 		t.Fatal("expected SQLite path guidance", err)
 	}
@@ -92,18 +96,18 @@ func TestRejectParentTraversalBeforeMkdir(t *testing.T) {
 func TestPostgresStartup(t *testing.T) {
 	clearDatabaseEnv(t)
 	// The release image supplies a SQLite path even without a mounted volume.
-	t.Setenv("FINPLAN_DB_PATH", "/data/finplan.db")
-	t.Setenv("FINPLAN_DB_DRIVER", "postgres")
-	t.Setenv("FINPLAN_DB_URL", pgtest.URL(t))
+	t.Setenv("FINPLAN_DATABASE_PATH", "/data/finplan.db")
+	t.Setenv("FINPLAN_DATABASE_DRIVER", "postgres")
+	t.Setenv("FINPLAN_DATABASE_URL", pgtest.URL(t))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var output, diagnostics bytes.Buffer
-	if err := run(ctx, []string{"--port=0"}, &output, &diagnostics, nil); err == nil || !strings.Contains(err.Error(), "FINPLAN_DB_PATH") {
+	if err := run(ctx, []string{"--server-port=0"}, &output, &diagnostics, nil); err == nil || !strings.Contains(err.Error(), "FINPLAN_DATABASE_PATH") {
 		t.Fatalf("expected the inherited SQLite path to conflict, got %v", err)
 	}
-	// Equivalent to passing -e FINPLAN_DB_PATH= in the documented Docker command.
-	t.Setenv("FINPLAN_DB_PATH", "")
-	if err := run(ctx, []string{"--port=0"}, &output, &diagnostics, nil); err != nil {
+	// Equivalent to passing -e FINPLAN_DATABASE_PATH= in the documented Docker command.
+	t.Setenv("FINPLAN_DATABASE_PATH", "")
+	if err := run(ctx, []string{"--server-port=0"}, &output, &diagnostics, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, buf := range []*bytes.Buffer{&output, &diagnostics} {
@@ -131,7 +135,7 @@ func TestOwnerCommand(t *testing.T) {
 	clearDatabaseEnv(t)
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "hosted.db")
-	t.Setenv("FINPLAN_DB_PATH", path)
+	t.Setenv("FINPLAN_DATABASE_PATH", path)
 	t.Setenv("FINPLAN_AUTH_MODE", "invalid")
 	command := func(args ...string) error {
 		return run(ctx, append([]string{"owner"}, args...), io.Discard, io.Discard, nil)
@@ -149,11 +153,11 @@ func TestOwnerCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Dir(path)
-	t.Setenv("FINPLAN_DB_PATH", dir+"/../"+filepath.Base(dir)+"/hosted.db")
+	t.Setenv("FINPLAN_DATABASE_PATH", dir+"/../"+filepath.Base(dir)+"/hosted.db")
 	if command("suspend", "subject") == nil || owner.CheckAccess(ctx) != nil {
 		t.Fatal("accepted parent traversal in owner database path")
 	}
-	t.Setenv("FINPLAN_DB_PATH", path)
+	t.Setenv("FINPLAN_DATABASE_PATH", path)
 	if command("suspend", "unknown") == nil || command("remove", "subject") == nil {
 		t.Fatal("invalid operation")
 	}
@@ -164,6 +168,55 @@ func TestOwnerCommand(t *testing.T) {
 		t.Fatal("old session restored")
 	}
 	if _, err = db.ForIdentity(ctx, "google", "https://accounts.google.com", "subject"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOwnerSourcesAndFailures(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "owner.db")
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	owner, err := store.ForIdentity(t.Context(), "google", "https://accounts.google.com", "subject")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "owner.yaml")
+	if err := os.WriteFile(file, []byte("server: {port: invalid}\ndatabase: {path: '"+path+"'}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	command := func(ctx context.Context, args ...string) error {
+		return run(ctx, args, io.Discard, io.Discard, nil)
+	}
+	if err := command(t.Context(), "--config", file, "owner", "suspend", "subject"); err != nil || owner.CheckAccess(t.Context()) != storage.ErrAccessRevoked {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"owner", "enable", " "}, {"owner", "enable", "subject"}, {"owner", "enable", "subject", "--database-path", "missing.db"},
+		{"owner", "suspend", "subject", "--database-path", filepath.Join(dir, "missing", "db")},
+		{"owner", "enable", "subject", "--database-driver=postgres", "--database-url=invalid"},
+		{"owner", "suspend"}, {"owner", "enable", "subject", "--config", "missing.yaml"},
+	} {
+		if command(t.Context(), args...) == nil {
+			t.Error(args)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := command(ctx, "owner", "enable", "subject", "--database-path", path); err == nil || !strings.Contains(err.Error(), "cannot update owner") {
+		t.Fatal(err)
+	}
+}
+
+func TestInvalidSQLiteFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "corrupt.db")
+	if err := os.WriteFile(path, []byte(strings.Repeat("SECRET", 100)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := openSQLite(path); err == nil || strings.Contains(err.Error(), "SECRET") {
 		t.Fatal(err)
 	}
 }

@@ -31,7 +31,7 @@ export const test = base.extend({
     const dir = await mkdtemp(join(tmpdir(), 'finplan-browser-'))
     const binary = process.platform === 'win32' ? 'finplan.exe' : 'finplan'
     const server = spawn(join(import.meta.dirname, '..', 'dist', binary),
-      ['--port', '0', '--db', join(dir, 'test.db')],
+      ['--server-port', '0', '--database-path', join(dir, 'test.db')],
       { env: serverEnv(process.env), stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true })
     const closed = new Promise(resolve => server.once('close', resolve))
     const timeout = setTimeout(() => server.kill(), 10_000)

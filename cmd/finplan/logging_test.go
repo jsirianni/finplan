@@ -36,7 +36,7 @@ func TestLogTimestampUTC(t *testing.T) {
 
 func TestRuntimeLogs(t *testing.T) {
 	clearDatabaseEnv(t)
-	for _, key := range []string{"FINPLAN_PORT", "FINPLAN_PUBLIC_URL", "FINPLAN_BIND"} {
+	for _, key := range []string{"FINPLAN_SERVER_PORT", "FINPLAN_SERVER_PUBLIC_URL", "FINPLAN_SERVER_BIND"} {
 		t.Setenv(key, "")
 	}
 	var out, diag bytes.Buffer
@@ -59,12 +59,12 @@ func TestRuntimeLogs(t *testing.T) {
 	root := func() (string, error) { return t.TempDir(), nil }
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := run(ctx, []string{"--port", "0"}, &out, &diag, root); err != nil {
+	if err := run(ctx, []string{"--server-port", "0"}, &out, &diag, root); err != nil {
 		t.Fatal(err)
 	}
 	check(&out, "INFO", "starting", "listening", "shutdown complete")
 	check(&diag, "ERROR")
-	if err := run(ctx, []string{"--port", "SECRET"}, &out, &diag, root); err == nil {
+	if err := run(ctx, []string{"--server-port", "SECRET"}, &out, &diag, root); err == nil {
 		t.Fatal("bad port succeeded")
 	}
 	check(&diag, "ERROR", "startup failed")

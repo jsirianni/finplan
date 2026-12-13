@@ -4,13 +4,13 @@ Finplan uses a local SQLite file by default. Run `./finplan` with no variables f
 
 ## Configuration
 
-Empty environment values act like unset variables. The server validates the selection before it starts listening. Invalid configuration, connection failures and failed migrations stop startup. PostgreSQL never falls back to SQLite.
+Empty database settings clear lower-priority values. See the [YAML and flag mapping](CONFIGURATION.md#sources-and-precedence). The server validates the selection before it starts listening. Invalid configuration, connection failures and failed migrations stop startup. PostgreSQL never falls back to SQLite.
 
 | Environment variable | Type and allowed values | Default and requirements | Example |
 | --- | --- | --- | --- |
-| `FINPLAN_DB_DRIVER` | String, `sqlite` or `postgres` | `sqlite` | `postgres` |
-| `FINPLAN_DB_PATH` | SQLite file path | User configuration directory plus `finplan/finplan.db`. The `--db` flag takes precedence. Both are forbidden with PostgreSQL. | `/data/finplan.db` |
-| `FINPLAN_DB_URL` | PostgreSQL connection URL | Required only for PostgreSQL. Forbidden with SQLite. | `postgres://USER:PASSWORD@db.example.org:5432/finplan?sslmode=verify-full` |
+| `FINPLAN_DATABASE_DRIVER` | String, `sqlite` or `postgres` | `sqlite` | `postgres` |
+| `FINPLAN_DATABASE_PATH` | SQLite file path | User configuration directory plus `finplan/finplan.db`. The `--database-path` flag takes precedence. Both are forbidden with PostgreSQL. | `/data/finplan.db` |
+| `FINPLAN_DATABASE_URL` | PostgreSQL connection URL | Required only for PostgreSQL. Forbidden with SQLite. | `postgres://USER:PASSWORD@db.example.org:5432/finplan?sslmode=verify-full` |
 | `FINPLAN_TEST_POSTGRES_URL` | PostgreSQL connection URL for **tests only** | Unset. Enables PostgreSQL integration tests. Use a disposable database. | `postgres://finplan:disposable@127.0.0.1:55432/finplan_test?sslmode=disable` |
 
 ## SQLite file permissions
@@ -37,19 +37,19 @@ The application role must be able to connect, use the schema, create and alter i
 
 Supply these settings to the application container. Replace the hostname and password placeholder, percent-encode reserved characters in credentials, and mount the database CA certificate at the indicated path. Inject the URL through your deployment's secret manager. Keep it out of source control, command arguments and logs.
 
-The release image sets `FINPLAN_DB_PATH=/data/finplan.db` for SQLite. Clear that value explicitly when switching to PostgreSQL. Startup rejects a nonempty path or a `--db` flag with this driver.
+The release image sets `FINPLAN_DATABASE_PATH=/data/finplan.db` for SQLite. Clear that value explicitly when switching to PostgreSQL. Startup rejects a nonempty path or a `--database-path` flag with this driver.
 
 ```dotenv
-FINPLAN_DB_PATH=
-FINPLAN_DB_DRIVER=postgres
-FINPLAN_DB_URL=postgres://finplan:PASSWORD@db.example.org:5432/finplan?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.pem&search_path=finplan
+FINPLAN_DATABASE_PATH=
+FINPLAN_DATABASE_DRIVER=postgres
+FINPLAN_DATABASE_URL=postgres://finplan:PASSWORD@db.example.org:5432/finplan?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.pem&search_path=finplan
 ```
 
-For Docker, export `FINPLAN_DB_URL` through your secret manager. Set `FINPLAN_TAG` to the release tag and `DB_CA` to the absolute path of your CA certificate on the host.
+For Docker, export `FINPLAN_DATABASE_URL` through your secret manager. Set `FINPLAN_TAG` to the release tag and `DB_CA` to the absolute path of your CA certificate on the host.
 
 ```sh
 docker run --rm -p 127.0.0.1:8080:8080 \
-  -e FINPLAN_AUTH_MODE=local -e FINPLAN_DB_PATH= -e FINPLAN_DB_DRIVER=postgres -e FINPLAN_DB_URL \
+  -e FINPLAN_AUTH_MODE=local -e FINPLAN_DATABASE_PATH= -e FINPLAN_DATABASE_DRIVER=postgres -e FINPLAN_DATABASE_URL \
   -v "$DB_CA:/run/secrets/db-ca.pem:ro" "ghcr.io/jsirianni/finplan:$FINPLAN_TAG"
 ```
 
@@ -71,7 +71,7 @@ Back up the database before upgrading. At startup Finplan reads `schema_migratio
 
 ## Integration tests
 
-`go test -count=1 ./...` runs SQLite and the PostgreSQL configuration checks with no database service. The PostgreSQL tests opt in through `FINPLAN_TEST_POSTGRES_URL`. They create randomly named schemas and drop them on completion. They never read `FINPLAN_DB_URL` for a test connection.
+`go test -count=1 ./...` runs SQLite and the PostgreSQL configuration checks with no database service. The PostgreSQL tests opt in through `FINPLAN_TEST_POSTGRES_URL`. They create randomly named schemas and drop them on completion. They never read `FINPLAN_DATABASE_URL` for a test connection.
 
 The following shell example starts a disposable PostgreSQL 17.12 container on loopback. The password is a test fixture. Wait for readiness before running the tests. Stop the container to discard its data.
 
