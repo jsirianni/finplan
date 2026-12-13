@@ -45,7 +45,7 @@ func start(ctx context.Context, args []string, output io.Writer, configDir func(
 	if err != nil {
 		return err
 	}
-	store, label, err := openDatabase(c.db, configDir)
+	store, label, err := openDatabase(c.db)
 	if err != nil {
 		return err
 	}

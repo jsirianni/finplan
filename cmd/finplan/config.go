@@ -64,7 +64,9 @@ func parseConfig(args []string, output io.Writer, env func(string) string, confi
 	if c.db == "" {
 		c.db = env("FINPLAN_DB_PATH")
 	}
-	if env("FINPLAN_DB_DRIVER") == "postgres" {
+	// Only SQLite needs a default file. Preserve explicit paths so
+	// openDatabase can reject conflicting PostgreSQL settings.
+	if driver := env("FINPLAN_DB_DRIVER"); (driver != "" && driver != "sqlite") || env("FINPLAN_DB_URL") != "" {
 		return c, nil
 	}
 	if c.db == "" {

@@ -192,7 +192,7 @@ func (h *hosted) finish(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "sign-in failed", http.StatusUnauthorized)
 		return
 	}
-	owner, err := h.store.ForIdentity(id.Provider, id.Issuer, id.Subject)
+	owner, err := h.store.ForIdentity(ctx, id.Provider, id.Issuer, id.Subject)
 	if err != nil {
 		http.Error(w, "account unavailable", http.StatusInternalServerError)
 		return

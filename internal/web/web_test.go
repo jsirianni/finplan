@@ -2,10 +2,12 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"finplan/internal/finance"
 	"finplan/internal/pgtest"
@@ -131,5 +133,26 @@ func TestBrowserBoundary(t *testing.T) {
 		if w.Code != 403 {
 			t.Fatal(w.Code)
 		}
+	}
+}
+
+func TestExpiredRequestCannotCreatePlan(t *testing.T) {
+	db, err := storage.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, "POST", "http://localhost:8080/api/v1/plans", strings.NewReader(`{"Name":"Abandoned"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	New(db, 8080).ServeHTTP(w, req)
+	if w.Code != 504 {
+		t.Fatalf("expired request returned %d", w.Code)
+	}
+	plans, err := db.List(t.Context())
+	if err != nil || len(plans) != 1 || plans[0].Name != "Baseline" {
+		t.Fatal(plans, err)
 	}
 }

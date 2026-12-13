@@ -1,6 +1,6 @@
 # Server configuration
 
-Run `go run ./cmd/finplan` and open http://127.0.0.1:8080/ for a local session. At startup a nonempty flag overrides a nonempty environment variable, then the default applies. Empty strings count as unset for the settings in this table. See [authentication settings](AUTHENTICATION.md) for Google sign-in, session lifetime and stricter origin requirements. Restart after changing settings. Plan values live in SQLite.
+Run `go run ./cmd/finplan` and open http://127.0.0.1:8080/ for a local session. At startup a nonempty flag overrides a nonempty environment variable, then the default applies. Empty strings count as unset for the settings in this table. See [authentication settings](AUTHENTICATION.md) for Google sign-in, session lifetime and stricter origin requirements. Restart after changing settings. SQLite is the default. See [database configuration](DATABASE.md) for PostgreSQL settings and the release image override.
 
 | Variable | Type and purpose | Default and requirements | Example |
 | --- | --- | --- | --- |

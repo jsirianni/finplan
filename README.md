@@ -16,7 +16,7 @@ On Linux, run `./finplan`. Open [127.0.0.1:8080](http://127.0.0.1:8080/) in a br
 
 The database path defaults to `%APPDATA%\finplan\finplan.db` on Windows and `$XDG_CONFIG_HOME/finplan/finplan.db` (usually `~/.config/finplan/finplan.db`) on Linux. Override with `--db "D:\Finance\finplan.db"`. To back up, stop the app and copy that file. To review a backup, run with `--db` pointing at a separate copy.
 
-For an external PostgreSQL server, see [Database setup and integration testing](DATABASE.md). Set `FINPLAN_DB_DRIVER=postgres` and `FINPLAN_DB_URL` together. SQLite accepts `FINPLAN_DB_PATH` and remains the default.
+For an external PostgreSQL server, see [Database setup and integration testing](DATABASE.md). Set `FINPLAN_DB_DRIVER=postgres` and `FINPLAN_DB_URL` together. In the release image, also clear the inherited SQLite path with `-e FINPLAN_DB_PATH=`. SQLite remains the default.
 
 **Development data.** The new schema separates plan owners. Back up any old version 1 file and use a fresh database. Finplan refuses to assign unowned data to an account.
 

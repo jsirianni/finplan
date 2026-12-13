@@ -2,6 +2,7 @@
 package web
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"finplan/internal/finance"
 	"finplan/internal/storage"
@@ -21,14 +23,14 @@ var files embed.FS
 
 // PlanStore keeps request handling independent of the database driver and migrations.
 type PlanStore interface {
-	List() ([]storage.Summary, error)
-	Get(string) (finance.Plan, error)
-	Create(string) (finance.Plan, error)
-	Duplicate(string, string) (finance.Plan, error)
-	Save(finance.Plan) (finance.Plan, error)
-	Delete(string) error
-	Preferences() (storage.Preferences, error)
-	SetPreferences(storage.Preferences) error
+	List(context.Context) ([]storage.Summary, error)
+	Get(context.Context, string) (finance.Plan, error)
+	Create(context.Context, string) (finance.Plan, error)
+	Duplicate(context.Context, string, string) (finance.Plan, error)
+	Save(context.Context, finance.Plan) (finance.Plan, error)
+	Delete(context.Context, string) error
+	Preferences(context.Context) (storage.Preferences, error)
+	SetPreferences(context.Context, storage.Preferences) error
 }
 
 // New serves the embedded application and API for the given loopback port.
@@ -80,12 +82,14 @@ func application(store PlanStore, info func() sessionInfo) http.Handler {
 	}
 	const base = "/api/v1/"
 	mux.HandleFunc("GET "+base+"session", endpoint(func(*http.Request) (any, error) { return info(), nil }))
-	mux.HandleFunc("GET "+base+"plans", endpoint(func(*http.Request) (any, error) { return store.List() }))
-	mux.HandleFunc("GET "+base+"plans/{id}", endpoint(func(r *http.Request) (any, error) { return store.Get(r.PathValue("id")) }))
-	mux.HandleFunc("DELETE "+base+"plans/{id}", endpoint(func(r *http.Request) (any, error) { return nil, store.Delete(r.PathValue("id")) }))
+	mux.HandleFunc("GET "+base+"plans", endpoint(func(r *http.Request) (any, error) { return store.List(r.Context()) }))
+	mux.HandleFunc("GET "+base+"plans/{id}", endpoint(func(r *http.Request) (any, error) { return store.Get(r.Context(), r.PathValue("id")) }))
+	mux.HandleFunc("DELETE "+base+"plans/{id}", endpoint(func(r *http.Request) (any, error) { return nil, store.Delete(r.Context(), r.PathValue("id")) }))
 	type named struct{ Name string }
-	mux.HandleFunc("POST "+base+"plans", body(func(_ *http.Request, n named) (any, error) { return store.Create(n.Name) }))
-	mux.HandleFunc("POST "+base+"plans/{id}/duplicate", body(func(r *http.Request, n named) (any, error) { return store.Duplicate(r.PathValue("id"), n.Name) }))
+	mux.HandleFunc("POST "+base+"plans", body(func(r *http.Request, n named) (any, error) { return store.Create(r.Context(), n.Name) }))
+	mux.HandleFunc("POST "+base+"plans/{id}/duplicate", body(func(r *http.Request, n named) (any, error) {
+		return store.Duplicate(r.Context(), r.PathValue("id"), n.Name)
+	}))
 	mux.HandleFunc("PUT "+base+"plans/{id}", body(func(r *http.Request, p finance.Plan) (any, error) {
 		if p.ID != r.PathValue("id") {
 			return nil, fmt.Errorf("%w: plan ID mismatch", storage.ErrInvalid)
@@ -93,10 +97,12 @@ func application(store PlanStore, info func() sessionInfo) http.Handler {
 		if _, err := finance.Project(p); err != nil {
 			return nil, fmt.Errorf("%w: %v", storage.ErrInvalid, err)
 		}
-		return store.Save(p)
+		return store.Save(r.Context(), p)
 	}))
-	mux.HandleFunc("GET "+base+"preferences", endpoint(func(*http.Request) (any, error) { return store.Preferences() }))
-	mux.HandleFunc("PUT "+base+"preferences", body(func(_ *http.Request, p storage.Preferences) (any, error) { return p, store.SetPreferences(p) }))
+	mux.HandleFunc("GET "+base+"preferences", endpoint(func(r *http.Request) (any, error) { return store.Preferences(r.Context()) }))
+	mux.HandleFunc("PUT "+base+"preferences", body(func(r *http.Request, p storage.Preferences) (any, error) {
+		return p, store.SetPreferences(r.Context(), p)
+	}))
 	mux.HandleFunc("POST "+base+"project", body(project))
 	mux.HandleFunc("GET "+base+"benefit", endpoint(benefit))
 	return mux
@@ -106,10 +112,15 @@ func endpoint(fn func(*http.Request) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-		v, err := fn(r)
+		// Bound pool waits and database work within the server's 30s write timeout.
+		ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+		defer cancel()
+		v, err := fn(r.WithContext(ctx))
 		if err != nil {
 			code, msg := http.StatusInternalServerError, "Database error. Check database availability and retry."
 			switch {
+			case errors.Is(err, context.DeadlineExceeded):
+				code, msg = http.StatusGatewayTimeout, "Request timed out. Please retry."
 			case errors.Is(err, storage.ErrInvalid):
 				code, msg = http.StatusBadRequest, err.Error()
 			case errors.Is(err, storage.ErrNotFound):

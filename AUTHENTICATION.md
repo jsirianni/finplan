@@ -48,7 +48,7 @@ Authenticated API clients first GET `/api/v1/session` and send the returned publ
 
 ## Development data
 
-Use a new file via `--db` in a private, persistent directory. The app initializes schema version 2 on startup. Back up any existing v1 database before upgrading. Startup refuses v1 files because their plans have no owner. Keep the backup separate and use the old version offline to inspect it if needed. There is no automatic assignment or import to the first account. Local mode has its own separate owner even in a v2 file.
+Use a fresh SQLite file via `--db` in a private, persistent directory or an empty [PostgreSQL schema](DATABASE.md). The app initializes schema version 2 on startup. Back up any existing v1 database before upgrading. Startup refuses v1 files because their plans have no owner. Keep the backup separate and use the old version offline to inspect it if needed. There is no automatic assignment or import to the first account. Local mode has its own separate owner even in a v2 file.
 
 The database stores a stable internal user ID for each provider, issuer and subject combination. Email is used only as a display label. Every new user receives an independent Baseline, selected plan, theme and dollar display mode.
 

@@ -1,13 +1,16 @@
 package storage
 
 import (
+	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"finplan/internal/finance"
 	"finplan/internal/pgtest"
@@ -39,13 +42,13 @@ func runSQL(t *testing.T, db *sql.DB, q string) {
 }
 func load(t *testing.T, s *Store, id string) finance.Plan {
 	t.Helper()
-	p, err := s.Get(id)
+	p, err := s.Get(t.Context(), id)
 	check(t, err)
 	return p
 }
 func prefs(t *testing.T, s *Store) Preferences {
 	t.Helper()
-	p, err := s.Preferences()
+	p, err := s.Preferences(t.Context())
 	check(t, err)
 	return p
 }
@@ -107,16 +110,16 @@ func testPersistenceAndIndependence(t *testing.T, openStore func() *Store) {
 	input.Liabilities = append(input.Liabilities, finance.Liability{
 		Name: "Car", Type: "loan", Amount: finance.MaxMoney - 7, Rate: 9999, Start: input.Year, Duration: 5,
 	})
-	p, err := s.Save(input)
+	p, err := s.Save(t.Context(), input)
 	check(t, err)
 	if p.Revision != 2 {
 		t.Fatal(p)
 	}
-	_, err = s.Save(base)
+	_, err = s.Save(t.Context(), base)
 	expect(t, err, ErrConflict)
 	expectPlan(t, s, p)
 
-	alt, err := s.Duplicate(p.ID, "  Alternative  ")
+	alt, err := s.Duplicate(t.Context(), p.ID, "  Alternative  ")
 	check(t, err)
 	if alt.ID == p.ID || alt.Name != "Alternative" || alt.Revision != 1 || prefs(t, s).Selected != alt.ID {
 		t.Fatal(alt)
@@ -127,32 +130,32 @@ func testPersistenceAndIndependence(t *testing.T, openStore func() *Store) {
 	alt.Assets[1].Amount++
 	alt.People = alt.People[:1]
 	alt.Liabilities = []finance.Liability{}
-	alt, err = s.Save(alt)
+	alt, err = s.Save(t.Context(), alt)
 	check(t, err)
-	blank, err := s.Create("Zero")
+	blank, err := s.Create(t.Context(), "Zero")
 	check(t, err)
 	if prefs(t, s).Selected != blank.ID || blank.Spending != 0 {
 		t.Fatal(blank)
 	}
 	settings := Preferences{Selected: p.ID, Theme: "dark", Real: true}
-	check(t, s.SetPreferences(settings))
+	check(t, s.SetPreferences(t.Context(), settings))
 	check(t, s.Close())
 	s = openStore()
 	if got := prefs(t, s); got != settings {
 		t.Fatal(got)
 	}
-	plans, err := s.List()
+	plans, err := s.List(t.Context())
 	check(t, err)
 	if len(plans) != 3 || plans[1] != (Summary{ID: p.ID, Name: p.Name, Revision: 2}) {
 		t.Fatal(plans)
 	}
 	expectPlan(t, s, p)
 	expectPlan(t, s, alt)
-	check(t, s.Delete(blank.ID))
+	check(t, s.Delete(t.Context(), blank.ID))
 	if prefs(t, s) != settings {
 		t.Fatal("deleting inactive plan changed preferences")
 	}
-	check(t, s.Delete(p.ID))
+	check(t, s.Delete(t.Context(), p.ID))
 	if prefs(t, s).Selected != alt.ID {
 		t.Fatal("selection was not updated")
 	}
@@ -163,7 +166,7 @@ func testPersistenceAndIndependence(t *testing.T, openStore func() *Store) {
 			t.Fatalf("%s records orphaned", table)
 		}
 	}
-	expect(t, s.Delete(alt.ID), ErrInvalid)
+	expect(t, s.Delete(t.Context(), alt.ID), ErrInvalid)
 	expectPlan(t, s, alt)
 }
 
@@ -171,25 +174,25 @@ func TestInvalidRequests(t *testing.T) {
 	s := mustOpen(t, ":memory:")
 	initial := prefs(t, s)
 	p := load(t, s, initial.Selected)
-	_, err := s.Duplicate("missing", "Copy")
+	_, err := s.Duplicate(t.Context(), "missing", "Copy")
 	expect(t, err, ErrNotFound)
-	expect(t, s.Delete("missing"), ErrNotFound)
-	expect(t, s.SetPreferences(Preferences{Theme: "dark", Selected: "missing"}), ErrNotFound)
-	expect(t, s.SetPreferences(Preferences{Theme: "unknown", Selected: p.ID}), ErrInvalid)
+	expect(t, s.Delete(t.Context(), "missing"), ErrNotFound)
+	expect(t, s.SetPreferences(t.Context(), Preferences{Theme: "dark", Selected: "missing"}), ErrNotFound)
+	expect(t, s.SetPreferences(t.Context(), Preferences{Theme: "unknown", Selected: p.ID}), ErrInvalid)
 	if prefs(t, s) != initial {
 		t.Fatal("invalid settings changed preferences")
 	}
-	_, err = s.Create("   ")
+	_, err = s.Create(t.Context(), "   ")
 	expect(t, err, ErrInvalid)
 	p.ID = "missing"
-	_, err = s.Save(p)
+	_, err = s.Save(t.Context(), p)
 	expect(t, err, ErrNotFound)
 	p.ID = initial.Selected
 	p.People = nil
-	_, err = s.Save(p)
+	_, err = s.Save(t.Context(), p)
 	expect(t, err, ErrInvalid)
 	check(t, s.Close())
-	if _, err := s.Get(p.ID); err == nil {
+	if _, err := s.Get(t.Context(), p.ID); err == nil {
 		t.Fatal("read after close")
 	}
 }
@@ -202,15 +205,15 @@ func TestRollback(t *testing.T) {
 			runSQL(t, s.db, "CREATE TRIGGER stop BEFORE "+action+" BEGIN SELECT RAISE(ABORT,'write blocked'); END;")
 			var err error
 			if action == "INSERT ON plans" || action == "INSERT ON people" {
-				_, err = s.Create("New")
+				_, err = s.Create(t.Context(), "New")
 			} else {
-				_, err = s.Save(household(base))
+				_, err = s.Save(t.Context(), household(base))
 			}
 			if err == nil || !strings.Contains(err.Error(), "write blocked") {
 				t.Fatalf("expected trigger failure, got %v", err)
 			}
 			expectPlan(t, s, base)
-			plans, err := s.List()
+			plans, err := s.List(t.Context())
 			check(t, err)
 			if len(plans) != 1 || prefs(t, s).Selected != base.ID {
 				t.Fatal("incomplete rollback")
@@ -262,7 +265,7 @@ func TestDatabaseFailures(t *testing.T) {
 		t.Run(q, func(t *testing.T) {
 			s := mustOpen(t, ":memory:")
 			runSQL(t, s.db, q)
-			if _, err := s.Get(prefs(t, s).Selected); err == nil {
+			if _, err := s.Get(t.Context(), prefs(t, s).Selected); err == nil {
 				t.Fatal("invalid rows accepted")
 			}
 		})
@@ -288,7 +291,7 @@ func testConcurrentSave(t *testing.T, openStore func() *Store) {
 			p.Spending = int64(i+1) * 100
 			p.People = append([]finance.Person(nil), original.People...)
 			p.People[0].Income = p.Spending * 3
-			saved, err := writer.Save(p)
+			saved, err := writer.Save(t.Context(), p)
 			results <- result{saved, err}
 		}()
 	}
@@ -308,18 +311,18 @@ func TestConcurrentDelete(t *testing.T) {
 	withDatabases(t, func(t *testing.T, openStore func() *Store) {
 		s, other := openStore(), openStore()
 		first := prefs(t, s).Selected
-		second, err := s.Create("Second")
+		second, err := s.Create(t.Context(), "Second")
 		check(t, err)
 		results := make(chan error, 2)
-		go func() { results <- s.Delete(first) }()
-		go func() { results <- other.Delete(second.ID) }()
+		go func() { results <- s.Delete(t.Context(), first) }()
+		go func() { results <- other.Delete(t.Context(), second.ID) }()
 		a, b := <-results, <-results
 		if a != nil {
 			a, b = b, a
 		}
 		check(t, a)
 		expect(t, b, ErrInvalid)
-		plans, err := s.List()
+		plans, err := s.List(t.Context())
 		check(t, err)
 		if len(plans) != 1 || plans[0].ID != prefs(t, s).Selected {
 			t.Fatal("expected one selected plan after concurrent deletion", plans)
@@ -333,7 +336,7 @@ func TestChildWriteRollback(t *testing.T) {
 		base := load(t, s, prefs(t, s).Selected)
 		// Fail on the second person after updating the parent and replacing children.
 		runSQL(t, s.db, "CREATE UNIQUE INDEX one_person ON people(plan_id)")
-		if _, err := s.Save(household(base)); err == nil {
+		if _, err := s.Save(t.Context(), household(base)); err == nil {
 			t.Fatal("expected a unique constraint failure")
 		}
 		expectPlan(t, s, base)
@@ -345,11 +348,77 @@ func TestChildWriteRollback(t *testing.T) {
 
 func TestDeleteLockFailure(t *testing.T) {
 	s := mustOpen(t, ":memory:")
-	p, err := s.Create("Pinned")
+	p, err := s.Create(t.Context(), "Pinned")
 	check(t, err)
 	runSQL(t, s.db, "CREATE TRIGGER stop BEFORE UPDATE ON preferences BEGIN SELECT RAISE(ABORT,'blocked'); END;")
-	if err := s.Delete(p.ID); err == nil || !strings.Contains(err.Error(), "blocked") {
+	if err := s.Delete(t.Context(), p.ID); err == nil || !strings.Contains(err.Error(), "blocked") {
 		t.Fatal("expected selection lock failure")
 	}
 	expectPlan(t, s, p)
+}
+
+func TestCanceledSaveWaitingForConnection(t *testing.T) {
+	withDatabases(t, func(t *testing.T, openStore func() *Store) {
+		s := openStore()
+		original := load(t, s, prefs(t, s).Selected)
+		pending := original
+		pending.Name = "Abandoned"
+		s.db.SetMaxOpenConns(1)
+		conn, err := s.db.Conn(t.Context())
+		check(t, err)
+		defer conn.Close()
+		waits := s.db.Stats().WaitCount
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		result := make(chan error, 1)
+		go func() {
+			_, err := s.Save(ctx, pending)
+			result <- err
+		}()
+		timeout := time.After(5 * time.Second)
+		for s.db.Stats().WaitCount == waits {
+			select {
+			case <-timeout:
+				t.Fatal("save never waited for a pool slot")
+			case <-time.After(time.Millisecond):
+			}
+		}
+		cancel()
+		select {
+		case err := <-result:
+			expect(t, err, context.Canceled)
+		case <-timeout:
+			t.Fatal("save kept waiting after cancellation")
+		}
+		check(t, conn.Close())
+		expectPlan(t, s, original)
+	})
+}
+
+func fullPlan(p finance.Plan) finance.Plan {
+	p = household(p)
+	p.Assets, p.Liabilities = nil, nil
+	for i := range 256 {
+		p.Assets = append(p.Assets, finance.Asset{Name: fmt.Sprintf("Owner's asset %d", i), Type: "equity", Amount: int64(i), Start: p.Year, Return: i})
+		p.Liabilities = append(p.Liabilities, finance.Liability{Name: fmt.Sprintf("Loan %d", i), Type: "loan", Amount: int64(i + 1), Start: p.Year, Duration: 30, Rate: i})
+	}
+	return p
+}
+
+func TestFullPlanRollback(t *testing.T) {
+	withDatabases(t, func(t *testing.T, openStore func() *Store) {
+		s := openStore()
+		base := load(t, s, prefs(t, s).Selected)
+		p, err := s.Save(t.Context(), fullPlan(base))
+		check(t, err)
+		expectPlan(t, s, p)
+		runSQL(t, s.db, "CREATE UNIQUE INDEX distinct_loans ON liabilities(plan_id,name)")
+		next := fullPlan(p)
+		next.Assets[0].Amount++
+		next.Liabilities[255].Name = next.Liabilities[0].Name
+		if _, err := s.Save(t.Context(), next); err == nil {
+			t.Fatal("expected a conflict on the final liability")
+		}
+		expectPlan(t, s, p)
+	})
 }

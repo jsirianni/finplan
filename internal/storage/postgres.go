@@ -35,7 +35,7 @@ func OpenPostgres(raw string) (*Store, error) {
 		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext('finplan.schema_migrations'))"); err != nil {
 			return err
 		}
-		return migrate(tx)
+		return migrate(ctx, tx)
 	}); err != nil {
 		_ = db.Close() // Keep the original failure and redact driver details.
 		if errors.Is(err, errUnowned) || errors.Is(err, errUnsupported) {

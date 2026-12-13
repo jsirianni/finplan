@@ -29,12 +29,23 @@ The application role must be able to connect, use the schema, create and alter i
 
 Supply these settings to the application container. Replace the hostname and password placeholder, percent-encode reserved characters in credentials, and mount the database CA certificate at the indicated path. Inject the URL through your deployment's secret manager. Keep it out of source control, command arguments and logs.
 
+The release image sets `FINPLAN_DB_PATH=/data/finplan.db` for SQLite. Clear that value explicitly when switching to PostgreSQL. Startup rejects a nonempty path or a `--db` flag with this driver.
+
 ```dotenv
+FINPLAN_DB_PATH=
 FINPLAN_DB_DRIVER=postgres
 FINPLAN_DB_URL=postgres://finplan:PASSWORD@db.example.org:5432/finplan?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.pem&search_path=finplan
 ```
 
-A `postgres://` or `postgresql://` URL must identify a user, host and database. The usual port is 5432. The password can be omitted for a server configured for another authentication method. The pool allows ten connections, with a five-second connection timeout and a 30-second statement timeout. The server banner identifies PostgreSQL without printing the URL.
+For Docker, export `FINPLAN_DB_URL` through your secret manager. Set `FINPLAN_TAG` to the release tag and `DB_CA` to the absolute path of your CA certificate on the host.
+
+```sh
+docker run --rm -p 127.0.0.1:8080:8080 \
+  -e FINPLAN_DB_PATH= -e FINPLAN_DB_DRIVER=postgres -e FINPLAN_DB_URL \
+  -v "$DB_CA:/run/secrets/db-ca.pem:ro" "ghcr.io/jsirianni/finplan:$FINPLAN_TAG"
+```
+
+A `postgres://` or `postgresql://` URL must identify a user, host and database. The usual port is 5432. The password can be omitted for a server configured for another authentication method. The pool allows ten connections, with a five-second connection timeout and a 30-second statement timeout. API requests have a 25-second deadline including time spent waiting for a connection. The server banner identifies PostgreSQL without printing the URL.
 
 Finplan accepts each of the following URL parameters once, with a nonempty value.
 
@@ -42,7 +53,7 @@ Finplan accepts each of the following URL parameters once, with a nonempty value
 - `sslrootcert` is the path to a trusted CA bundle inside the container. If the issuer is already trusted, omit the parameter. For client certificates supply both `sslcert` and `sslkey` paths.
 - `search_path` selects an existing schema such as `finplan`. If omitted, PostgreSQL uses its configured search path.
 
-The database connection does not change HTTP access. The server uses loopback and a local owner. Keep it private.
+The database connection does not change HTTP access. Both drivers support [local mode and Google sign-in](AUTHENTICATION.md). Keep the listener private in local mode.
 
 ## Initialization and upgrades
 

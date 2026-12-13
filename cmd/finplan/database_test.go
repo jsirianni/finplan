@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"finplan/internal/pgtest"
+	"finplan/internal/storage"
 )
 
 func clearDatabaseEnv(t *testing.T) {
@@ -19,6 +21,16 @@ func clearDatabaseEnv(t *testing.T) {
 }
 
 func TestDatabaseConfiguration(t *testing.T) {
+	open := func(flag string) (*storage.Store, string, error) {
+		c, err := parseConfig([]string{"--db", flag}, io.Discard, os.Getenv, func() (string, error) {
+			t.Fatal("unexpected SQLite fallback")
+			return "", nil
+		})
+		if err != nil {
+			return nil, "", err
+		}
+		return openDatabase(c.db)
+	}
 	const secret = "postgres://user:secret@127.0.0.1/example"
 	for _, tc := range []struct {
 		name, driver, path, raw, flag string
@@ -37,10 +49,7 @@ func TestDatabaseConfiguration(t *testing.T) {
 			t.Setenv("FINPLAN_DB_DRIVER", tc.driver)
 			t.Setenv("FINPLAN_DB_PATH", tc.path)
 			t.Setenv("FINPLAN_DB_URL", tc.raw)
-			store, label, err := openDatabase(tc.flag, func() (string, error) {
-				t.Fatal("unexpected SQLite fallback")
-				return "", nil
-			})
+			store, label, err := open(tc.flag)
 			if err == nil || store != nil || strings.Contains(label, "secret") || strings.Contains(err.Error(), "secret") {
 				t.Fatal("expected sanitized configuration failure")
 			}
@@ -52,12 +61,16 @@ func TestDatabaseConfiguration(t *testing.T) {
 	t.Setenv("FINPLAN_DB_PATH", path)
 	t.Setenv("FINPLAN_DB_DRIVER", "sqlite")
 	for _, flag := range []string{"", path + ".override"} {
-		store, label, err := openDatabase(flag, nil)
+		store, label, err := open(flag)
 		if err != nil {
 			t.Fatal(err)
 		}
 		store.Close()
-		if _, err := os.Stat(label); err != nil || (flag != "" && label != flag) || (flag == "" && label != path) {
+		want := path
+		if flag != "" {
+			want = flag
+		}
+		if _, err := os.Stat(want); err != nil || label != "SQLite" {
 			t.Fatal(label, err)
 		}
 	}
@@ -65,11 +78,18 @@ func TestDatabaseConfiguration(t *testing.T) {
 
 func TestPostgresStartup(t *testing.T) {
 	clearDatabaseEnv(t)
+	// The release image supplies a SQLite path even without a mounted volume.
+	t.Setenv("FINPLAN_DB_PATH", "/data/finplan.db")
 	t.Setenv("FINPLAN_DB_DRIVER", "postgres")
 	t.Setenv("FINPLAN_DB_URL", pgtest.URL(t))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var output bytes.Buffer
+	if err := run(ctx, []string{"--port=0"}, &output, nil); err == nil || !strings.Contains(err.Error(), "FINPLAN_DB_PATH") {
+		t.Fatalf("expected the inherited SQLite path to conflict, got %v", err)
+	}
+	// Equivalent to passing -e FINPLAN_DB_PATH= in the documented Docker command.
+	t.Setenv("FINPLAN_DB_PATH", "")
 	if err := run(ctx, []string{"--port=0"}, &output, nil); err != nil {
 		t.Fatal(err)
 	}
