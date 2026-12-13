@@ -27,8 +27,14 @@ smoke() (
     docker image rm "$image" >/dev/null
   }
   trap cleanup EXIT
+  # A wildcard listener without an authentication choice must fail closed.
+  if timeout 20 docker run --rm --platform "linux/$arch" "$image" >startup.log 2>&1; then
+    echo "Image accepted an implicit shared account" >&2
+    exit 1
+  fi
+  grep -q 'FINPLAN_AUTH_MODE' startup.log
   for pass in save reload; do
-    container=$(docker run -d --platform "linux/$arch" -p 127.0.0.1::8080 -v "$volume:/data" "$image")
+    container=$(docker run -d -e FINPLAN_AUTH_MODE=local --platform "linux/$arch" -p 127.0.0.1::8080 -v "$volume:/data" "$image")
     url="http://$(docker port "$container" 8080/tcp)"
     headers=(-H 'Host: 127.0.0.1:8080' -H 'Origin: http://127.0.0.1:8080')
     # The proxy may reset or close connections until the container is ready.

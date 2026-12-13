@@ -41,7 +41,7 @@ For Docker, export `FINPLAN_DB_URL` through your secret manager. Set `FINPLAN_TA
 
 ```sh
 docker run --rm -p 127.0.0.1:8080:8080 \
-  -e FINPLAN_DB_PATH= -e FINPLAN_DB_DRIVER=postgres -e FINPLAN_DB_URL \
+  -e FINPLAN_AUTH_MODE=local -e FINPLAN_DB_PATH= -e FINPLAN_DB_DRIVER=postgres -e FINPLAN_DB_URL \
   -v "$DB_CA:/run/secrets/db-ca.pem:ro" "ghcr.io/jsirianni/finplan:$FINPLAN_TAG"
 ```
 

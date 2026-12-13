@@ -64,3 +64,50 @@ func TestStartup(t *testing.T) {
 		t.Fatal("expected listener failure")
 	}
 }
+
+func TestNetworkAuthenticationChoice(t *testing.T) {
+	for _, tc := range []struct {
+		bind, mode               string
+		credentials, allow, warn bool
+	}{
+		{"127.0.0.1", "", false, true, false},
+		{"127.0.0.2", "", false, true, false},
+		{"0.0.0.0", "", false, false, false},
+		{"192.0.2.1", "", false, false, false},
+		{"0.0.0.0", "local", false, true, true},
+		{"0.0.0.0", "google", false, false, false},
+		{"0.0.0.0", "google", true, true, false},
+	} {
+		t.Run(tc.bind+"/"+tc.mode, func(t *testing.T) {
+			clearDatabaseEnv(t)
+			for _, key := range []string{"FINPLAN_AUTH_MODE", "FINPLAN_GOOGLE_CLIENT_ID", "FINPLAN_GOOGLE_CLIENT_SECRET", "FINPLAN_SESSION_TTL"} {
+				t.Setenv(key, "")
+				if err := os.Unsetenv(key); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("FINPLAN_BIND", tc.bind)
+			t.Setenv("FINPLAN_PUBLIC_URL", "https://plans.example")
+			if tc.mode != "" {
+				t.Setenv("FINPLAN_AUTH_MODE", tc.mode)
+			}
+			if tc.credentials {
+				t.Setenv("FINPLAN_GOOGLE_CLIENT_ID", "id")
+				t.Setenv("FINPLAN_GOOGLE_CLIENT_SECRET", "private")
+			}
+			var logs bytes.Buffer
+			called := false
+			listen := func(string, string) (net.Listener, error) {
+				called = true
+				return nil, errors.New("stop at listen")
+			}
+			err := start(t.Context(), []string{"--db", ":memory:", "--port", "0"}, io.Discard, &logs, nil, listen)
+			if err == nil || called != tc.allow || strings.Contains(logs.String(), "shared local account") != tc.warn {
+				t.Fatalf("listen=%t, logs=%s", called, logs.String())
+			}
+			if !tc.allow && tc.mode == "" && !strings.Contains(logs.String(), "FINPLAN_AUTH_MODE") {
+				t.Fatal(err)
+			}
+		})
+	}
+}

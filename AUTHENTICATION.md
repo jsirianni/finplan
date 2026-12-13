@@ -12,7 +12,7 @@ All five settings are read at startup. Omit unused variables. Empty authenticati
 
 | Variable | Type and allowed values | Default and requirement | Example |
 | --- | --- | --- | --- |
-| `FINPLAN_AUTH_MODE` | Enum, `local` or `google` | Defaults to `local`. Set `google` to enable all settings below. | `google` |
+| `FINPLAN_AUTH_MODE` | Enum, `local` or `google` | Defaults to `local` on loopback only. Required on other listeners, including the release image. Set `google` to enable all settings below. | `google` |
 | `FINPLAN_PUBLIC_URL` | Browser origin, HTTPS without credentials, path, query, fragment or trailing slash. HTTP only on localhost or 127.0.0.1. | Required with Google. Use the browser's exact host and non-default port. | `https://plans.example.com` |
 | `FINPLAN_GOOGLE_CLIENT_ID` | Nonempty Google web client ID | Required with Google | `123-example.apps.googleusercontent.com` |
 | `FINPLAN_GOOGLE_CLIENT_SECRET` | Nonempty secret from the same client | Required with Google. Inject from your secret store. | `<secret from Google>` |

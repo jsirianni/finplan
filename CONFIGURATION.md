@@ -11,11 +11,11 @@ Run `go run ./cmd/finplan` and open http://127.0.0.1:8080/ for a local session. 
 
 ## Run in a container
 
-Use a Finplan image containing this change. Set `IMAGE` to that image reference. Mount a directory writable by the container user and reuse the volume when replacing the container.
+The image binds to all IPv4 interfaces. For any non-loopback listener choose `FINPLAN_AUTH_MODE=google` with [Google settings](AUTHENTICATION.md), or explicitly accept a shared account with `FINPLAN_AUTH_MODE=local`. The latter logs a warning at startup. Set `IMAGE` to that image reference. Mount a directory writable by the container user and reuse the volume when replacing the container.
 
 ```sh
 docker run --rm -p 127.0.0.1:9090:8080 -v finplan-data:/data \
-  -e FINPLAN_BIND=0.0.0.0 -e FINPLAN_PORT=8080 \
+  -e FINPLAN_AUTH_MODE=local -e FINPLAN_BIND=0.0.0.0 -e FINPLAN_PORT=8080 \
   -e FINPLAN_DB_PATH=/data/finplan.db \
   -e FINPLAN_PUBLIC_URL=http://127.0.0.1:9090 "$IMAGE"
 ```

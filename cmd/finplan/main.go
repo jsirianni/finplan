@@ -45,6 +45,12 @@ func start(ctx context.Context, args []string, output, diagnostics io.Writer, co
 	if err != nil {
 		return logs.failure(err.Error())
 	}
+	if auth.origin == nil && !net.ParseIP(c.bind).IsLoopback() {
+		if os.Getenv("FINPLAN_AUTH_MODE") != "local" {
+			return logs.failure("network listeners require FINPLAN_AUTH_MODE=google or explicit FINPLAN_AUTH_MODE=local to share one unauthenticated account")
+		}
+		logs.err.Warn("anyone who can reach this listener can read and change the shared local account", "bind", c.bind)
+	}
 	logs.out.Info("starting")
 	store, label, err := openDatabase(c.db)
 	if err != nil {
