@@ -7,12 +7,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"finplan/internal/finance"
 
+	"github.com/gofrs/flock"
 	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite" // Register the SQLite driver with database/sql.
 )
@@ -52,6 +54,7 @@ type Preferences struct {
 var ErrSQLitePermissions = errors.New("unsafe SQLite permissions: use a trusted directory, verify ownership and links, then set the database and any sidecar files to mode 0600")
 
 const sqlitePragmas = "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
+const sqliteLockSuffix = ".migrate.lock"
 
 // ValidateSQLitePath checks the original spelling before Dir or Abs can
 // collapse a symlink followed by ".." to a different database location.
@@ -69,20 +72,31 @@ func ValidateSQLitePath(path string) error {
 
 // Open creates or reopens a Finplan database. The parent directory must exist.
 func Open(path string) (*Store, error) {
+	return open(context.Background(), "sqlite", path, migrations)
+}
+
+func open(ctx context.Context, driver, path string, files fs.FS) (*Store, error) {
 	if err := ValidateSQLitePath(path); err != nil {
 		return nil, err
 	}
-	if path == ":memory:" {
-		return open("sqlite", path+"?"+sqlitePragmas)
+	dsn := path + "?" + sqlitePragmas
+	if path != ":memory:" {
+		var err error
+		dsn, err = sqliteFile(path)
+		if err != nil {
+			return nil, err
+		}
+		// SQLite serializes writes, but Goose decides what to run before
+		// beginning a write transaction. Serialize that decision across pools
+		// and processes. Never unlink the sidecar while others may be waiting.
+		guard := flock.New(path + sqliteLockSuffix)
+		wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		if _, err := guard.TryLockContext(wait, 25*time.Millisecond); err != nil {
+			return nil, fmt.Errorf("lock SQLite migrations: %w", err)
+		}
+		defer guard.Close()
 	}
-	dsn, err := sqliteFile(path)
-	if err != nil {
-		return nil, err
-	}
-	return open("sqlite", dsn)
-}
-
-func open(driver, dsn string) (*Store, error) {
 	db, err := sql.Open(driver, dsn)
 	if err != nil {
 		return nil, err
@@ -90,8 +104,7 @@ func open(driver, dsn string) (*Store, error) {
 	// Serialize SQLite transactions and support :memory:.
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db, owner: "local", limits: DefaultLimits()}
-	ctx := context.Background()
-	if err = s.initialize(ctx, goose.DialectSQLite3, migrations); err != nil {
+	if err = s.initialize(ctx, goose.DialectSQLite3, files); err != nil {
 		return nil, fmt.Errorf("initialize database: %w", errors.Join(err, db.Close()))
 	}
 	return s, nil

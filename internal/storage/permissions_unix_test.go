@@ -29,6 +29,7 @@ func TestSQLitePrivateFiles(t *testing.T) {
 	path := filepath.Join(dir, "finplan.db")
 	s := mustOpen(t, path)
 	checkSQLiteMode(t, path, 0o600)
+	checkSQLiteMode(t, path+sqliteLockSuffix, 0o600)
 	before := prefs(t, s)
 
 	// A rollback journal normally disappears at commit or rollback.
@@ -88,7 +89,7 @@ func TestSQLiteRejectsUnsafeFiles(t *testing.T) {
 }
 
 func TestSQLiteRejectsLinkedSidecars(t *testing.T) {
-	for _, suffix := range []string{"-journal", "-wal", "-shm"} {
+	for _, suffix := range []string{"-journal", "-wal", "-shm", sqliteLockSuffix} {
 		path := filepath.Join(t.TempDir(), "accounts.db")
 		check(t, os.WriteFile(path, nil, 0600))
 		check(t, os.Symlink("elsewhere", path+suffix))

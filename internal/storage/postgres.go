@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
-	"github.com/pressly/goose/v3/lock"
 )
 
 const migrationLockID = 0x66696e706c616e // "finplan"
@@ -45,11 +45,15 @@ func OpenPostgres(raw string) (*Store, error) {
 }
 
 func (s *Store) initializePostgres(ctx context.Context, files fs.FS) error {
-	locker, err := lock.NewPostgresSessionLocker(lock.WithLockID(migrationLockID), lock.WithLockTimeout(1, 30))
-	if err == nil {
-		err = s.initialize(ctx, goose.DialectPostgres, files, goose.WithSessionLocker(locker))
-	}
-	return err
+	// Goose's inner lock skips version reads and the no-pending path.
+	// Reserve one pool connection solely for the lock. Goose and seeding
+	// commit on another connection while this transaction holds the lock.
+	return s.transact(ctx, nil, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", migrationLockID); err != nil {
+			return err
+		}
+		return s.initialize(ctx, goose.DialectPostgres, files)
+	})
 }
 
 func postgresConfig(raw string) (*pgx.ConnConfig, error) {

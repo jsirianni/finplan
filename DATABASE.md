@@ -19,7 +19,7 @@ Specify the SQLite file directly without `..` path components. Finplan rejects t
 
 On Unix, use an application-owned directory with trusted ancestors and no group or other write access. Finplan creates new directories with mode `0700` and new database files with mode `0600` before SQLite opens them. The mounted `/data` directory must allow access by container UID 65532. Existing directories and file modes are left unchanged. Windows deployments should restrict the directory ACL to the service account.
 
-If startup reports unsafe permissions, stop all users of the database and back up the database and its sidecars together in a private location. Verify the path, owner and link count with `ls -ld` on the directory and each file. Reject unexpected links. Move the files to a private directory if necessary. After verifying each file is a regular file owned by the service user, run `chmod 600` on that file. Include any existing `-journal`, `-wal` and `-shm` files. Do not delete recovery files or change permissions on a shared parent. Restart with the verified path.
+If startup reports unsafe permissions, stop all users of the database and back up the database and its sidecars together in a private location. Verify the path, owner and link count with `ls -ld` on the directory and each file. Reject unexpected links. Move the files to a private directory if necessary. After verifying each file is a regular file owned by the service user, run `chmod 600` on that file. Include any existing `-journal`, `-wal`, `-shm` and `.migrate.lock` files. Do not delete recovery files or change permissions on a shared parent. Restart with the verified path.
 
 ## External PostgreSQL
 
@@ -67,7 +67,10 @@ The database connection does not change HTTP access. Both drivers support [local
 
 **Pre-GA cutover.** This release replaces the previous migration history. For a pre-Goose installation, stop Finplan, preserve the old database and choose a new SQLite file with `--database-path` or an empty PostgreSQL schema with `search_path`. Finplan never converts or clears old tables. Conflicting tables prevent startup. To inspect old data, use the previous binary with a separate copy. Switching drivers does not transfer data.
 
-The server and owner commands use the same embedded Goose migrations. Goose records applied versions in `goose_db_version` in the selected database or schema. No external migration command is required. PostgreSQL uses a session advisory lock while applying migrations. Its startup budget is 30 seconds. Finplan refuses a newer schema and never falls back to another database driver.
+The server and owner commands use the same embedded Goose migrations. Goose records applied versions in `goose_db_version` in the selected database or schema. No external migration command is required. Finplan takes a lock before reading the version and holds it through migrations and local owner initialization, even when no changes are pending. A waiting instance checks the version after acquiring the lock. Finplan refuses a newer schema and never falls back to another database driver.
+
+- File-backed SQLite uses an operating system lock on a private sidecar next to the database, for example `finplan.db.migrate.lock`. Startup waits up to 30 seconds for the lock. The empty file stays in place after the lock is released. Leave it in place while any instance may be starting. All instances must use the same database path on a filesystem that supports file locking.
+- PostgreSQL reserves one pool connection for a transaction-scoped advisory lock. Goose and owner initialization use a separate connection. The startup budget is 30 seconds.
 
 Each forward migration commits independently. Finplan then creates the local owner, preferences and selected Baseline in a separate transaction if the owner is missing. Reopening preserves existing plans and preferences. Each hosted identity receives its own data on first login.
 

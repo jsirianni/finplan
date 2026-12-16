@@ -223,7 +223,7 @@ func TestRollback(t *testing.T) {
 }
 
 func TestDatabaseFailures(t *testing.T) {
-	if _, err := open("unknown-driver", ""); err == nil {
+	if _, err := open(t.Context(), "unknown-driver", ":memory:", migrations); err == nil {
 		t.Fatal("unknown driver accepted")
 	}
 	if _, err := Open(""); !errors.Is(err, ErrInvalid) {

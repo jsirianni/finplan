@@ -45,7 +45,7 @@ func sqliteFile(path string) (string, error) {
 		return "", err
 	}
 
-	for _, suffix := range []string{"", "-journal", "-wal", "-shm"} {
+	for _, suffix := range []string{"", "-journal", "-wal", "-shm", sqliteLockSuffix} {
 		info, err := root.Lstat(name + suffix)
 		if suffix != "" && errors.Is(err, os.ErrNotExist) {
 			continue

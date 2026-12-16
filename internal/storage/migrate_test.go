@@ -6,12 +6,14 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"finplan/internal/pgtest"
 
+	"github.com/gofrs/flock"
 	"github.com/pressly/goose/v3"
 )
 
@@ -66,6 +68,100 @@ func up(sql string) *fstest.MapFile {
 	return &fstest.MapFile{Data: []byte("-- +goose Up\n" + sql + "\n")}
 }
 
+// Goose opens the SQL file after choosing which versions to apply. Pause
+// there so a second opener would see the old history without an outer lock.
+type pausedMigration struct {
+	fs.FS
+	path  string
+	pause func()
+}
+
+func (p pausedMigration) Open(name string) (fs.File, error) {
+	if name == p.path {
+		p.pause()
+	}
+	return p.FS.Open(name)
+}
+
+func raceUpgrade(t *testing.T, first, second func(fs.FS) error) error {
+	t.Helper()
+	const path = "migrations/90001_increment.sql"
+	files := migrationSet(t)
+	files[path] = up("UPDATE plans SET revision = revision + 1;")
+	ready, resume := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(resume) })
+	defer release()
+	paused := pausedMigration{files, path, sync.OnceFunc(func() {
+		close(ready)
+		<-resume
+	})}
+	done, waiting := make(chan error, 1), make(chan error, 1)
+	go func() { done <- first(paused) }()
+	select {
+	case <-ready:
+	case err := <-done:
+		t.Fatalf("first opener did not reach pending migration: %v", err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("first opener timed out")
+	}
+	go func() { waiting <- second(files) }()
+	select {
+	case err := <-waiting:
+		release()
+		check(t, <-done)
+		t.Fatalf("second opener finished before the first committed: %v", err)
+	case <-time.After(250 * time.Millisecond):
+		release()
+	}
+	check(t, <-done)
+	return <-waiting
+}
+
+func TestSQLiteConcurrentUpgrade(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "concurrent.db")
+	s := mustOpen(t, path)
+	reopen := func(files fs.FS) error {
+		store, err := open(t.Context(), "sqlite", path, files)
+		if err != nil {
+			return err
+		}
+		return store.Close()
+	}
+	check(t, raceUpgrade(t, reopen, reopen))
+	assertCount(t, s.db, "SELECT count(*) FROM goose_db_version WHERE version_id=90001", 1)
+	assertCount(t, s.db, "SELECT revision FROM plans", 2)
+}
+
+func TestSQLiteMigrationLockTimeout(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "busy.db")
+	guard := flock.New(path + sqliteLockSuffix)
+	check(t, guard.Lock())
+	defer guard.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	_, err := open(ctx, "sqlite", path, migrations)
+	expect(t, err, context.DeadlineExceeded)
+	check(t, guard.Close())
+	assertSeed(t, mustOpen(t, path).db)
+}
+
+func TestPostgresWaitingOlderBinary(t *testing.T) {
+	raw := pgtest.URL(t)
+	first, err := OpenPostgres(raw)
+	check(t, err)
+	defer first.Close()
+	second, err := OpenPostgres(raw)
+	check(t, err)
+	defer second.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	// The second binary has no pending migrations of its own.
+	err = raceUpgrade(t,
+		func(files fs.FS) error { return first.initializePostgres(ctx, files) },
+		func(fs.FS) error { return second.initializePostgres(ctx, migrations) })
+	expect(t, err, errUnsupported)
+}
+
 func assertCount(t *testing.T, db *sql.DB, query string, want int) {
 	t.Helper()
 	var n int
@@ -105,13 +201,15 @@ func TestEmbeddedMigrations(t *testing.T) {
 		assertCount(t, m.db, indexes, 2)
 		for _, query := range []string{
 			"INSERT INTO users (id,provider,issuer,subject) VALUES ('dup','local','local','local')",
-			"INSERT INTO api_keys VALUES ('key','absent','name','time','verifier')",
+			"INSERT INTO api_keys VALUES ('key','absent','name',0,'verifier')",
 			"DELETE FROM users WHERE id='local'",
 		} {
 			if _, err := m.db.Exec(query); err == nil {
 				t.Fatalf("missing constraint: %s", query)
 			}
 		}
+		// The same key must be valid when only the owner changes.
+		runSQL(t, m.db, "INSERT INTO api_keys VALUES ('key','local','name',0,'verifier')")
 	})
 }
 

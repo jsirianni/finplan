@@ -91,8 +91,7 @@ func TestPostgresMigrationLock(t *testing.T) {
 	s := &Store{db: db}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	// Hold the same lock on a separate connection. Goose polls with
-	// pg_try_advisory_lock, so the Go deadline must bound the wait.
+	// Hold the same lock on a separate connection to exercise the startup deadline.
 	tx, err := db.BeginTx(ctx, nil)
 	check(t, err)
 	defer tx.Rollback()
@@ -104,7 +103,7 @@ func TestPostgresMigrationLock(t *testing.T) {
 	check(t, tx.Rollback())
 	check(t, s.initializePostgres(ctx, migrations))
 
-	// Independent pools cannot reenter a leaked session lock. Race two
+	// Independent pools cannot reenter a leaked advisory lock. Race two
 	// upgrades, then retry after an error and a cancelled statement.
 	other := &Store{db: stdlib.OpenDB(*cfg)}
 	defer other.Close()

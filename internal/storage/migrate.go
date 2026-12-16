@@ -15,14 +15,14 @@ import (
 var migrations embed.FS
 
 // initialize uses the store's pool. Closing the provider would close that pool.
-func (s *Store) initialize(ctx context.Context, dialect goose.Dialect, files fs.FS, options ...goose.ProviderOption) error {
+func (s *Store) initialize(ctx context.Context, dialect goose.Dialect, files fs.FS) error {
 	dir, err := fs.Sub(files, "migrations")
 	if err != nil {
 		return err
 	}
 	// Keep driver errors and SQL out of the process logs.
-	options = append(options, goose.WithDisableGlobalRegistry(true), goose.WithSlog(slog.New(slog.DiscardHandler)))
-	provider, err := goose.NewProvider(dialect, s.db, dir, options...)
+	provider, err := goose.NewProvider(dialect, s.db, dir,
+		goose.WithDisableGlobalRegistry(true), goose.WithSlog(slog.New(slog.DiscardHandler)))
 	if err != nil {
 		return err
 	}
