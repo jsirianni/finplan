@@ -44,6 +44,27 @@ test('the example autosaves and restores the first annual close', async ({ page 
   await expect(details).toContainText('Contributions$28,000.00')
 })
 
+test('plans, projections and theme survive a server restart', async ({ page, startServer }) => {
+  await enterExample(page)
+  await page.getByLabel('Plan actions').click()
+  await page.getByRole('button', { name: 'Duplicate' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Plan name').fill('Second')
+  await dialog.getByRole('button', { name: 'Duplicate' }).click()
+  await expect(page.locator('#plans option:checked')).toHaveText('Second')
+  const saved = page.waitForResponse(r => r.url().endsWith('/preferences') && r.request().method() === 'PUT')
+  await page.locator('#theme').click()
+  expect((await saved).ok()).toBeTruthy()
+
+  await page.goto(await startServer())
+  await expect(page.locator('#plans option')).toHaveText(['Baseline', 'Second'])
+  await expect(page.locator('#plans option:checked')).toHaveText('Second')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(page.locator('[data-row="1"] td:last-child')).toHaveText('$96,241')
+  await page.getByLabel('Select plan').selectOption({ label: 'Baseline' })
+  await expect(page.locator('[data-row="0"] td:last-child')).toHaveText('$64,500')
+})
+
 test('changes to a duplicate leave the original plan intact', async ({ page }) => {
   await enterExample(page)
   await page.getByLabel('Plan actions').click()

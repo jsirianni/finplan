@@ -1,0 +1,224 @@
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"io/fs"
+	"path/filepath"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"finplan/internal/pgtest"
+
+	"github.com/pressly/goose/v3"
+)
+
+// Exercise the same initialization paths as startup, including a single
+// connection for SQLite and a separate disposable schema for each PG test.
+type migrationDB struct {
+	*Store
+	postgres bool
+}
+
+func (m migrationDB) init(ctx context.Context, files fs.FS) error {
+	if m.postgres {
+		return m.initializePostgres(ctx, files)
+	}
+	return m.initialize(ctx, goose.DialectSQLite3, files)
+}
+
+func testMigrations(t *testing.T, test func(*testing.T, migrationDB)) {
+	t.Helper()
+	for _, driver := range []string{"sqlite", "pgx"} {
+		t.Run(driver, func(t *testing.T) {
+			dsn := ":memory:?" + sqlitePragmas
+			if driver == "pgx" {
+				dsn = pgtest.URL(t)
+			}
+			db, err := sql.Open(driver, dsn)
+			check(t, err)
+			t.Cleanup(func() { check(t, db.Close()) })
+			if driver == "sqlite" {
+				db.SetMaxOpenConns(1)
+			}
+			test(t, migrationDB{&Store{db: db, owner: "local", limits: DefaultLimits()}, driver == "pgx"})
+		})
+	}
+}
+
+func migrationSet(t *testing.T) fstest.MapFS {
+	t.Helper()
+	set := fstest.MapFS{}
+	entries, err := migrations.ReadDir("migrations")
+	check(t, err)
+	for _, entry := range entries {
+		path := "migrations/" + entry.Name()
+		data, err := migrations.ReadFile(path)
+		check(t, err)
+		set[path] = &fstest.MapFile{Data: data}
+	}
+	return set
+}
+
+func up(sql string) *fstest.MapFile {
+	return &fstest.MapFile{Data: []byte("-- +goose Up\n" + sql + "\n")}
+}
+
+func assertCount(t *testing.T, db *sql.DB, query string, want int) {
+	t.Helper()
+	var n int
+	check(t, db.QueryRow(query).Scan(&n))
+	if n != want {
+		t.Fatalf("%s: got %d, want %d", query, n, want)
+	}
+}
+
+func assertSeed(t *testing.T, db *sql.DB) {
+	t.Helper()
+	assertCount(t, db, "SELECT count(*) FROM users", 1)
+	assertCount(t, db, "SELECT count(*) FROM preferences", 1)
+	assertCount(t, db, "SELECT count(*) FROM plans", 1)
+	assertCount(t, db, `SELECT count(*) FROM users u JOIN preferences p ON u.id=p.owner_id
+		JOIN plans s ON p.selected=s.id AND u.id=s.owner_id
+		WHERE u.id='local' AND NOT u.suspended AND u.auth_version=0 AND s.name='Baseline'`, 1)
+}
+
+func TestEmbeddedMigrations(t *testing.T) {
+	testMigrations(t, func(t *testing.T, m migrationDB) {
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		check(t, m.init(ctx, migrations))
+		assertSeed(t, m.db)
+		initial := load(t, m.Store, prefs(t, m.Store).Selected)
+		plan, err := m.Save(ctx, household(initial))
+		check(t, err)
+		check(t, m.init(ctx, migrations))
+		expectPlan(t, m.Store, plan)
+		assertCount(t, m.db, "SELECT count(*) FROM plans", 1)
+		assertCount(t, m.db, "SELECT count(*) FROM goose_db_version WHERE is_applied AND version_id>0", len(migrationSet(t)))
+		indexes := "SELECT count(*) FROM sqlite_master WHERE type='index' AND name IN ('plans_by_owner','api_keys_by_owner')"
+		if m.postgres {
+			indexes = "SELECT count(*) FROM pg_indexes WHERE schemaname=current_schema() AND indexname IN ('plans_by_owner','api_keys_by_owner')"
+		}
+		assertCount(t, m.db, indexes, 2)
+		for _, query := range []string{
+			"INSERT INTO users (id,provider,issuer,subject) VALUES ('dup','local','local','local')",
+			"INSERT INTO api_keys VALUES ('key','absent','name','time','verifier')",
+			"DELETE FROM users WHERE id='local'",
+		} {
+			if _, err := m.db.Exec(query); err == nil {
+				t.Fatalf("missing constraint: %s", query)
+			}
+		}
+	})
+}
+
+func TestForwardMigrationRecovery(t *testing.T) {
+	testMigrations(t, func(t *testing.T, m migrationDB) {
+		ctx := t.Context()
+		check(t, m.init(ctx, migrations))
+		owner, err := m.ForIdentity(ctx, "test", "issuer", "subject")
+		check(t, err)
+		settings := prefs(t, owner)
+		plan, err := owner.Save(ctx, household(load(t, owner, settings.Selected)))
+		check(t, err)
+		_, key, err := owner.CreateAPIKey(ctx, "existing", func() error { return nil })
+		check(t, err)
+
+		set := migrationSet(t)
+		set["migrations/90001_copy.sql"] = up("CREATE TABLE copied AS SELECT id FROM plans;")
+		set["migrations/90002_change.sql"] = up("ALTER TABLE copied ADD COLUMN n INTEGER DEFAULT 0;\nINSERT INTO missing_table VALUES (1);")
+		set["migrations/90003_finish.sql"] = up("UPDATE copied SET n=1;")
+		if err := m.init(ctx, set); err == nil {
+			t.Fatal("failed migration accepted")
+		}
+		assertCount(t, m.db, "SELECT count(*) FROM copied", 2)
+		assertCount(t, m.db, "SELECT max(version_id) FROM goose_db_version", 90001)
+		if _, err := m.db.Exec("UPDATE copied SET n=2"); err == nil {
+			t.Fatal("failed DDL was committed")
+		}
+		set["migrations/90002_change.sql"] = up("ALTER TABLE copied ADD COLUMN n INTEGER DEFAULT 0;")
+		check(t, m.init(ctx, set))
+		check(t, m.init(ctx, set))
+		assertCount(t, m.db, "SELECT count(*) FROM copied WHERE n=1", 2)
+		assertCount(t, m.db, "SELECT count(*) FROM goose_db_version WHERE version_id>=90001", 3)
+		view, err := m.ForAPIKey(ctx, key)
+		check(t, err)
+		expectPlan(t, view, plan)
+		if prefs(t, view) != settings {
+			t.Fatal("preferences changed during upgrade")
+		}
+		expect(t, m.init(ctx, migrations), errUnsupported)
+		runSQL(t, m.db, "DELETE FROM goose_db_version WHERE version_id=90002")
+		if err := m.init(ctx, set); err == nil {
+			t.Fatal("accepted migration history with a gap")
+		}
+	})
+}
+
+func TestSeedRetry(t *testing.T) {
+	testMigrations(t, func(t *testing.T, m migrationDB) {
+		set := migrationSet(t)
+		set["migrations/90001_block.sql"] = up("ALTER TABLE plans ADD COLUMN blocker INTEGER NOT NULL;")
+		if err := m.init(t.Context(), set); err == nil {
+			t.Fatal("expected seed failure")
+		}
+		assertCount(t, m.db, "SELECT max(version_id) FROM goose_db_version", 90001)
+		assertCount(t, m.db, "SELECT count(*) FROM users", 0)
+		assertCount(t, m.db, "SELECT count(*) FROM preferences", 0)
+		assertCount(t, m.db, "SELECT count(*) FROM plans", 0)
+		runSQL(t, m.db, "ALTER TABLE plans DROP COLUMN blocker")
+		check(t, m.init(t.Context(), set))
+		assertSeed(t, m.db)
+	})
+}
+
+type inaccessibleFS struct{ fs.FS }
+
+func (inaccessibleFS) Sub(string) (fs.FS, error) { return nil, fs.ErrPermission }
+
+func TestMigrationFailures(t *testing.T) {
+	testMigrations(t, func(t *testing.T, m migrationDB) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		expect(t, m.init(ctx, migrations), context.Canceled)
+		expect(t, m.init(t.Context(), inaccessibleFS{}), fs.ErrPermission)
+		for _, files := range []fstest.MapFS{
+			{},
+			{"migrations/00001_bad.sql": {Data: []byte("SELECT 1;")}},
+			{"migrations/00001_a.sql": up("SELECT 1;"), "migrations/00001_b.sql": up("SELECT 1;")},
+		} {
+			if err := m.init(t.Context(), files); err == nil {
+				t.Fatal("invalid migrations accepted")
+			}
+		}
+		runSQL(t, m.db, "DROP TABLE IF EXISTS goose_db_version")
+		runSQL(t, m.db, "CREATE TABLE goose_db_version (invalid INTEGER)")
+		if err := m.init(t.Context(), migrations); err == nil {
+			t.Fatal("invalid history table accepted")
+		}
+		runSQL(t, m.db, "DROP TABLE goose_db_version")
+		runSQL(t, m.db, "CREATE TABLE assets (marker INTEGER); INSERT INTO assets VALUES (42)")
+		if err := m.init(t.Context(), migrations); err == nil {
+			t.Fatal("conflicting schema accepted")
+		}
+		assertCount(t, m.db, "SELECT marker FROM assets", 42)
+		assertCount(t, m.db, "SELECT max(version_id) FROM goose_db_version", 0)
+		runSQL(t, m.db, "DROP TABLE assets")
+		check(t, m.init(t.Context(), migrations))
+		assertSeed(t, m.db)
+	})
+}
+
+func TestSQLiteMigrationMetadata(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "metadata.db")
+	s := mustOpen(t, path)
+	runSQL(t, s.db, "INSERT INTO goose_db_version (version_id,is_applied) VALUES (9999,TRUE)")
+	check(t, s.Close())
+	_, err := Open(path)
+	if !errors.Is(err, errUnsupported) {
+		t.Fatal(err)
+	}
+}

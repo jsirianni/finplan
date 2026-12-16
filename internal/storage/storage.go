@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
-	_ "embed"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 
 	"finplan/internal/finance"
 
+	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite" // Register the SQLite driver with database/sql.
 )
 
@@ -24,18 +24,8 @@ var (
 	ErrConflict = errors.New("plan has changed in another window")
 	// ErrInvalid indicates an invalid input or operation.
 	ErrInvalid     = errors.New("invalid input")
-	errUnowned     = errors.New("unowned development schema v1: back up the database and initialize a fresh one")
 	errUnsupported = errors.New("unsupported database version")
 )
-
-//go:embed 001_initial.sql
-var initialSchema string
-
-//go:embed 003_api_keys.sql
-var apiKeySchema string
-
-//go:embed 004_owner_access.sql
-var ownerAccessSchema string
 
 // Store is bound to one owner for its lifetime. All owners share a connection pool.
 type Store struct {
@@ -101,7 +91,7 @@ func open(driver, dsn string) (*Store, error) {
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db, owner: "local", limits: DefaultLimits()}
 	ctx := context.Background()
-	if err = s.transact(ctx, nil, func(tx *sql.Tx) error { return migrate(ctx, tx) }); err != nil {
+	if err = s.initialize(ctx, goose.DialectSQLite3, migrations); err != nil {
 		return nil, fmt.Errorf("initialize database: %w", errors.Join(err, db.Close()))
 	}
 	return s, nil
@@ -120,45 +110,6 @@ func (s *Store) transact(ctx context.Context, opts *sql.TxOptions, fn func(*sql.
 		return err
 	}
 	return tx.Commit()
-}
-
-func migrate(ctx context.Context, tx *sql.Tx) error {
-	if _, err := tx.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)"); err != nil {
-		return err
-	}
-	var version int
-	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(version),0) FROM schema_migrations").Scan(&version); err != nil {
-		return err
-	}
-	switch version {
-	case 0:
-		if _, err := tx.ExecContext(ctx, initialSchema); err != nil {
-			return err
-		}
-		if _, err := user(ctx, tx, "local", "local", "local", "local"); err != nil {
-			return err
-		}
-	case 1:
-		return errUnowned
-	case 2:
-		// Existing owners and their data need no changes.
-	case 3:
-		// API keys are already present.
-	case 4:
-		return nil
-	default:
-		return fmt.Errorf("%w %d", errUnsupported, version)
-	}
-	if version < 3 {
-		if _, err := tx.ExecContext(ctx, apiKeySchema); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.ExecContext(ctx, ownerAccessSchema); err != nil {
-		return err
-	}
-	_, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations (version) VALUES (4)")
-	return err
 }
 
 // ForIdentity returns a view of this database for a verified external identity.

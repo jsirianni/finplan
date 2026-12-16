@@ -2,16 +2,20 @@ package storage
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/lock"
 )
+
+const migrationLockID = 0x66696e706c616e // "finplan"
 
 // OpenPostgres opens a bounded pool and initializes the same schema as SQLite.
 // Driver errors may contain credentials or connection details. Report the stage
@@ -30,20 +34,22 @@ func OpenPostgres(raw string) (*Store, error) {
 		return nil, errors.New("cannot connect to PostgreSQL: check FINPLAN_DATABASE_URL, credentials, TLS and network access")
 	}
 	s := &Store{db: db, owner: "local", limits: DefaultLimits()}
-	if err := s.transact(ctx, nil, func(tx *sql.Tx) error {
-		// Serialize even the first CREATE TABLE across concurrent app starts.
-		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext('finplan.schema_migrations'))"); err != nil {
-			return err
-		}
-		return migrate(ctx, tx)
-	}); err != nil {
+	if err := s.initializePostgres(ctx, migrations); err != nil {
 		_ = db.Close() // Keep the original failure and redact driver details.
-		if errors.Is(err, errUnowned) || errors.Is(err, errUnsupported) {
+		if errors.Is(err, errUnsupported) {
 			return nil, err
 		}
 		return nil, errors.New("PostgreSQL migration failed: check schema permissions, existing tables and locks")
 	}
 	return s, nil
+}
+
+func (s *Store) initializePostgres(ctx context.Context, files fs.FS) error {
+	locker, err := lock.NewPostgresSessionLocker(lock.WithLockID(migrationLockID), lock.WithLockTimeout(1, 30))
+	if err == nil {
+		err = s.initialize(ctx, goose.DialectPostgres, files, goose.WithSessionLocker(locker))
+	}
+	return err
 }
 
 func postgresConfig(raw string) (*pgx.ConnConfig, error) {

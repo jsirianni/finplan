@@ -65,9 +65,23 @@ The database connection does not change HTTP access. Both drivers support [local
 
 ## Initialization and upgrades
 
-Back up the database before upgrading. At startup Finplan reads `schema_migrations`, creates the shared schema and initial local Baseline in one transaction on a new database, and records schema version 4. Version 4 adds an owner suspension flag and a session generation. Owners from versions 2 and 3 start enabled. See [owner suspension](AUTHENTICATION.md#suspend-or-restore-a-hosted-owner). Existing version 2 databases gain the `api_keys` table without changing owners, plans or preferences. Both drivers store only a SHA-256 verifier of each random key, its ID, owner, name and creation time. Restoring an old backup can reactivate keys revoked since the backup. Review and revoke them before reopening public access. PostgreSQL serializes concurrent migrations with a transaction-scoped advisory lock. If setup fails, correct the database permissions or schema conflict and restart. A failed transaction rolls back schema changes and seed data.
+**Pre-GA cutover.** This release replaces the previous migration history. For a pre-Goose installation, stop Finplan, preserve the old database and choose a new SQLite file with `--database-path` or an empty PostgreSQL schema with `search_path`. Finplan never converts or clears old tables. Conflicting tables prevent startup. To inspect old data, use the previous binary with a separate copy. Switching drivers does not transfer data.
 
-**Version 1 development databases contain unowned data.** Finplan rejects them and unknown versions. Preserve the old file or take a database backup, then select a new SQLite path or an empty PostgreSQL schema. Each verified identity receives a separate Baseline and preferences. No existing data is assigned to a first login. Changing the driver selects a different database and does not copy data.
+The server and owner commands use the same embedded Goose migrations. Goose records applied versions in `goose_db_version` in the selected database or schema. No external migration command is required. PostgreSQL uses a session advisory lock while applying migrations. Its startup budget is 30 seconds. Finplan refuses a newer schema and never falls back to another database driver.
+
+Each forward migration commits independently. Finplan then creates the local owner, preferences and selected Baseline in a separate transaction if the owner is missing. Reopening preserves existing plans and preferences. Each hosted identity receives its own data on first login.
+
+### Recovery
+
+Back up the database before upgrading. If a migration fails, its changes roll back and previously committed versions remain. Fix the conflict or permissions and restart. If initial owner creation fails, restart after correcting the cause to retry that transaction. Startup stops before serving requests on either failure.
+
+For rollback, stop all instances and restore the pre-upgrade backup with the matching binary. Finplan does not run down migrations. Review [owner suspensions](AUTHENTICATION.md#suspend-or-restore-a-hosted-owner) and revoked API keys before reopening access. A backup can restore access that was revoked later. Both drivers store only a SHA-256 verifier of each random key, its ID, owner, name and creation time.
+
+### Adding a migration
+
+Add the next sequential SQL file in `internal/storage/migrations`, for example `00002_add_feature.sql`. Start it with `-- +goose Up` and terminate each statement with a semicolon. Use transactional SQL supported by both SQLite and PostgreSQL. The binary embeds these files at build time. Keep dynamic application defaults out of historical migrations.
+
+Test a fresh installation and an upgrade from a populated prior version on both engines. Verify data, constraints and idempotent restarts. Use the test-only migration filesystem to exercise failures and retries. Follow the [compatibility policy](AGENTS.md) for any break. From GA onward, preserve all released migrations unchanged.
 
 ## Integration tests
 
@@ -88,4 +102,4 @@ unset FINPLAN_TEST_POSTGRES_URL
 
 In PowerShell, set `$env:FINPLAN_TEST_POSTGRES_URL` to the same URL before running `.\scripts\check.ps1`. The strict coverage check uses all packages linked into Finplan. The shared test fixture package is outside the application binary.
 
-[PostgreSQL CI](.github/workflows/postgres.yml) runs both database suites against a fresh service on pull requests, merges to main and merge groups. Tests exercise startup, reconnects, rollback, concurrent changes, ownership boundaries, exact integer amounts and HTTP requests.
+[PostgreSQL CI](.github/workflows/postgres.yml) runs both database suites against a fresh service on pull requests, merges to main and merge groups. Tests cover migration ordering, retries, locking, concurrent changes, ownership boundaries and exact integer amounts. `TestMigrationLifecycle` builds a CGO-disabled binary, starts and stops it against each driver and verifies saved data and projections through HTTP. Run it alone with `go test -count=1 -v -run TestMigrationLifecycle ./cmd/finplan`.

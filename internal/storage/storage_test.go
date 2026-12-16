@@ -234,34 +234,6 @@ func TestDatabaseFailures(t *testing.T) {
 	if _, err := Open(path); err == nil {
 		t.Fatal("bad database accepted")
 	}
-	for _, q := range []string{
-		"CREATE TABLE schema_migrations (bad_column TEXT)",
-		"CREATE TABLE plans (bad_column TEXT)",
-		"CREATE TABLE schema_migrations (version INTEGER); INSERT INTO schema_migrations VALUES(9)",
-	} {
-		t.Run(q, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "bad_schema.db")
-			check(t, os.WriteFile(path, nil, 0600))
-			db, err := sql.Open("sqlite", path)
-			check(t, err)
-			runSQL(t, db, q)
-			check(t, db.Close())
-			if _, err := Open(path); err == nil {
-				t.Fatal("bad schema accepted")
-			}
-		})
-	}
-	// A failed seed must roll back DDL and permit a clean installation.
-	seedPath := filepath.Join(t.TempDir(), "seed.db")
-	func() {
-		orig := initialSchema
-		defer func() { initialSchema = orig }()
-		initialSchema += "\nCREATE TRIGGER block BEFORE INSERT ON plans BEGIN SELECT RAISE(ABORT,'seed blocked'); END;"
-		if _, err := Open(seedPath); err == nil || !strings.Contains(err.Error(), "seed blocked") {
-			t.Fatal(err)
-		}
-	}()
-	mustOpen(t, seedPath)
 	for _, q := range []string{"DROP TABLE people", "UPDATE assets SET amount='broken'"} {
 		t.Run(q, func(t *testing.T) {
 			s := mustOpen(t, ":memory:")
