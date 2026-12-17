@@ -3,6 +3,7 @@ package storage
 import (
 	"bytes"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,7 +11,11 @@ import (
 
 	"finplan/internal/finance"
 	"finplan/internal/pgtest"
+
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pressly/goose/v3"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // The frozen SQL is a copy from f1d6e80. Compare it independently of the
@@ -20,7 +25,9 @@ func TestGooseV1Unchanged(t *testing.T) {
 	check(t, err)
 	got, err := migrations.ReadFile("migrations/00001_initial.sql")
 	check(t, err)
-	if !bytes.Equal(got, want) {
+	// Git may check out the new fixture with CRLF alongside an older LF file.
+	normalize := func(b []byte) []byte { return bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")) }
+	if !bytes.Equal(normalize(got), normalize(want)) {
 		t.Fatal("the historical Goose v1 migration changed")
 	}
 }
@@ -113,15 +120,7 @@ func verifyGooseUpgrade(t *testing.T, open func() *Store) {
 		_, err = db.ForAPIKey(ctx, "fixture-revoked-key")
 		expect(t, err, ErrAPIKeyNotFound)
 
-		for _, violation := range []string{
-			"INSERT INTO users (id, provider, issuer, subject) VALUES ('other', 'fixture', 'issuer', 'alice')",
-			"INSERT INTO assets SELECT * FROM assets WHERE plan_id='home' AND position=0",
-			"INSERT INTO api_keys VALUES ('orphan', 'missing', 'orphan', 0, 'digest')",
-		} {
-			if _, err := db.db.ExecContext(ctx, violation); err == nil {
-				t.Fatal("lost constraint", violation)
-			}
-		}
+		verifyPriorConstraints(t, db.db)
 		if pass == 1 {
 			// Inspect the suspended owner's work only after both restarts.
 			check(t, db.SetSuspended(ctx, "fixture", "issuer", "bob", false))
@@ -136,11 +135,41 @@ func verifyGooseUpgrade(t *testing.T, open func() *Store) {
 	}
 }
 
-func verifyPriorPlan(t *testing.T, owner *Store, summary Summary, theme string, real bool) {
+// Each insert violates one invariant. A new column or unrelated SQL error
+// must not make a missing constraint look like a successful rejection.
+func verifyPriorConstraints(t *testing.T, db *sql.DB) {
+	t.Helper()
+	for _, probe := range []struct {
+		name, statement string
+		sqliteCode      int
+		sqlState        string
+	}{
+		{"unique identity", `INSERT INTO users (id, provider, issuer, subject)
+			VALUES ('other', 'fixture', 'issuer', 'alice')`, sqlite3.SQLITE_CONSTRAINT_UNIQUE, "23505"},
+		{"asset position", `INSERT INTO assets (plan_id, position, name, type, amount, start_year, expected_return)
+			VALUES ('home', 0, 'Other', 'cash', 100, 2024, 0)`, sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, "23505"},
+		{"key owner", `INSERT INTO api_keys (id, owner_id, name, created_at, verifier)
+			VALUES ('orphan', 'missing', 'Orphan', 1700000000789, 'digest')`, sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY, "23503"},
+	} {
+		_, err := db.ExecContext(t.Context(), probe.statement)
+		if err == nil {
+			t.Fatalf("%s constraint accepted invalid data", probe.name)
+		}
+		if e, ok := errors.AsType[*sqlite.Error](err); ok && e.Code() == probe.sqliteCode {
+			continue
+		}
+		if e, ok := errors.AsType[*pgconn.PgError](err); ok && e.Code == probe.sqlState {
+			continue
+		}
+		t.Fatalf("%s: expected SQLite code %d or SQLSTATE %s, got %v", probe.name, probe.sqliteCode, probe.sqlState, err)
+	}
+}
+
+func verifyPriorPlan(t *testing.T, owner *Store, summary Summary, theme string, realTerms bool) {
 	t.Helper()
 	plans, err := owner.List(t.Context())
 	check(t, err)
-	if len(plans) != 1 || plans[0] != summary || prefs(t, owner) != (Preferences{Selected: summary.ID, Theme: theme, Real: real}) {
+	if len(plans) != 1 || plans[0] != summary || prefs(t, owner) != (Preferences{Selected: summary.ID, Theme: theme, Real: realTerms}) {
 		t.Fatal("saved plan, selection or settings changed", summary.ID)
 	}
 	expectPlan(t, owner, finance.Plan{
