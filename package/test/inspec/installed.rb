@@ -24,14 +24,14 @@ describe command(%q(getent passwd | awk -F: -v g="$(id -g finplan)" '$4 == g {pr
 end
 
 [
-  ['/usr/bin/finplan',                         'file',      'root',    'root',    '0755'],
-  ['/usr/lib/systemd/system/finplan.service',  'file',      'root',    'root',    '0644'],
-  ['/usr/share/doc/finplan/CONFIGURATION.md',  'file',      'root',    'root',    '0644'],
-  ['/etc/finplan',                             'directory', 'root',    'finplan', '0750'],
-  ['/etc/finplan/config.yaml',                 'file',      'root',    'finplan', '0640'],
-  ['/var/lib/finplan',                         'directory', 'finplan', 'finplan', '0700'],
-  ['/var/lib/finplan/data',                    'directory', 'finplan', 'finplan', '0700'],
-  ['/var/log/finplan',                         'directory', 'finplan', 'finplan', '0750'],
+  ['/usr/bin/finplan',                         :file,      'root',    'root',    '0755'],
+  ['/usr/lib/systemd/system/finplan.service',  :file,      'root',    'root',    '0644'],
+  ['/usr/share/doc/finplan/CONFIGURATION.md',  :file,      'root',    'root',    '0644'],
+  ['/etc/finplan',                             :directory, 'root',    'finplan', '0750'],
+  ['/etc/finplan/config.yaml',                 :file,      'root',    'finplan', '0640'],
+  ['/var/lib/finplan',                         :directory, 'finplan', 'finplan', '0700'],
+  ['/var/lib/finplan/data',                    :directory, 'finplan', 'finplan', '0700'],
+  ['/var/log/finplan',                         :directory, 'finplan', 'finplan', '0750'],
 ].each do |path, kind, owner, group_name, mode_bits|
   describe file(path) do
     it { should_not be_symlink }

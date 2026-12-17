@@ -10,7 +10,11 @@ if command -v apt-get >/dev/null; then
   version=$(dpkg-deb -f "$packages" Version)
   [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]
   apt-get update -qq
-  apt-get install -y --no-install-recommends "$packages"
+  # Debian slim excludes documentation by default. Keep the package guide
+  # for this transaction so the audit can check the actual installed file.
+  apt-get install -y --no-install-recommends \
+    -o 'Dpkg::Options::=--path-include=/usr/share/doc/finplan' \
+    -o 'Dpkg::Options::=--path-include=/usr/share/doc/finplan/CONFIGURATION.md' "$packages"
   [[ $(dpkg-query -W -f='${Package} ${Version} ${Architecture}' finplan) == "finplan $version amd64" ]]
   depends=$(dpkg-query -W -f='${Depends}' finplan | tr -d ' ')
   for dep in passwd util-linux; do [[ ,$depends, == *,"$dep",* ]]; done
