@@ -31,7 +31,7 @@ bash scripts/package-smoke.sh
 
 The release smoke test checks all six hashes, assembles an OCI archive from those binaries, prints and validates its index, then loads each architecture into Docker. For each one it fetches the UI, saves a fictional plan and reads it back in a replacement container with the same volume. Test ports bind to loopback and requests use the image’s default browser origin.
 
-The package smoke test compares all four packaged executables with the tested binaries. Disposable amd64 Debian and Fedora containers check installation, systemd unit verification, file modes, non-root startup, saving a plan, reinstalling over edited configuration, rotation, restart and removal. For a live systemd check, follow the [service instructions](#linux-packages) on a disposable host. Check `systemctl status finplan` and `systemd-analyze security finplan.service` and confirm the plan survives a restart.
+The package smoke test compares all four packaged executables with the tested binaries. Disposable Debian and Fedora containers run on both amd64 and arm64 using Docker's `--platform` option and QEMU when needed. APT and DNF resolve package dependencies before installing test tools. Each run checks the installed architecture, systemd unit, file modes, non-root startup, saving a plan, reinstalling over edited configuration, rotation, reading the saved revision after restart and removal. For a live systemd check, follow the [service instructions](#linux-packages) on a disposable host. Check `systemctl status finplan` and `systemd-analyze security finplan.service` and confirm the plan survives a restart.
 
 ## Compatibility review
 
