@@ -30,6 +30,16 @@ jobs:
           cache: true
       - run: make check
       - run: make test-race
+      - name: Fuzz annual cash conservation
+        timeout-minutes: 3
+        run: |
+          go test ./internal/finance -run='^$' -fuzz='^FuzzCashConservation$' -fuzztime=10s -fuzzminimizetime=5s -parallel=2 || {
+            # Print Go's replayable corpus entry while the runner still has it.
+            for input in internal/finance/testdata/fuzz/FuzzCashConservation/*; do
+              if [ -f "$input" ]; then echo "$input"; cat "$input"; fi
+            done
+            exit 1
+          }
 
   api-docs:
     name: API documentation

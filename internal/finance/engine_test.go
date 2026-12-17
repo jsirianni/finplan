@@ -260,7 +260,12 @@ func TestInvalidPlans(t *testing.T) {
 func FuzzCashConservation(f *testing.F) {
 	f.Add(uint32(30000), uint32(50000), uint32(10000), int16(300))
 	f.Add(uint32(0), uint32(0), uint32(10000), int16(-400))
+	// Exhaust both holdings, then repay part of the shortfall in year two.
+	f.Add(uint32(100), uint32(2000), uint32(1000), int16(0))
+	// Activate the holding and loan together with a negative return.
+	f.Add(uint32(60000), uint32(10000), uint32(15000), int16(-1200))
 	f.Fuzz(func(t *testing.T, balance, income, spending uint32, growth int16) {
+		t.Logf("balance=%d income=%d spending=%d growth=%d", balance, income, spending, growth)
 		p := example(5)
 		p.Assets[0].Amount = int64(balance)
 		p.Assets[0].Return = int(growth) % 3000
@@ -273,8 +278,54 @@ func FuzzCashConservation(f *testing.F) {
 				t.Fatal(prev, r)
 			}
 		}
+
+		// Keep the same bounded five-year plan. Vary the two start years
+		// independently and finish all three installments within the horizon.
+		future := Asset{Name: "Property", Type: "property", Start: p.Year + 1 + int(balance%3),
+			Amount: int64(income) + 1, Return: int(growth) % 2000}
+		loan := Liability{Name: "Loan", Type: "loan", Start: p.Year + 1 + int(income%2),
+			Amount: int64(spending)/2 + 1, Duration: 3, Rate: 500}
+		p.Assets = append(p.Assets, Asset{Name: "Cash", Type: "cash", Start: p.Year, Amount: int64(balance) / 2}, future)
+		p.Liabilities = []Liability{loan, {Name: "Transfer", Type: "transfer", Start: p.Year, Duration: 1, Amount: 4 * int64(spending)}}
+		checkScheduledCash(t, project(t, p), future, loan)
 	})
 }
+
+func checkScheduledCash(t *testing.T, x Projection, future Asset, loan Liability) {
+	t.Helper()
+	var outstanding int64
+	for i, r := range x.Rows[1:] {
+		prev := x.Rows[i]
+		var added, borrowed, principal int64
+		if r.Year == future.Start {
+			added = future.Amount
+		}
+		if r.Year == loan.Start {
+			borrowed = loan.Amount
+		}
+		for _, cost := range r.Costs {
+			principal += cost.Principal
+		}
+		outstanding += borrowed - principal
+		// Principal leaves cash but reduces outstanding debt by the same
+		// amount. Only the interest portion reduces household net worth.
+		start := prev.NetWorth + added - borrowed
+		worth := start + r.Growth + r.CashFlow + principal - r.DebtInterest
+		assets := prev.Assets + added + r.Growth + r.Contributions - r.Withdrawals
+		interest := (prev.Debt*15 + 50) / 100 // Default 15% on existing shortfalls.
+		repayment := min(prev.Debt+interest, max(0, r.CashFlow))
+		debt := prev.Debt + interest - repayment + max(0, -r.CashFlow-r.Withdrawals)
+		if r.StartWorth != start || r.NetWorth != worth || r.Assets != assets || r.Liabilities != outstanding+debt ||
+			r.DebtInterest != interest || r.DebtRepaid != repayment || r.Debt != debt || r.Contributions != max(0, r.CashFlow-repayment) {
+			t.Fatalf("year %d: expected start=%d worth=%d assets=%d loan=%d debt=%d interest=%d repaid=%d, got %+v",
+				r.Year, start, worth, assets, outstanding, debt, interest, repayment, r)
+		}
+	}
+	if outstanding != 0 {
+		t.Fatalf("loan principal remaining after maturity: %d", outstanding)
+	}
+}
+
 func TestFuturePriorityAndRetirement(t *testing.T) {
 	p := example(3)
 	p.Assets = []Asset{{"A", "equity", 0, 2027, 1000}, {"B", "equity", 0, 2026, 0}}

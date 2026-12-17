@@ -80,7 +80,9 @@ awk 'NR > 1 {total += $2; if ($2 > 0 && $3 == 0) {print; missed++}} END {exit (t
 go build -trimpath -o finplan ./cmd/finplan
 ```
 
-Run additional randomized accounting checks with `go test ./internal/finance -fuzz=FuzzCashConservation -fuzztime=10s`. Review [browser acceptance checks](BROWSER-CHECKS.md) against a disposable database after changing the UI.
+The ordinary Go tests run fixed cash conservation seeds. CI also fuzzes the simple and scheduled plans for ten seconds. Run the same check locally with `go test ./internal/finance -run='^$' -fuzz='^FuzzCashConservation$' -fuzztime=10s -fuzzminimizetime=5s -parallel=2`. On failure the job prints the input in Go corpus format. Save it under the reported `internal/finance/testdata/fuzz/FuzzCashConservation/` filename and run `go test ./internal/finance -run=FuzzCashConservation/<hash>` with that filename in place of `<hash>`.
+
+Review [browser acceptance checks](BROWSER-CHECKS.md) against a disposable database after changing the UI.
 
 ### Reproduce CI
 
