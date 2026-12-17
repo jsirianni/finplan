@@ -1029,7 +1029,7 @@
         "$ref": "#/components/responses/BadRequest"
       },
       "401": {
-        "$ref": "#/components/responses/Unauthorized"
+        "$ref": "#/components/responses/KeyCreationUnauthorized"
       },
       "403": {
         "$ref": "#/components/responses/Forbidden"
