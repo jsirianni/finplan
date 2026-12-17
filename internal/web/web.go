@@ -149,7 +149,16 @@ func dataRoutes(mux routeRegistrar, store PlanStore) {
 		return store.Save(r.Context(), p)
 	})))
 	mux.HandleFunc("GET "+base+"preferences", endpoint(func(r *http.Request) (any, error) { return store.Preferences(r.Context()) }))
-	mux.HandleFunc("PUT "+base+"preferences", body(func(r *http.Request, p storage.Preferences) (any, error) {
+	type preferenceInput struct {
+		Selected string
+		Theme    string
+		Real     *bool // Distinguish explicit false from an omitted or null field.
+	}
+	mux.HandleFunc("PUT "+base+"preferences", body(func(r *http.Request, input preferenceInput) (any, error) {
+		if input.Selected == "" || input.Theme == "" || input.Real == nil {
+			return nil, fmt.Errorf("%w: send Selected, Theme and a boolean Real value", storage.ErrInvalid)
+		}
+		p := storage.Preferences{Selected: input.Selected, Theme: input.Theme, Real: *input.Real}
 		return p, store.SetPreferences(r.Context(), p)
 	}))
 	mux.HandleFunc("POST "+base+"project", withProjectionSlot(body(project)))
