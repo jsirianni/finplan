@@ -106,3 +106,9 @@ unset FINPLAN_TEST_POSTGRES_URL
 In PowerShell, set `$env:FINPLAN_TEST_POSTGRES_URL` to the same URL before running `.\scripts\check.ps1`. The strict coverage check uses all packages linked into Finplan. The shared test fixture package is outside the application binary.
 
 [PostgreSQL CI](.github/workflows/postgres.yml) runs both database suites against a fresh service on pull requests, merges to main and merge groups. Tests cover migration ordering, retries, locking, concurrent changes, ownership boundaries and exact integer amounts. `TestMigrationLifecycle` builds a CGO-disabled binary, starts and stops it against each driver and verifies saved data and projections through HTTP. Run it alone with `go test -count=1 -v -run TestMigrationLifecycle ./cmd/finplan`.
+
+### Verified TLS smoke test
+
+Run `bash scripts/postgres-tls-smoke.sh` from the project root on Linux with Go, Docker, OpenSSL and GNU coreutils. The [verified TLS workflow](.github/workflows/postgres-tls.yml) runs this command independently of the dual-driver suite. It creates a disposable PostgreSQL container bound to a random loopback port, a temporary CA and a server certificate for loopback. It removes the container, volume and temporary certificates on exit.
+
+The script passes only a randomly generated application credential to the focused Go test. That role owns the `plans` schema and has only usage rights on `restricted`. The test checks verified TLS, migrations, Baseline and saved plan persistence, then checks that startup fails with an unrelated CA or a schema where the role cannot create tables. No deployment settings or live database are required.
