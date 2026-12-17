@@ -15,14 +15,19 @@ import (
 // Preview requests continue to use the ordinary plan decoder.
 func replacementPlan(raw json.RawMessage) (finance.Plan, error) {
 	var p finance.Plan
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if !completeValue(dec, reflect.TypeFor[finance.Plan]()) || json.Unmarshal(raw, &p) != nil {
+	if !decodeReplacement(raw, &p) {
 		return finance.Plan{}, fmt.Errorf("%w: send a complete plan with every field present exactly once and no null values", storage.ErrInvalid)
 	}
 	return p, nil
 }
 
-// Plan and its children use their exported Go field names as JSON keys.
+// Check the original keys before Unmarshal can fold case or merge duplicates.
+func decodeReplacement[T any](raw json.RawMessage, dst *T) bool {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	return completeValue(dec, reflect.TypeFor[T]()) && json.Unmarshal(raw, dst) == nil
+}
+
+// Plans and preferences use their exported Go field names as JSON keys.
 // Walk only the expected shape. The typed decode checks scalar types and ranges.
 func completeValue(dec *json.Decoder, typ reflect.Type) bool {
 	tok, err := dec.Token()

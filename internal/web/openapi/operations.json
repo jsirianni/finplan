@@ -640,7 +640,7 @@
     ],
     "operationId": "savePreferences",
     "summary": "Replace preferences",
-    "description": "Send all three fields, including an explicit true or false for Real. Missing or null fields return 400 without changing any settings. Preserve any settings you are not changing. The selected plan must be yours. There is no revision check.",
+    "description": "Send Selected, Theme and Real exactly once each, with this capitalization and an explicit true or false for Real. Missing, null, duplicate, incorrectly capitalized or extra fields return 400 without changing any settings. Preserve any settings you are not changing. The selected plan must be yours. There is no revision check.",
     "requestBody": {
       "required": true,
       "content": {
