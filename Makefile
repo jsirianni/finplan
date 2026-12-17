@@ -32,7 +32,16 @@ test-race:
 build:
 	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -o dist/finplan-linux-$(ARCH) ./cmd/finplan
 
-browser:
+.PHONY: browser-setup browser-smoke
+
+browser-setup:
 	CGO_ENABLED=0 go build -o dist/finplan$(shell go env GOEXE) ./cmd/finplan
-	cd browser && npm ci --ignore-scripts && npx playwright install --only-shell $(PLAYWRIGHT_FLAGS) chromium
+	cd browser && npm ci --ignore-scripts
+
+browser: browser-setup
+	cd browser && npx playwright install --only-shell $(PLAYWRIGHT_FLAGS) chromium
 	cd browser && npm test
+
+browser-smoke: browser-setup
+	cd browser && npx playwright install $(PLAYWRIGHT_FLAGS) firefox webkit
+	cd browser && npm test -- --config=smoke.config.mjs

@@ -6,6 +6,8 @@ Run `make browser` from the repository root as described in the [CI instructions
 
 The restart test saves two plans, changes the theme and launches a new server process with the same SQLite file. It verifies the selected plan, theme, balances and projection after startup.
 
+Run `make browser-smoke` independently for Firefox and WebKit. On a fresh Ubuntu runner add `PLAYWRIGHT_FLAGS=--with-deps`. Each pull request, merge group and push to `main` runs this job alongside the full Chromium suite. The smoke configuration selects three existing `@smoke` tests for plan entry and autosave, the native duplicate dialog, keyboard year selection and restoration after reload. Each test starts a built local server with its own disposable SQLite database and needs no sign-in credentials.
+
 Still check the chart views, hover details and dollar modes by hand. Also verify future property activation, joint and gross income, state taxes and loan details, stale tabs, and the remaining plan management dialogs. Use the steps below for the full walkthrough.
 
 ## Full walkthrough
