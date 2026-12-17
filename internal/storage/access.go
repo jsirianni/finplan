@@ -32,17 +32,21 @@ func (s *Store) SetSuspended(ctx context.Context, provider, issuer, subject stri
 		return ErrInvalid
 	}
 	return s.transact(ctx, nil, func(tx *sql.Tx) error {
-		var owner string
-		err := tx.QueryRowContext(ctx, `UPDATE users SET suspended=$1,
+		return setSuspended(ctx, tx, provider, issuer, subject, suspend)
+	})
+}
+
+func setSuspended(ctx context.Context, tx *sql.Tx, provider, issuer, subject string, suspend bool) error {
+	var owner string
+	err := tx.QueryRowContext(ctx, `UPDATE users SET suspended=$1,
             auth_version=auth_version+CASE WHEN $1 THEN 1 ELSE 0 END
             WHERE provider=$2 AND issuer=$3 AND subject=$4 RETURNING id`, suspend, provider, issuer, subject).Scan(&owner)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrUnknownOwner
-		}
-		if err != nil || !suspend {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, "DELETE FROM api_keys WHERE owner_id=$1", owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrUnknownOwner
+	}
+	if err != nil || !suspend {
 		return err
-	})
+	}
+	_, err = tx.ExecContext(ctx, "DELETE FROM api_keys WHERE owner_id=$1", owner)
+	return err
 }
