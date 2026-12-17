@@ -16,7 +16,7 @@ import (
 )
 
 func TestNewLogDoesNotWriteThroughDirectoryAlias(t *testing.T) {
-	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal", ".migrate.lock"} {
 		dir := t.TempDir()
 		alias := filepath.Join(dir, "alias")
 		if err := os.Symlink(dir, alias); err != nil {
@@ -28,6 +28,23 @@ func TestNewLogDoesNotWriteThroughDirectoryAlias(t *testing.T) {
 		if info, err := os.Stat(db + suffix); err == nil && info.Size() != 0 {
 			t.Fatal("wrote log records into SQLite file", suffix)
 		}
+	}
+}
+
+func TestLogRejectsExistingMigrationLockAlias(t *testing.T) {
+	dir := t.TempDir()
+	db := filepath.Join(dir, "plans.db")
+	lock := db + ".migrate.lock"
+	log := filepath.Join(dir, "server.log")
+	if err := os.WriteFile(lock, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(lock, log); err != nil {
+		t.Fatal(err)
+	}
+	assertLogStartupFailure(t, db, log)
+	if info, err := os.Stat(lock); err != nil || info.Size() != 0 {
+		t.Fatal("migration lock changed during log startup", err)
 	}
 }
 

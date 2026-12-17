@@ -78,6 +78,8 @@ logging:
 
 Rotation uses UTC timestamps. Size and backup count accept positive integers through 2,147,483,647. Retention accepts 1–106,751 days. Backups exceeding either limit are removed asynchronously. Compression accepts `true` or `false` and uses gzip. Finplan creates missing parent directories. The account running the service needs permission to create, rename and remove files in the log directory.
 
+Choose a log destination separate from the configuration file, SQLite database and its sidecars, including `.migrate.lock`. Rotating the migration lock file could let two instances run migrations at once.
+
 A configuration or file initialization failure is reported on stderr and stops startup. Later write failures produce a sanitized stderr diagnostic. CLI help and the `owner` commands always use the console.
 
 ## Run in a container

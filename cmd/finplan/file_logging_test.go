@@ -77,7 +77,10 @@ func TestLogStartupFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := filepath.Join(dir, "data.db")
-	for _, path := range []string{dir, file, filepath.Join(dir, strings.Repeat("a", 300)), filepath.Join(file, "sub", "SECRET.log"), db, db + "-wal", db + "-journal", db + "-shm"} {
+	for _, path := range []string{
+		dir, file, filepath.Join(dir, strings.Repeat("a", 300)), filepath.Join(file, "sub", "SECRET.log"),
+		db, db + "-wal", db + "-journal", db + "-shm", db + ".migrate.lock",
+	} {
 		var diag bytes.Buffer
 		args := []string{"--config", file, "--logging-output=file", "--logging-file-path", path, "--database-path", db}
 		ctx, cancel := context.WithCancel(t.Context())
@@ -86,8 +89,10 @@ func TestLogStartupFailures(t *testing.T) {
 			t.Fatal(path, err, diag.String())
 		}
 	}
-	if _, err := os.Stat(db); !os.IsNotExist(err) {
-		t.Fatal("database created before logging validation")
+	for _, path := range []string{db, db + ".migrate.lock"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("created before logging validation", path)
+		}
 	}
 }
 

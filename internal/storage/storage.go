@@ -56,6 +56,11 @@ var ErrSQLitePermissions = errors.New("unsafe SQLite permissions: use a trusted 
 const sqlitePragmas = "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
 const sqliteLockSuffix = ".migrate.lock"
 
+// SQLiteFiles lists the database and sidecars reserved by a file-backed store.
+func SQLiteFiles(path string) []string {
+	return []string{path, path + "-journal", path + "-wal", path + "-shm", path + sqliteLockSuffix}
+}
+
 // ValidateSQLitePath checks the original spelling before Dir or Abs can
 // collapse a symlink followed by ".." to a different database location.
 func ValidateSQLitePath(path string) error {
