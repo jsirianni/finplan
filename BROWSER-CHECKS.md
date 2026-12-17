@@ -4,7 +4,9 @@
 
 Run `make browser` from the repository root as described in the [CI instructions](README.md#reproduce-ci). The Chromium suite checks Baseline's opening and first close, expanded growth and contributions, autosave and reload, independent FI settings and readiness after duplication, invalid loan duration and recovery, and mobile panel and table behavior.
 
-Still check the chart views, hover details and dollar modes by hand. Also verify application restart, theme persistence, future property activation, joint and gross income, state taxes and loan details, stale tabs, and the remaining plan management dialogs. Use the steps below for the full walkthrough.
+The restart test saves two plans, changes the theme and launches a new server process with the same SQLite file. It verifies the selected plan, theme, balances and projection after startup.
+
+Still check the chart views, hover details and dollar modes by hand. Also verify future property activation, joint and gross income, state taxes and loan details, stale tabs, and the remaining plan management dialogs. Use the steps below for the full walkthrough.
 
 ## Full walkthrough
 

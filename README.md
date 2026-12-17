@@ -1,6 +1,6 @@
 # Finplan
 
-A financial independence planner with local and Google sign-in modes. Create standalone scenarios for one person or a couple, project annual balances in USD, and compare assumptions by switching between named plans. A single binary includes the UI, tax assumptions, migrations and both SQLite and PostgreSQL drivers. The default local mode works offline. See [Sign-in and plan ownership](AUTHENTICATION.md) for Google setup, deployment and the schema v4 upgrade. [API keys](AUTHENTICATION.md#api-keys) let trusted tools work with your plans over HTTPS. Old databases with unowned plans require a fresh file.
+A financial independence planner with local and Google sign-in modes. Create standalone scenarios for one person or a couple, project annual balances in USD, and compare assumptions by switching between named plans. A single binary includes the UI, tax assumptions, migrations and both SQLite and PostgreSQL drivers. The default local mode works offline. See [Sign-in and plan ownership](AUTHENTICATION.md) for Google setup and deployment. [API keys](AUTHENTICATION.md#api-keys) let trusted tools work with your plans over HTTPS.
 
 Read [Initial goals and design decisions](DECISIONS.md) for the reasons behind named plans, annual accounting, local storage and the scope of the first release.
 
@@ -18,7 +18,7 @@ The database path defaults to `%APPDATA%\finplan\finplan.db` on Windows and `$XD
 
 For an external PostgreSQL server, see [Database setup and integration testing](DATABASE.md). Set `FINPLAN_DATABASE_DRIVER=postgres` and `FINPLAN_DATABASE_URL` together. In the release image, also clear the inherited SQLite path with `-e FINPLAN_DATABASE_PATH=`. SQLite remains the default.
 
-**Development data.** The new schema separates plan owners. Back up any old version 1 file and use a fresh database. Finplan refuses to assign unowned data to an account.
+**Breaking change for development databases.** This version starts a new [Goose migration history](DATABASE.md#initialization-and-upgrades). Keep a backup and select a new SQLite path or empty PostgreSQL schema if your database predates Goose. There is no import from the previous schema.
 
 **Privacy.** SQLite stores inputs unencrypted. Use a private folder on a trusted computer. The server defaults to IPv4 loopback and checks host and origin. Local mode has no login, so other local processes and users on the computer could access the data while it runs. See [environment configuration and safe container deployment](CONFIGURATION.md) before changing the listener or using a proxy.
 
@@ -94,10 +94,10 @@ make build ARCH=arm64      # dist/finplan-linux-arm64
 make browser               # build a native binary, install Playwright and test in Chromium
 ```
 
-On a fresh Ubuntu runner use `make browser PLAYWRIGHT_FLAGS=--with-deps` to install Chromium's system dependencies. Revive and gosec versions are pinned in the Makefile. Playwright and its dependencies are locked in `browser/package-lock.json`. The browser tests start a separate server on a free loopback port with a temporary database for each test. The browser suite also validates the embedded specification and its examples, loads the offline reference and tests the asset workflow. Go tests compare registered routes and authentication requirements with the specification. PostgreSQL CI enforces full statement coverage for the CLI and configuration packages. The full application coverage check above remains available locally.
+On a fresh Ubuntu runner use `make browser PLAYWRIGHT_FLAGS=--with-deps` to install Chromium's system dependencies. Revive and gosec versions are pinned in the Makefile. Playwright and its dependencies are locked in `browser/package-lock.json`. The browser tests start a separate server on a free loopback port with a temporary database for each test. The browser suite also validates the embedded specification and its examples, loads the offline reference and tests the asset workflow. Go tests compare registered routes and authentication requirements with the specification. PostgreSQL CI enforces full statement coverage for the CLI, configuration, migration runner and PostgreSQL initialization code. The full application coverage check above remains available locally.
 
 ## Internal interfaces
 
 - `internal/finance` is independent of storage and HTTP. `Project(Plan)` returns the annual records and summary or a validation error. `Projection.Today` converts a fresh nominal result once. The Go engine uses integer cents and basis points. Browser inputs use dollars and percentages.
-- `internal/storage` owns SQL, embedded migrations, optimistic revisions and transactional updates. It stores identities, plan inputs and preferences. SQLite and PostgreSQL share the same queries, ordered child records and ownership checks.
+- `internal/storage` owns SQL, embedded Goose migrations, optimistic revisions and transactional updates. It stores identities, plan inputs and preferences. SQLite and PostgreSQL share the same queries, ordered child records and ownership checks.
 - `internal/web` serves the embedded files and a JSON API. [Hosted sessions](AUTHENTICATION.md#deployment) require additional headers. JSON uses the exported Go field names. Under `/api/v1`, use GET/POST `plans`, GET/PUT/DELETE `plans/{id}`, POST `plans/{id}/duplicate`, GET/PUT `preferences` and POST `project?real=true` for a preview without saving. GET `benefit?earnings=5000000&years=35&age=67` estimates annual Social Security in cents. POST and PUT require JSON. Stale revisions return 409.

@@ -2,6 +2,10 @@
 
 This record describes Finplan's initial implementation in commit `d132c06`. See the [README](README.md) for operating instructions and the [calculation notes](CALCULATIONS.md) for formulas and worked examples.
 
+## Subsequent decision on database migrations
+
+Finplan now supports SQLite and PostgreSQL. Both use one sequence of embedded [Goose migrations](DATABASE.md#adding-a-migration). Goose manages ordering, version history and transactional execution. Finplan retains owner initialization because the initial Baseline uses current application defaults. Separating it from schema changes allows a failed seed to retry without replaying committed migrations. The pre-GA cutover starts fresh. The [compatibility policy](AGENTS.md) protects persisted data from v1.0.0 onward.
+
 ## Why build Finplan?
 
 The starting question was “What changes if I retire earlier?” Answering it should leave the original plan intact. [Kaironome](https://kaironome.com/calculator) offered a useful model for planning in phases and scheduling future assets. During the initial review, its save and share workflow provided a current profile and individual snapshots. We wanted named alternatives we could edit independently, switch between and reopen on the same computer.

@@ -27,25 +27,37 @@ function readyURL(server) {
 }
 
 export const test = base.extend({
-  page: async ({ page }, use) => {
+  startServer: async ({}, use) => {
     const dir = await mkdtemp(join(tmpdir(), 'finplan-browser-'))
     const binary = process.platform === 'win32' ? 'finplan.exe' : 'finplan'
-    const server = spawn(join(import.meta.dirname, '..', 'dist', binary),
-      ['--server-port', '0', '--database-path', join(dir, 'test.db')],
-      { env: serverEnv(process.env), stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true })
-    const closed = new Promise(resolve => server.once('close', resolve))
-    const timeout = setTimeout(() => server.kill(), 10_000)
+    let stop
+    const start = async () => {
+      await stop?.()
+      const server = spawn(join(import.meta.dirname, '..', 'dist', binary),
+        ['--server-port', '0', '--database-path', join(dir, 'test.db')],
+        { env: serverEnv(process.env), stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true })
+      const closed = new Promise(resolve => server.once('close', resolve))
+      stop = async () => {
+        server.kill()
+        await closed
+      }
+      const timeout = setTimeout(() => server.kill(), 10_000)
+      try {
+        return await readyURL(server)
+      } finally {
+        clearTimeout(timeout)
+      }
+    }
     try {
-      const url = await readyURL(server)
-      clearTimeout(timeout)
-      await page.goto(url)
-      await expect(page.locator('#records [data-row="1"]')).toBeVisible()
-      await use(page)
+      await use(start)
     } finally {
-      clearTimeout(timeout)
-      server.kill()
-      await closed
+      await stop?.()
       await rm(dir, { recursive: true, force: true })
     }
+  },
+  page: async ({ page, startServer }, use) => {
+    await page.goto(await startServer())
+    await expect(page.locator('#records [data-row="1"]')).toBeVisible()
+    await use(page)
   },
 })

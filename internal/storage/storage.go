@@ -5,15 +5,17 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
-	_ "embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"finplan/internal/finance"
 
+	"github.com/gofrs/flock"
+	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite" // Register the SQLite driver with database/sql.
 )
 
@@ -24,18 +26,8 @@ var (
 	ErrConflict = errors.New("plan has changed in another window")
 	// ErrInvalid indicates an invalid input or operation.
 	ErrInvalid     = errors.New("invalid input")
-	errUnowned     = errors.New("unowned development schema v1: back up the database and initialize a fresh one")
 	errUnsupported = errors.New("unsupported database version")
 )
-
-//go:embed 001_initial.sql
-var initialSchema string
-
-//go:embed 003_api_keys.sql
-var apiKeySchema string
-
-//go:embed 004_owner_access.sql
-var ownerAccessSchema string
 
 // Store is bound to one owner for its lifetime. All owners share a connection pool.
 type Store struct {
@@ -62,6 +54,12 @@ type Preferences struct {
 var ErrSQLitePermissions = errors.New("unsafe SQLite permissions: use a trusted directory, verify ownership and links, then set the database and any sidecar files to mode 0600")
 
 const sqlitePragmas = "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
+const sqliteLockSuffix = ".migrate.lock"
+
+// SQLiteFiles lists the database and sidecars reserved by a file-backed store.
+func SQLiteFiles(path string) []string {
+	return []string{path, path + "-journal", path + "-wal", path + "-shm", path + sqliteLockSuffix}
+}
 
 // ValidateSQLitePath checks the original spelling before Dir or Abs can
 // collapse a symlink followed by ".." to a different database location.
@@ -79,20 +77,31 @@ func ValidateSQLitePath(path string) error {
 
 // Open creates or reopens a Finplan database. The parent directory must exist.
 func Open(path string) (*Store, error) {
+	return open(context.Background(), "sqlite", path, migrations)
+}
+
+func open(ctx context.Context, driver, path string, files fs.FS) (*Store, error) {
 	if err := ValidateSQLitePath(path); err != nil {
 		return nil, err
 	}
-	if path == ":memory:" {
-		return open("sqlite", path+"?"+sqlitePragmas)
+	dsn := path + "?" + sqlitePragmas
+	if path != ":memory:" {
+		var err error
+		dsn, err = sqliteFile(path)
+		if err != nil {
+			return nil, err
+		}
+		// SQLite serializes writes, but Goose decides what to run before
+		// beginning a write transaction. Serialize that decision across pools
+		// and processes. Never unlink the sidecar while others may be waiting.
+		guard := flock.New(path + sqliteLockSuffix)
+		wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		if _, err := guard.TryLockContext(wait, 25*time.Millisecond); err != nil {
+			return nil, fmt.Errorf("lock SQLite migrations: %w", err)
+		}
+		defer guard.Close()
 	}
-	dsn, err := sqliteFile(path)
-	if err != nil {
-		return nil, err
-	}
-	return open("sqlite", dsn)
-}
-
-func open(driver, dsn string) (*Store, error) {
 	db, err := sql.Open(driver, dsn)
 	if err != nil {
 		return nil, err
@@ -100,8 +109,7 @@ func open(driver, dsn string) (*Store, error) {
 	// Serialize SQLite transactions and support :memory:.
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db, owner: "local", limits: DefaultLimits()}
-	ctx := context.Background()
-	if err = s.transact(ctx, nil, func(tx *sql.Tx) error { return migrate(ctx, tx) }); err != nil {
+	if err = s.initialize(ctx, goose.DialectSQLite3, files); err != nil {
 		return nil, fmt.Errorf("initialize database: %w", errors.Join(err, db.Close()))
 	}
 	return s, nil
@@ -120,45 +128,6 @@ func (s *Store) transact(ctx context.Context, opts *sql.TxOptions, fn func(*sql.
 		return err
 	}
 	return tx.Commit()
-}
-
-func migrate(ctx context.Context, tx *sql.Tx) error {
-	if _, err := tx.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)"); err != nil {
-		return err
-	}
-	var version int
-	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(version),0) FROM schema_migrations").Scan(&version); err != nil {
-		return err
-	}
-	switch version {
-	case 0:
-		if _, err := tx.ExecContext(ctx, initialSchema); err != nil {
-			return err
-		}
-		if _, err := user(ctx, tx, "local", "local", "local", "local"); err != nil {
-			return err
-		}
-	case 1:
-		return errUnowned
-	case 2:
-		// Existing owners and their data need no changes.
-	case 3:
-		// API keys are already present.
-	case 4:
-		return nil
-	default:
-		return fmt.Errorf("%w %d", errUnsupported, version)
-	}
-	if version < 3 {
-		if _, err := tx.ExecContext(ctx, apiKeySchema); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.ExecContext(ctx, ownerAccessSchema); err != nil {
-		return err
-	}
-	_, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations (version) VALUES (4)")
-	return err
 }
 
 // ForIdentity returns a view of this database for a verified external identity.

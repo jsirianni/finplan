@@ -24,6 +24,10 @@ The release smoke test checks all six hashes, assembles an OCI archive from thos
 
 The package smoke test compares all four packaged executables with the tested binaries. Disposable amd64 Debian and Fedora containers check installation, systemd unit verification, file modes, non-root startup, saving a plan, reinstalling over edited configuration, rotation, restart and removal. For a live systemd check, follow the [service instructions](#linux-packages) on a disposable host. Check `systemctl status finplan` and `systemd-analyze security finplan.service` and confirm the plan survives a restart.
 
+## Compatibility review
+
+Follow [the breaking-change policy](AGENTS.md) during PR review. Check the exact remote tag and the PR title before accepting any break. Pushing `v1.0.0` permanently ends the pre-GA exception. Before tagging GA, verify that both database engines pass the migration and restart suites. After GA, require compatible upgrades from released schemas and keep their migrations immutable. Document backup and restore steps for schema changes in the release notes.
+
 ## Publish and verify
 
 From a reviewed commit on main, create and push a semantic version tag such as `v1.2.3`. Use a fresh tag for each release. The tag must also be a valid container tag. Only a `v*` tag push enables the publishing job. It copies the tested image to GHCR and attaches the archives, packages and checksums to a GitHub Release. The repository token needs package write access to the GHCR package.

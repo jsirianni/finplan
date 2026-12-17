@@ -1,12 +1,6 @@
 package storage
 
-import (
-	"database/sql"
-	"os"
-	"path/filepath"
-	"strings"
-	"testing"
-)
+import "testing"
 
 func TestOwnerIsolation(t *testing.T) {
 	withDatabases(t, testOwnerIsolation)
@@ -64,18 +58,6 @@ func testOwnerIsolation(t *testing.T, openStore func() *Store) {
 	check(t, err)
 	if len(plans) != 2 {
 		t.Fatal(plans)
-	}
-}
-
-func TestUnownedDatabase(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "legacy.db")
-	check(t, os.WriteFile(path, nil, 0600))
-	db, err := sql.Open("sqlite", path)
-	check(t, err)
-	runSQL(t, db, "CREATE TABLE schema_migrations (version INTEGER); INSERT INTO schema_migrations VALUES(1)")
-	check(t, db.Close())
-	if _, err = Open(path); err == nil || !strings.Contains(err.Error(), "unowned") {
-		t.Fatal(err)
 	}
 }
 

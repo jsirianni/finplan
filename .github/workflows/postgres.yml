@@ -40,15 +40,18 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Check migrations, concurrent writes, ownership and the HTTP API
+      - name: Check migrations, server restarts, concurrent writes, ownership and the HTTP API
         env:
           FINPLAN_TEST_POSTGRES_URL: postgres://finplan:disposable@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/finplan_test?sslmode=disable
         run: |
           packages=$(go list -deps -f '{{if .Module}}{{if .Module.Main}}{{.ImportPath}}{{end}}{{end}}' ./cmd/finplan)
-          go test -race -count=1 -v -coverprofile=coverage.out $packages
+          set -o pipefail
+          go test -race -count=1 -v -coverprofile=coverage.out $packages | tee "$RUNNER_TEMP/finplan-tests.log"
+          grep -Fq 'PASS: TestMigrationLifecycle/postgres ' "$RUNNER_TEMP/finplan-tests.log"
           go tool cover -func=coverage.out | tail -1
           # Check exact block counts so rounding cannot hide a missed statement.
-          awk 'NR > 1 && /^finplan\/(cmd\/finplan|internal\/config)\// {
+          awk '/^finplan\/internal\/storage\/migrate\.go:/ { migration += $2 }
+          /^finplan\/(cmd\/finplan\/|internal\/config\/|internal\/storage\/(migrate|postgres)\.go:)/ {
             total += $2
             if ($2 > 0 && $3 == 0) { print; missed++ }
-          } END {exit (total == 0 || missed > 0)}' coverage.out
+          } END {exit (total == 0 || migration == 0 || missed > 0)}' coverage.out

@@ -17,18 +17,13 @@ func TestAPIKeyPersistence(t *testing.T) {
 		check(t, err)
 		settings := prefs(t, owner)
 
-		// Reopen an occupied v2 schema, including a local and a hosted user.
-		runSQL(t, db.db, "ALTER TABLE users DROP COLUMN suspended")
-		runSQL(t, db.db, "ALTER TABLE users DROP COLUMN auth_version")
-		runSQL(t, db.db, "DROP TABLE api_keys")
-		runSQL(t, db.db, "UPDATE schema_migrations SET version=2")
 		check(t, db.Close())
 		db = open()
 		owner, err = db.ForIdentity(ctx, "test", "issuer", "subject")
 		check(t, err)
 		expectPlan(t, owner, plan)
 		if prefs(t, owner) != settings {
-			t.Fatal("lost preferences on upgrade")
+			t.Fatal("lost preferences on restart")
 		}
 		meta, secret, err := owner.CreateAPIKey(ctx, "  Example  ", func() error { return nil })
 		check(t, err)
@@ -81,16 +76,6 @@ func TestAPIKeyFailure(t *testing.T) {
 	}
 	if _, err := db.ForAPIKey(ctx, "invalid"); err == nil {
 		t.Fatal("expected lookup failure")
-	}
-}
-
-func TestAPIKeyMigrationFailure(t *testing.T) {
-	path := t.TempDir() + "/conflict.db"
-	db := mustOpen(t, path)
-	runSQL(t, db.db, "UPDATE schema_migrations SET version=2")
-	check(t, db.Close())
-	if _, err := Open(path); err == nil {
-		t.Fatal("expected conflicting table to prevent migration")
 	}
 }
 

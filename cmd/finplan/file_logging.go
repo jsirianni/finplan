@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"finplan/internal/config"
+	"finplan/internal/storage"
+
 	"gopkg.in/natefinch/lumberjack.v2"
 )
 
@@ -44,7 +46,7 @@ func prepareLog(c config.Config) bool {
 	}
 	protected := []string{c.Source}
 	if db := c.Database.Path; db != "" && db != ":memory:" {
-		protected = append(protected, db, db+"-journal", db+"-wal", db+"-shm")
+		protected = append(protected, storage.SQLiteFiles(db)...)
 	}
 	for _, name := range protected {
 		if name != "" && sameDestination(path, info, name) {

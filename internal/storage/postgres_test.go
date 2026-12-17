@@ -54,26 +54,7 @@ func TestPostgresMigration(t *testing.T) {
 	check(t, err)
 	db := stdlib.OpenDB(*cfg)
 	defer db.Close()
-	t.Run("migration lock timeout", func(t *testing.T) {
-		tx, err := db.Begin()
-		check(t, err)
-		defer tx.Rollback()
-		_, err = tx.Exec("SELECT pg_advisory_xact_lock(hashtext('finplan.schema_migrations'))")
-		check(t, err)
-		t.Setenv("PGOPTIONS", "-c lock_timeout=100ms")
-		_, err = OpenPostgres(raw)
-		if err == nil || !strings.Contains(err.Error(), "migration failed") {
-			t.Fatal("expected migration lock timeout")
-		}
-	})
-	// Fail midway through DDL. A subsequent start should need no repair to
-	// artifacts from the failed attempt.
-	runSQL(t, db, "CREATE TABLE assets (bad_column TEXT)")
-	_, err = OpenPostgres(raw)
-	if err == nil || !strings.Contains(err.Error(), "migration failed") || strings.Contains(err.Error(), raw) {
-		t.Fatal("expected a sanitized migration failure")
-	}
-	runSQL(t, db, "DROP TABLE assets")
+	// Race the initial creation of both Goose's history and the application schema.
 	results := make(chan error, 2)
 	for range 2 {
 		go func() {
@@ -87,17 +68,77 @@ func TestPostgresMigration(t *testing.T) {
 	a, b := <-results, <-results
 	check(t, a)
 	check(t, b)
-	var count int
-	check(t, db.QueryRow("SELECT count(*) FROM plans").Scan(&count))
-	if count != 1 {
-		t.Fatal("duplicate seed plans", count)
-	}
-	runSQL(t, db, "UPDATE schema_migrations SET version=1")
-	_, err = OpenPostgres(raw)
-	expect(t, err, errUnowned)
-	runSQL(t, db, "UPDATE schema_migrations SET version=99")
+	assertSeed(t, db)
+	assertCount(t, db, "SELECT count(*) FROM goose_db_version WHERE version_id=1", 1)
+	runSQL(t, db, "INSERT INTO goose_db_version (version_id, is_applied) VALUES (9999, TRUE)")
 	_, err = OpenPostgres(raw)
 	expect(t, err, errUnsupported)
+
+	// A different search_path in the same database has its own history.
+	other, err := OpenPostgres(pgtest.URL(t))
+	check(t, err)
+	defer other.Close()
+	assertSeed(t, other.db)
+	assertCount(t, other.db, "SELECT count(*) FROM goose_db_version WHERE version_id=9999", 0)
+}
+
+func TestPostgresMigrationLock(t *testing.T) {
+	raw := pgtest.URL(t)
+	cfg, err := postgresConfig(raw)
+	check(t, err)
+	db := stdlib.OpenDB(*cfg)
+	defer db.Close()
+	s := &Store{db: db}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	// Hold the same lock on a separate connection to exercise the startup deadline.
+	tx, err := db.BeginTx(ctx, nil)
+	check(t, err)
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", migrationLockID)
+	check(t, err)
+	short, stop := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer stop()
+	expect(t, s.initializePostgres(short, migrations), context.DeadlineExceeded)
+	check(t, tx.Rollback())
+	check(t, s.initializePostgres(ctx, migrations))
+
+	// Independent pools cannot reenter a leaked advisory lock. Race two
+	// upgrades, then retry after an error and a cancelled statement.
+	other := &Store{db: stdlib.OpenDB(*cfg)}
+	defer other.Close()
+	files := migrationSet(t)
+	files["migrations/90001_once.sql"] = up("CREATE TABLE once_only (id INTEGER);")
+	done := make(chan error, 2)
+	for _, store := range []*Store{s, other} {
+		go func() { done <- store.initializePostgres(ctx, files) }()
+	}
+	for range 2 {
+		check(t, <-done)
+	}
+	assertCount(t, db, "SELECT count(*) FROM goose_db_version WHERE version_id=90001", 1)
+	assertSeed(t, db)
+	files["migrations/90002_retry.sql"] = up("SELECT 1/0;")
+	if err := s.initializePostgres(ctx, files); err == nil {
+		t.Fatal("expected statement error")
+	}
+	files["migrations/90002_retry.sql"] = up("SELECT pg_sleep(20);")
+	short, stop = context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer stop()
+	if err := other.initializePostgres(short, files); err == nil || short.Err() == nil {
+		t.Fatal("expected migration timeout")
+	}
+	files["migrations/90002_retry.sql"] = up("INSERT INTO once_only VALUES (1);")
+	check(t, s.initializePostgres(ctx, files))
+	assertCount(t, db, "SELECT count(*) FROM once_only", 1)
+}
+
+func TestPostgresReadOnlyMigration(t *testing.T) {
+	raw := pgtest.URL(t)
+	t.Setenv("PGOPTIONS", "-c default_transaction_read_only=on")
+	if _, err := OpenPostgres(raw); err == nil || !strings.Contains(err.Error(), "migration failed") || strings.Contains(err.Error(), raw) {
+		t.Fatal("expected sanitized failure on read-only database")
+	}
 }
 
 func TestPostgresSelectionAfterDelete(t *testing.T) {
