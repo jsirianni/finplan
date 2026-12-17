@@ -27,7 +27,7 @@ async function enterExample(page) {
   await expect(page.getByRole('status')).toHaveText('Saved')
 }
 
-test('the example autosaves and restores the first annual close', async ({ page }) => {
+test('the example autosaves and restores the first annual close', { tag: '@smoke' }, async ({ page }) => {
   await expect(page.locator('#plans option:checked')).toHaveText('Baseline')
   const opening = page.locator('[data-row="0"] td:last-child')
   const close = page.locator('[data-row="1"] td:last-child')
@@ -65,7 +65,7 @@ test('plans, projections and theme survive a server restart', async ({ page, sta
   await expect(page.locator('[data-row="0"] td:last-child')).toHaveText('$64,500')
 })
 
-test('changes to a duplicate leave the original plan intact', async ({ page }) => {
+test('changes to a duplicate leave the original plan intact', { tag: '@smoke' }, async ({ page }) => {
   await enterExample(page)
   await page.getByLabel('Plan actions').click()
   await page.getByRole('button', { name: 'Duplicate' }).click()

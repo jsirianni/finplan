@@ -10,7 +10,7 @@ async function openAsset(page) {
   if (await collapsed.count()) await collapsed.click()
 }
 
-test('keyboard selection, prefix filtering and typed years share the same projection', async ({ page }) => {
+test('keyboard selection, prefix filtering and typed years share the same projection', { tag: '@smoke' }, async ({ page }) => {
   const year = field(page, 'Year')
   await expect(year).toHaveAccessibleName('Start year')
   await year.press('ArrowDown')
