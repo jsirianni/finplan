@@ -272,6 +272,21 @@ func TestSessionLifetime(t *testing.T) {
 }
 
 func TestSignInAdmissionBySource(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, same, neighbor string
+	}{
+		{"mapped IPv4", "192.0.2.10", "::ffff:192.0.2.10", "192.0.2.11"},
+		// Flip the first host bit within the /64 and the last network bit
+		// across it to catch a mask that's too wide or too narrow.
+		{"native IPv6", "2001:db8:1234:4::1", "2001:db8:1234:4:8000::2", "2001:db8:1234:5::1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testSignInQuota(t, tc.source, tc.same, tc.neighbor)
+		})
+	}
+}
+
+func testSignInQuota(t *testing.T, a, same, neighbor string) {
 	h := testServer(t)
 	now := time.Now()
 	h.now = func() time.Time { return now }
@@ -295,17 +310,21 @@ func TestSignInAdmissionBySource(t *testing.T) {
 		return w
 	}
 	const proxy = "127.0.0.1"
-	const a = "192.0.2.10"
 	start("192.0.2.9", 403, a)
 	start(proxy, 403)
 	start(proxy, 403, a, a)
-	start(proxy, 403, "bad")
+	for _, invalid := range []string{"bad", "::", "fe80::1%eth0", "[2001:db8::1]:1234", a + ", " + neighbor} {
+		start(proxy, 403, invalid)
+	}
 	first := start(proxy, 302, a)
 	for i := 1; i < maxPendingPerSource; i++ {
 		start(proxy, 302, a)
 	}
-	start(proxy, 429, "::ffff:192.0.2.10")
-	start(proxy, 302, "192.0.2.11")
+	rejected := start(proxy, 429, same)
+	if rejected.Body.String() != "too many pending logins\n" || len(rejected.Result().Cookies()) != 0 {
+		t.Fatal("unexpected sign-in quota response")
+	}
+	start(proxy, 302, neighbor)
 	session.api("GET", "session", nil, 200, nil)
 	redirect, err := first.Result().Location()
 	if err != nil {
@@ -314,10 +333,11 @@ func TestSignInAdmissionBySource(t *testing.T) {
 	flow := c
 	flow.cookie = first.Result().Cookies()[0]
 	flow.request("GET", Callback+"?state="+redirect.Query().Get("state")+"&code=bob", nil, 200)
-	start(proxy, 302, a)
+	start(proxy, 302, same)
 	start(proxy, 429, a)
 	now = now.Add(loginTTL)
-	start(proxy, 302, a)
+	start(proxy, 302, same)
+	session.api("GET", "session", nil, 200, nil)
 	if len(h.pending) != 1 {
 		t.Fatal("expired sign-ins retained")
 	}
