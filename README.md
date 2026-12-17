@@ -69,7 +69,11 @@ go test -count=1 ./...
 go build -trimpath -o finplan.exe ./cmd/finplan
 ```
 
-Run `go test -count=1 ./...` with no service for SQLite alone. For both backends, set [FINPLAN_TEST_POSTGRES_URL](DATABASE.md#integration-tests) to a disposable database. Then run `.\scripts\check.ps1` for vet, uncached tests and strict statement coverage of every application package. The equivalent Linux commands follow.
+Run `go test -count=1 ./...` with no service for SQLite alone. For both backends, set [FINPLAN_TEST_POSTGRES_URL](DATABASE.md#integration-tests) to a disposable database. Then run `.\scripts\check.ps1` for vet, uncached tests and strict statement coverage of every application package.
+
+The PostgreSQL CI job summarizes missed statements by package and lists every missed source range in the job log. A zero execution count on a statement in `cmd/finplan`, `internal/config`, `internal/storage/migrate.go` or `internal/storage/postgres.go` fails CI. Other gaps are informational. The profile stays on the runner. Both checks measure the binary's packages, excluding the test-only `internal/pgtest` helper.
+
+The local check fails on **any** missed application statement. Coverage depends on the host. Linux CI uses the race detector and builds Unix SQLite ownership and link checks in `permissions_unix.go`. Windows builds `permissions_other.go` and the PowerShell check disables cgo. Run the following on Linux to apply the strict local policy to that platform. Use `awk -f scripts/coverage-summary.awk coverage.out` on the resulting profile to see the CI summary and apply its narrower policy.
 
 ```sh
 export CGO_ENABLED=0

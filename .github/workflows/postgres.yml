@@ -49,9 +49,5 @@ jobs:
           go test -race -count=1 -v -coverprofile=coverage.out $packages | tee "$RUNNER_TEMP/finplan-tests.log"
           grep -Fq 'PASS: TestMigrationLifecycle/postgres ' "$RUNNER_TEMP/finplan-tests.log"
           go tool cover -func=coverage.out | tail -1
-          # Check exact block counts so rounding cannot hide a missed statement.
-          awk '/^finplan\/internal\/storage\/migrate\.go:/ { migration += $2 }
-          /^finplan\/(cmd\/finplan\/|internal\/config\/|internal\/storage\/(migrate|postgres)\.go:)/ {
-            total += $2
-            if ($2 > 0 && $3 == 0) { print; missed++ }
-          } END {exit (total == 0 || migration == 0 || missed > 0)}' coverage.out
+          # pipefail preserves the exact block checks even while tee writes the summary.
+          awk -f scripts/coverage-summary.awk coverage.out | tee -a "$GITHUB_STEP_SUMMARY"
