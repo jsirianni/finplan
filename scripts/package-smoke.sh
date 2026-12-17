@@ -9,6 +9,7 @@ smoke() {
   echo "Testing $package on $image ($platform)"
   docker run --rm --platform "$platform" -v "$PWD:/artifacts:ro" -v "$test_script:/test.sh:ro" \
     "$image" bash /test.sh "$package" "$expected_arch"
+  echo "Passed $package on $image ($platform)"
 }
 
 shopt -s nullglob

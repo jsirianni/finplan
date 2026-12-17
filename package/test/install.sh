@@ -10,6 +10,10 @@ arch=${2:?missing distribution architecture}
 if command -v dpkg >/dev/null; then
   [[ $(dpkg --print-architecture) == "$arch" ]]
   export DEBIAN_FRONTEND=noninteractive
+  # Debian slim normally skips documentation. Keep the guide for both
+  # the initial APT transaction and the direct dpkg reinstall below.
+  printf '%s\n' 'path-include=/usr/share/doc/finplan' \
+    'path-include=/usr/share/doc/finplan/CONFIGURATION.md' > /etc/dpkg/dpkg.cfg.d/zz-finplan
   apt-get update -qq
   apt-get install -y --no-install-recommends "$package"
   [[ $(dpkg-query -W -f='${Architecture} ${db:Status-Status}' finplan) == "$arch installed" ]]
@@ -80,6 +84,7 @@ truncate -s 1M "$log"
 reinstall_package
 cmp "$config" /tmp/edited.yaml
 mode "$config" root:finplan:640
+mode /usr/share/doc/finplan/CONFIGURATION.md root:root:644
 start
 curl -fsS "$url/api/v1/plans" -o /tmp/plans
 grep -q 'Package smoke' /tmp/plans
