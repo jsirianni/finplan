@@ -33,7 +33,13 @@ func TestHostedPaginationOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	plans := []storage.Summary{{ID: prefs.Selected, Name: "Baseline", Revision: 1}}
-	keys := make([]storage.APIKey, 0, count)
+	// Keep the wire contract independent of storage.APIKey. A new exported
+	// field on the production type must not silently enter the expected JSON.
+	type publicKey struct {
+		ID, Name, Masked string
+		CreatedAt        time.Time
+	}
+	keys := make([]publicKey, 0, count)
 	var bearer string
 	for i := range count {
 		if i > 0 {
@@ -47,14 +53,17 @@ func TestHostedPaginationOverHTTP(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		keys = append(keys, meta)
+		keys = append(keys, publicKey{
+			ID: meta.ID, Name: "Same", CreatedAt: meta.CreatedAt,
+			Masked: "fp_" + meta.ID[:min(8, len(meta.ID))] + "…",
+		})
 		bearer = secret
 	}
 	// Derive expected order from creation results, independently of list queries.
 	slices.SortFunc(plans, func(a, b storage.Summary) int {
 		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 	})
-	slices.SortFunc(keys, func(a, b storage.APIKey) int {
+	slices.SortFunc(keys, func(a, b publicKey) int {
 		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), cmp.Compare(a.ID, b.ID))
 	})
 
