@@ -10,6 +10,15 @@ The update PR triggers a release preview. Check the race, PostgreSQL, browser an
 
 ## Preview without publishing
 
+The [Linux release workflow](.github/workflows/release.yml) runs one read-only snapshot build on Ubuntu for PRs that touch packaging, release inputs, Go dependencies or installed startup. This includes the CLI and file logging, configuration, storage and its embedded SQL migrations, the initial plan and its types, and the Go HTTP handlers. The snapshot uses the same archive, image and package checks as a release, with a 30-minute job limit. PRs need no publishing credentials. Only a `v*` tag push can upload release artifacts or publish.
+
+| Example PR changing only this file | Snapshot and package installation |
+| --- | --- |
+| `cmd/finplan/file_logging.go` or `internal/config/config.go` | Runs |
+| `internal/storage/permissions_unix.go` or a new SQL file in `internal/storage/migrations/` | Runs |
+| `package/config.yaml` | Runs |
+| `cmd/finplan/main_test.go`, `internal/finance/tax.go`, `browser/fixtures.mjs` or `README.md` | Skips |
+
 Run **Linux release** from the Actions tab using **Run workflow**, or change a release file in a PR. Both use the snapshot path. For local testing use Go from go.mod, GoReleaser OSS v2.20.6, Docker Buildx with amd64 and arm64 execution support (QEMU on a single-architecture machine), Skopeo, jq, curl, dpkg-deb, rpm, rpm2cpio, cpio and GNU coreutils on Linux.
 
 ```sh
