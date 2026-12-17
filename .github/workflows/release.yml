@@ -7,6 +7,16 @@ on:
       - .goreleaser.yaml
       - Dockerfile
       - go.mod
+      - go.sum
+      # Installed startup, logging, config, database initialization and HTTP routes.
+      - cmd/finplan/**/*.go
+      - internal/config/**/*.go
+      - internal/storage/**/*.go
+      - internal/storage/migrations/*.sql
+      - internal/finance/plan.go
+      - internal/finance/types.go
+      - internal/web/*.go
+      - '!**/*_test.go'
       - scripts/check-go-version.sh
       - scripts/release-smoke.sh
       - scripts/package-smoke.sh
