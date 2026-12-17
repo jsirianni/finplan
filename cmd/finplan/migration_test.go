@@ -23,13 +23,19 @@ import (
 
 // Use a real binary and the public API. TestMain removes inherited Finplan
 // configuration, and only pgtest.URL may supply a PostgreSQL connection.
-func TestMigrationLifecycle(t *testing.T) {
+func buildFinplan(t *testing.T) string {
+	t.Helper()
 	binary := filepath.Join(t.TempDir(), "finplan.exe")
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, ".")
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v: %s", err, out)
 	}
+	return binary
+}
+
+func TestMigrationLifecycle(t *testing.T) {
+	binary := buildFinplan(t)
 	for _, driver := range []string{"sqlite", "postgres"} {
 		t.Run(driver, func(t *testing.T) {
 			t.Setenv("FINPLAN_DATABASE_DRIVER", driver)
