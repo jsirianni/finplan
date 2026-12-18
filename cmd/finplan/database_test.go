@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -218,5 +219,15 @@ func TestInvalidSQLiteFile(t *testing.T) {
 	}
 	if _, _, err := openSQLite(path); err == nil || strings.Contains(err.Error(), "SECRET") {
 		t.Fatal(err)
+	}
+}
+
+func TestSQLiteOpenErrorRedaction(t *testing.T) {
+	err := fmt.Errorf("private/database.db: %w", storage.ErrSQLitePermissions)
+	if sqliteOpenError(err) != storage.ErrSQLitePermissions {
+		t.Fatal("expected safe permission advice without path")
+	}
+	if strings.Contains(sqliteOpenError(io.ErrUnexpectedEOF).Error(), io.ErrUnexpectedEOF.Error()) {
+		t.Fatal("driver details disclosed")
 	}
 }

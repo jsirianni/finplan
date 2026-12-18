@@ -42,9 +42,19 @@ test('a hosted client can use every documented operation and decode its response
   await page.goto(url)
   await signIn(page, 'alice')
   session['X-Finplan-View'] = (await call('getSession')).View
-  const created = await call('createApiKey', { data: { Name: 'Contract test' } })
+  await call('createApiKey', { data: { Name: 'Missing grants' }, status: 400 })
+  expect(await call('listApiKeys')).toEqual([])
+  const dormant = await call('createApiKey', { data: { Name: 'Dormant', Grants: [] } })
+  expect(dormant.Grants).toEqual([])
+  key = dormant.Secret
+  expect(await call('listPlans', { status: 403 })).toBe('insufficient API key permissions\n')
+  const Grants = ['plans:read', 'projections:run', 'plans:write', 'plans:delete', 'preferences:read', 'preferences:write']
+  const created = await call('createApiKey', { data: { Name: 'Contract test', Grants } })
+  expect(created.Grants).toEqual(Grants)
   key = created.Secret
-  await call('listApiKeys')
+  const keys = await call('listApiKeys')
+  expect(keys.every(k => !('Secret' in k))).toBe(true)
+  expect(keys.find(k => k.ID === created.ID).Grants).toEqual(Grants)
 
   const { ID: id } = await call('createPlan', { data: { Name: 'Test' } })
   await call('listPlans')

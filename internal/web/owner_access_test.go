@@ -39,13 +39,14 @@ func testHostedOwnerSuspension(t *testing.T, open func(string) (*storage.Store, 
 	var plan finance.Plan
 	alice.api("POST", "plans", map[string]string{"Name": "Private"}, 200, &plan)
 	first, second := issue(t, alice, "First"), issue(t, idle, "Second")
-	other := issue(t, bob, "Other")
+	other := issueWith(t, bob, "Other", []string{"plans:read"})
 	checkKeys := func(c client, status int) {
 		t.Helper()
 		for _, key := range []issuedKey{first, second} {
 			checkBearer(t, c.handler, bearerRequest("GET", base+"plans", key.Secret, nil), status, nil)
 		}
 		checkBearer(t, c.handler, bearerRequest("GET", base+"plans", other.Secret, nil), 200, nil)
+		checkBearer(t, c.handler, bearerRequest("GET", base+"preferences", other.Secret, nil), 403, nil)
 	}
 	checkKeys(anon, 200)
 	if err := db.SetSuspended(t.Context(), "fixture", "test", "alice", true); err != nil {
@@ -73,7 +74,7 @@ func testHostedOwnerSuspension(t *testing.T, open func(string) (*storage.Store, 
 	bob.api("GET", "session", nil, 200, nil)
 	checkKeys(fresh, 401)
 	restored := fresh.login("alice")
-	var keys []storage.APIKey
+	var keys []listedKey
 	restored.api("GET", "api-keys", nil, 200, &keys)
 	if len(keys) != 0 {
 		t.Fatal("re-enabling restored revoked keys")

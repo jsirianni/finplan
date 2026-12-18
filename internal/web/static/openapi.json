@@ -3,7 +3,7 @@
   "info": {
     "title": "Finplan API",
     "version": "1.0.0",
-    "description": "[Download the OpenAPI document](/openapi.json) without cookies or credentials. All examples are fictional.\n\n### Using a personal key\nSign in with Google on an HTTPS deployment. Open **… → API keys**, create a named key and store its secret immediately. Each key can read, change and delete its owner’s financial data. Use only the data operations under Plans, Preferences and Calculations. Send `Authorization: Bearer <secret>` on each request, without cookies or a view header. Never include a key in a URL. Revoke it from the same menu.\n\nWith Node.js 24 and the Finplan source, set `FINPLAN_SERVER_PUBLIC_URL` to your HTTPS origin without a trailing slash and load `FINPLAN_API_KEY` from a secret store. Run `node scripts/add-asset.mjs` to list plans. Set `FINPLAN_PLAN_ID` to a disposable plan and run again to add and verify $100 of cash.\n\n### Browser sessions\nUse the same origin. After Google sign-in, call getSession with the session cookie. Send the returned View as `X-Finplan-View` with the cookie for every other API request. Browser writes require the matching Origin. Session and API key management reject bearer keys. The default local installation needs no authentication for data or getSession. Logout and key management are unavailable locally.\n\n### Request conventions\nSend a single JSON object of at most 1 MiB for operations with a request body. Unknown fields are rejected. Use integer USD cents and basis points (100 = 1%). PUT replaces the complete resource. Validate the response status before decoding JSON. Authentication and origin errors before dispatch are plain text. If authorization ends during key creation, the 401 response is JSON. Check Content-Type before reading the error. Missing or invalid credentials return 401. A forbidden request returns 403. Another owner's plan or key is indistinguishable from a missing one (404)."
+    "description": "[Download the OpenAPI document](/openapi.json) without cookies or credentials. All examples are fictional.\n\n### Using a personal key\nSign in with Google on an HTTPS deployment. Open **… → API keys**, create a named key and store its secret immediately. Analyze grants only `plans:read` and `projections:run`. Choose additional permissions explicitly. Each operation lists all required grants. HEAD uses the corresponding GET permissions. Use only the data operations under Plans, Preferences and Calculations. Send `Authorization: Bearer <secret>` on each request, without cookies or a view header. Never include a key in a URL. Revoke it from the same menu.\n\nWith Node.js 24 and the Finplan source, set `FINPLAN_SERVER_PUBLIC_URL` to your HTTPS origin without a trailing slash and load `FINPLAN_API_KEY` from a secret store. Use a key with `plans:read` and `plans:write`. Run `node scripts/add-asset.mjs` to list plans. Set `FINPLAN_PLAN_ID` to a disposable plan and run again to add and verify $100 of cash.\n\n### Browser sessions\nUse the same origin. After Google sign-in, call getSession with the session cookie. Send the returned View as `X-Finplan-View` with the cookie for every other API request. Browser writes require the matching Origin. Session and API key management reject bearer keys. The default local installation needs no authentication for data or getSession. Logout and key management are unavailable locally.\n\n### Request conventions\nSend a single JSON object of at most 1 MiB for operations with a request body. Unknown fields are rejected. Use integer USD cents and basis points (100 = 1%). PUT replaces the complete resource. Validate the response status before decoding JSON. Authentication and origin errors before dispatch are plain text. If authorization ends during key creation, the 401 response is JSON. Check Content-Type before reading the error. Missing or invalid credentials return 401. Insufficient grants return 403 before input validation or resource lookup. Another owner's plan or key is indistinguishable from a missing one (404)."
   },
   "servers": [
     {
@@ -18,7 +18,7 @@
         ],
         "operationId": "listApiKeys",
         "summary": "List API keys",
-        "description": "HTTPS browser session only. Returns active keys for the signed-in owner, newest first. Secrets cannot be recovered.",
+        "description": "HTTPS browser session only. Returns active keys for the signed-in owner, newest first. Secrets cannot be recovered. Grants are in canonical order. A damaged key has InvalidPermissions set to true and an empty Grants array. Revoke it by ID.",
         "security": [
           {
             "BrowserSession": [],
@@ -54,9 +54,13 @@
                 "example": [
                   {
                     "ID": "demo1234-key",
-                    "Name": "Scenario import",
+                    "Name": "Scenario review",
                     "Masked": "fp_demo1234…",
-                    "CreatedAt": "2027-01-10T17:15:00Z"
+                    "CreatedAt": "2027-01-10T17:15:00Z",
+                    "Grants": [
+                      "plans:read",
+                      "projections:run"
+                    ]
                   }
                 ]
               }
@@ -85,7 +89,7 @@
         ],
         "operationId": "createApiKey",
         "summary": "Create an API key",
-        "description": "HTTPS browser session only. Choose a descriptive label of 1–80 characters after trimming, without control characters. Store the secret securely now. Each key gives full read, write and delete access to the owner’s data.",
+        "description": "HTTPS browser session only. Choose a descriptive label of 1–80 characters after trimming, without control characters. Store the secret securely now. Send exactly Name and Grants once each in a single UTF-8 JSON object without a query string. Grants is required. Use exact, distinct grant strings. Omitted, null, duplicate, unknown, case-variant and malformed values return 400. The Analyze example allows reads and calculations only. An explicit empty array uses a key slot and allows no operations. No grants are implied.",
         "security": [
           {
             "BrowserSession": [],
@@ -100,7 +104,11 @@
                 "$ref": "#/components/schemas/KeyName"
               },
               "example": {
-                "Name": "Scenario import"
+                "Name": "Scenario review",
+                "Grants": [
+                  "plans:read",
+                  "projections:run"
+                ]
               }
             }
           }
@@ -115,10 +123,14 @@
                 },
                 "example": {
                   "ID": "demo1234-key",
-                  "Name": "Scenario import",
+                  "Name": "Scenario review",
                   "Masked": "fp_demo1234…",
                   "CreatedAt": "2027-01-10T17:15:00Z",
-                  "Secret": "fp_demo1234_fictional-example-only"
+                  "Secret": "fp_demo1234_fictional-example-only",
+                  "Grants": [
+                    "plans:read",
+                    "projections:run"
+                  ]
                 }
               }
             }
@@ -210,7 +222,7 @@
         ],
         "operationId": "estimateBenefit",
         "summary": "Estimate Social Security",
-        "description": "Estimate annual income from earnings, years worked and claiming age. No saved plan is required.",
+        "description": "Bearer keys require `projections:run`. HEAD has the same requirements. Estimate annual income from earnings, years worked and claiming age. No saved plan is required.",
         "security": [
           {
             "BearerAuth": []
@@ -334,7 +346,7 @@
         ],
         "operationId": "listPlans",
         "summary": "List your plans",
-        "description": "Returns the owner’s plans sorted by name and then ID. Use an ID to read the complete plan.",
+        "description": "Bearer keys require `plans:read`. HEAD has the same requirements. Returns the owner’s plans sorted by name and then ID. Use an ID to read the complete plan.",
         "security": [
           {
             "BearerAuth": []
@@ -403,7 +415,7 @@
         ],
         "operationId": "createPlan",
         "summary": "Create a plan",
-        "description": "Creates and selects a plan for the current calendar year at revision 1. Amounts start at zero, with one person aged 32, FI at 55, retirement at 67 and 3% earnings growth. One equity account starts with an 8% return. See Plan for the other initial values.",
+        "description": "Bearer keys require `plans:write` and `preferences:write`. Creates and selects a plan for the current calendar year at revision 1. Amounts start at zero, with one person aged 32, FI at 55, retirement at 67 and 3% earnings growth. One equity account starts with an 8% return. See Plan for the other initial values.",
         "security": [
           {
             "BearerAuth": []
@@ -512,7 +524,7 @@
         ],
         "operationId": "deletePlan",
         "summary": "Delete a plan",
-        "description": "Permanently removes this plan and all its inputs without checking Revision. Keep at least one plan. Deleting the active plan selects the first remaining plan in list order.",
+        "description": "Bearer keys require `plans:delete` and `preferences:write`. Permanently removes this plan and all its inputs without checking Revision. Keep at least one plan. Deleting the active plan selects the first remaining plan in list order. Both grants are required even if the plan is inactive.",
         "security": [
           {
             "BearerAuth": []
@@ -575,7 +587,7 @@
         ],
         "operationId": "getPlan",
         "summary": "Read a plan",
-        "description": "Fetch the latest complete snapshot, including all people, assets and liabilities. Start every edit here.",
+        "description": "Bearer keys require `plans:read`. HEAD has the same requirements. Fetch the latest complete snapshot, including all people, assets and liabilities. Start every edit here.",
         "security": [
           {
             "BearerAuth": []
@@ -678,7 +690,7 @@
         ],
         "operationId": "savePlan",
         "summary": "Replace a plan",
-        "description": "Send the entire getPlan result. Keep ID equal to the path id and keep Revision unchanged. Edit only intended fields. Preserve People, Assets, Liabilities, their ordering and all unrelated values. Every property must be present exactly once using the documented case, including fields on every person, asset and liability. Missing, duplicate, unknown or null fields return 400 without saving. Send explicit zeroes, false, or empty Assets and Liabilities arrays to clear values. A successful save increments Revision by one. On 409, fetch again, review concurrent changes and reapply only the intended edit.",
+        "description": "Bearer keys require `plans:write`. Send the entire getPlan result. Keep ID equal to the path id and keep Revision unchanged. Edit only intended fields. Preserve People, Assets, Liabilities, their ordering and all unrelated values. Every property must be present exactly once using the documented case, including fields on every person, asset and liability. Missing, duplicate, unknown or null fields return 400 without saving. Send explicit zeroes, false, or empty Assets and Liabilities arrays to clear values. A successful save increments Revision by one. On 409, fetch again, review concurrent changes and reapply only the intended edit. Validation leaves selection unchanged and returns no projection. Reading the latest plan separately requires `plans:read`.",
         "security": [
           {
             "BearerAuth": []
@@ -862,7 +874,7 @@
         ],
         "operationId": "duplicatePlan",
         "summary": "Copy a plan",
-        "description": "Copies the latest stored inputs under a new ID and name, selects the copy and starts it at revision 1.",
+        "description": "Bearer keys require `plans:read` and `plans:write` and `preferences:write`. Copies the latest stored inputs under a new ID and name, selects the copy and starts it at revision 1.",
         "security": [
           {
             "BearerAuth": []
@@ -996,7 +1008,7 @@
         ],
         "operationId": "getPreferences",
         "summary": "Read preferences",
-        "description": "Get the owner’s active plan ID and display settings.",
+        "description": "Bearer keys require `preferences:read`. HEAD has the same requirements. Get the owner’s active plan ID and display settings.",
         "security": [
           {
             "BearerAuth": []
@@ -1042,7 +1054,7 @@
         ],
         "operationId": "savePreferences",
         "summary": "Replace preferences",
-        "description": "Send Selected, Theme and Real exactly once each, with this capitalization and an explicit true or false for Real. Missing, null, duplicate, incorrectly capitalized or extra fields return 400 without changing any settings. Preserve any settings you are not changing. The selected plan must be yours. There is no revision check.",
+        "description": "Bearer keys require `preferences:write`. Send Selected, Theme and Real exactly once each, with this capitalization and an explicit true or false for Real. Missing, null, duplicate, incorrectly capitalized or extra fields return 400 without changing any settings. Preserve any settings you are not changing. The selected plan must be yours. There is no revision check.",
         "security": [
           {
             "BearerAuth": []
@@ -1111,7 +1123,7 @@
         ],
         "operationId": "projectPlan",
         "summary": "Preview a projection",
-        "description": "Calculate a full plan without saving. ID and Revision are ignored. The example uses a one-year horizon with nominal values. Use real=true to report starting-year purchasing power.",
+        "description": "Bearer keys require `projections:run`. Calculate a full plan without saving. ID and Revision are ignored. The example uses a one-year horizon with nominal values. Use real=true to report starting-year purchasing power.",
         "security": [
           {
             "BearerAuth": []
@@ -1366,7 +1378,7 @@
       "BearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Personal API key from the API keys menu. HTTPS only. Do not combine with cookies or a view header."
+        "description": "Personal API key from the API keys menu. HTTPS only. Do not combine with cookies or a view header. Grants apply to the owner’s data only. The server checks the entire required set on every request."
       },
       "BrowserSession": {
         "type": "apiKey",
@@ -1760,7 +1772,8 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "Name"
+          "Name",
+          "Grants"
         ],
         "properties": {
           "Name": {
@@ -1768,6 +1781,24 @@
             "description": "Nonblank label trimmed on creation.",
             "pattern": "\\S",
             "maxLength": 80
+          },
+          "Grants": {
+            "type": "array",
+            "description": "Exact permissions. An empty array grants no access.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "plans:read",
+                "projections:run",
+                "plans:write",
+                "plans:delete",
+                "preferences:read",
+                "preferences:write"
+              ]
+            },
+            "uniqueItems": true,
+            "minItems": 0,
+            "maxItems": 6
           }
         }
       },
@@ -1778,7 +1809,8 @@
           "ID",
           "Name",
           "Masked",
-          "CreatedAt"
+          "CreatedAt",
+          "Grants"
         ],
         "properties": {
           "ID": {
@@ -1800,6 +1832,39 @@
             "type": "string",
             "format": "date-time",
             "description": "UTC timestamp."
+          },
+          "Grants": {
+            "type": "array",
+            "description": "Exact permissions. An empty array grants no access.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "plans:read",
+                "projections:run",
+                "plans:write",
+                "plans:delete",
+                "preferences:read",
+                "preferences:write"
+              ]
+            },
+            "uniqueItems": true,
+            "minItems": 0,
+            "maxItems": 6
+          },
+          "InvalidPermissions": {
+            "type": "boolean",
+            "const": true,
+            "description": "Only present for a damaged key. Grants is empty. Revoke this key."
+          }
+        },
+        "dependentSchemas": {
+          "InvalidPermissions": {
+            "properties": {
+              "Grants": {
+                "type": "array",
+                "maxItems": 0
+              }
+            }
           }
         }
       },
@@ -1811,7 +1876,8 @@
           "Name",
           "Masked",
           "CreatedAt",
-          "Secret"
+          "Secret",
+          "Grants"
         ],
         "properties": {
           "ID": {
@@ -1837,6 +1903,24 @@
           "Secret": {
             "type": "string",
             "description": "Shown only once. Keep private."
+          },
+          "Grants": {
+            "type": "array",
+            "description": "Exact permissions. An empty array grants no access.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "plans:read",
+                "projections:run",
+                "plans:write",
+                "plans:delete",
+                "preferences:read",
+                "preferences:write"
+              ]
+            },
+            "uniqueItems": true,
+            "minItems": 0,
+            "maxItems": 6
           }
         }
       },
@@ -2184,7 +2268,7 @@
         }
       },
       "Unauthorized": {
-        "description": "Invalid, expired, revoked, missing, unsupported or mixed credentials, or a missing or stale browser view.",
+        "description": "Invalid, expired, revoked, missing, unsupported or mixed credentials, or a missing or stale browser view. A key with damaged permissions cannot authenticate.",
         "content": {
           "text/plain": {
             "schema": {
@@ -2222,7 +2306,7 @@
         }
       },
       "Forbidden": {
-        "description": "Rejected host or origin, cross-site request, missing browser write Origin or a key on a browser-only route.",
+        "description": "Rejected host or origin, cross-site request, missing browser write Origin, a key on a browser-only route or insufficient API key permissions. Missing grants return plain text before resource lookup.",
         "headers": {
           "Cache-Control": {
             "schema": {

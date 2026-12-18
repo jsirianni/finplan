@@ -5,7 +5,7 @@
     ],
     "operationId": "listPlans",
     "summary": "List your plans",
-    "description": "Returns the owner’s plans sorted by name and then ID. Use an ID to read the complete plan.",
+    "description": "Bearer keys require `plans:read`. HEAD has the same requirements. Returns the owner’s plans sorted by name and then ID. Use an ID to read the complete plan.",
     "responses": {
       "200": {
         "description": "Plans and their latest revisions.",
@@ -65,7 +65,7 @@
     ],
     "operationId": "createPlan",
     "summary": "Create a plan",
-    "description": "Creates and selects a plan for the current calendar year at revision 1. Amounts start at zero, with one person aged 32, FI at 55, retirement at 67 and 3% earnings growth. One equity account starts with an 8% return. See Plan for the other initial values.",
+    "description": "Bearer keys require `plans:write` and `preferences:write`. Creates and selects a plan for the current calendar year at revision 1. Amounts start at zero, with one person aged 32, FI at 55, retirement at 67 and 3% earnings growth. One equity account starts with an 8% return. See Plan for the other initial values.",
     "requestBody": {
       "required": true,
       "content": {
@@ -161,7 +161,7 @@
     ],
     "operationId": "getPlan",
     "summary": "Read a plan",
-    "description": "Fetch the latest complete snapshot, including all people, assets and liabilities. Start every edit here.",
+    "description": "Bearer keys require `plans:read`. HEAD has the same requirements. Fetch the latest complete snapshot, including all people, assets and liabilities. Start every edit here.",
     "parameters": [
       {
         "name": "id",
@@ -255,7 +255,7 @@
     ],
     "operationId": "savePlan",
     "summary": "Replace a plan",
-    "description": "Send the entire getPlan result. Keep ID equal to the path id and keep Revision unchanged. Edit only intended fields. Preserve People, Assets, Liabilities, their ordering and all unrelated values. Every property must be present exactly once using the documented case, including fields on every person, asset and liability. Missing, duplicate, unknown or null fields return 400 without saving. Send explicit zeroes, false, or empty Assets and Liabilities arrays to clear values. A successful save increments Revision by one. On 409, fetch again, review concurrent changes and reapply only the intended edit.",
+    "description": "Bearer keys require `plans:write`. Send the entire getPlan result. Keep ID equal to the path id and keep Revision unchanged. Edit only intended fields. Preserve People, Assets, Liabilities, their ordering and all unrelated values. Every property must be present exactly once using the documented case, including fields on every person, asset and liability. Missing, duplicate, unknown or null fields return 400 without saving. Send explicit zeroes, false, or empty Assets and Liabilities arrays to clear values. A successful save increments Revision by one. On 409, fetch again, review concurrent changes and reapply only the intended edit. Validation leaves selection unchanged and returns no projection. Reading the latest plan separately requires `plans:read`.",
     "parameters": [
       {
         "name": "id",
@@ -428,7 +428,7 @@
     ],
     "operationId": "deletePlan",
     "summary": "Delete a plan",
-    "description": "Permanently removes this plan and all its inputs without checking Revision. Keep at least one plan. Deleting the active plan selects the first remaining plan in list order.",
+    "description": "Bearer keys require `plans:delete` and `preferences:write`. Permanently removes this plan and all its inputs without checking Revision. Keep at least one plan. Deleting the active plan selects the first remaining plan in list order. Both grants are required even if the plan is inactive.",
     "parameters": [
       {
         "name": "id",
@@ -482,7 +482,7 @@
     ],
     "operationId": "duplicatePlan",
     "summary": "Copy a plan",
-    "description": "Copies the latest stored inputs under a new ID and name, selects the copy and starts it at revision 1.",
+    "description": "Bearer keys require `plans:read` and `plans:write` and `preferences:write`. Copies the latest stored inputs under a new ID and name, selects the copy and starts it at revision 1.",
     "parameters": [
       {
         "name": "id",
@@ -603,7 +603,7 @@
     ],
     "operationId": "getPreferences",
     "summary": "Read preferences",
-    "description": "Get the owner’s active plan ID and display settings.",
+    "description": "Bearer keys require `preferences:read`. HEAD has the same requirements. Get the owner’s active plan ID and display settings.",
     "responses": {
       "200": {
         "description": "Current selection and display settings.",
@@ -640,7 +640,7 @@
     ],
     "operationId": "savePreferences",
     "summary": "Replace preferences",
-    "description": "Send Selected, Theme and Real exactly once each, with this capitalization and an explicit true or false for Real. Missing, null, duplicate, incorrectly capitalized or extra fields return 400 without changing any settings. Preserve any settings you are not changing. The selected plan must be yours. There is no revision check.",
+    "description": "Bearer keys require `preferences:write`. Send Selected, Theme and Real exactly once each, with this capitalization and an explicit true or false for Real. Missing, null, duplicate, incorrectly capitalized or extra fields return 400 without changing any settings. Preserve any settings you are not changing. The selected plan must be yours. There is no revision check.",
     "requestBody": {
       "required": true,
       "content": {
@@ -698,7 +698,7 @@
     ],
     "operationId": "projectPlan",
     "summary": "Preview a projection",
-    "description": "Calculate a full plan without saving. ID and Revision are ignored. The example uses a one-year horizon with nominal values. Use real=true to report starting-year purchasing power.",
+    "description": "Bearer keys require `projections:run`. Calculate a full plan without saving. ID and Revision are ignored. The example uses a one-year horizon with nominal values. Use real=true to report starting-year purchasing power.",
     "parameters": [
       {
         "name": "real",
@@ -794,7 +794,7 @@
     ],
     "operationId": "estimateBenefit",
     "summary": "Estimate Social Security",
-    "description": "Estimate annual income from earnings, years worked and claiming age. No saved plan is required.",
+    "description": "Bearer keys require `projections:run`. HEAD has the same requirements. Estimate annual income from earnings, years worked and claiming age. No saved plan is required.",
     "parameters": [
       {
         "name": "earnings",
@@ -932,7 +932,7 @@
     ],
     "operationId": "listApiKeys",
     "summary": "List API keys",
-    "description": "HTTPS browser session only. Returns active keys for the signed-in owner, newest first. Secrets cannot be recovered.",
+    "description": "HTTPS browser session only. Returns active keys for the signed-in owner, newest first. Secrets cannot be recovered. Grants are in canonical order. A damaged key has InvalidPermissions set to true and an empty Grants array. Revoke it by ID.",
     "responses": {
       "200": {
         "description": "Public metadata, empty array when no keys exist.",
@@ -948,9 +948,13 @@
             "example": [
               {
                 "ID": "demo1234-key",
-                "Name": "Scenario import",
+                "Name": "Scenario review",
                 "Masked": "fp_demo1234…",
-                "CreatedAt": "2027-01-10T17:15:00Z"
+                "CreatedAt": "2027-01-10T17:15:00Z",
+                "Grants": [
+                  "plans:read",
+                  "projections:run"
+                ]
               }
             ]
           }
@@ -993,7 +997,7 @@
     ],
     "operationId": "createApiKey",
     "summary": "Create an API key",
-    "description": "HTTPS browser session only. Choose a descriptive label of 1–80 characters after trimming, without control characters. Store the secret securely now. Each key gives full read, write and delete access to the owner’s data.",
+    "description": "HTTPS browser session only. Choose a descriptive label of 1–80 characters after trimming, without control characters. Store the secret securely now. Send exactly Name and Grants once each in a single UTF-8 JSON object without a query string. Grants is required. Use exact, distinct grant strings. Omitted, null, duplicate, unknown, case-variant and malformed values return 400. The Analyze example allows reads and calculations only. An explicit empty array uses a key slot and allows no operations. No grants are implied.",
     "requestBody": {
       "required": true,
       "content": {
@@ -1002,7 +1006,11 @@
             "$ref": "#/components/schemas/KeyName"
           },
           "example": {
-            "Name": "Scenario import"
+            "Name": "Scenario review",
+            "Grants": [
+              "plans:read",
+              "projections:run"
+            ]
           }
         }
       }
@@ -1017,10 +1025,14 @@
             },
             "example": {
               "ID": "demo1234-key",
-              "Name": "Scenario import",
+              "Name": "Scenario review",
               "Masked": "fp_demo1234…",
               "CreatedAt": "2027-01-10T17:15:00Z",
-              "Secret": "fp_demo1234_fictional-example-only"
+              "Secret": "fp_demo1234_fictional-example-only",
+              "Grants": [
+                "plans:read",
+                "projections:run"
+              ]
             }
           }
         }

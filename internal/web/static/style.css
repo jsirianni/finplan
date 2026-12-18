@@ -215,8 +215,18 @@ dialog h2{overflow-wrap:anywhere}
 #keys{width:min(480px,92vw)}
 #keys .row{justify-content:space-between}
 #keys p{margin:8px 0 18px}
-#key-form{align-items:end}
-#key-form label{flex:1}
+#key-form{gap:14px}
+#key-form fieldset{margin:0;min-width:0;border:1px solid var(--border);border-radius:10px;padding:4px 12px 8px}
+#key-form legend,#key-form strong{font-size:13px;font-weight:650}
+#key-form strong{display:block;border-top:1px solid var(--line);margin:6px 0;padding-top:10px}
+#key-form fieldset label{display:flex;align-items:center;gap:10px;padding:7px 0;color:var(--text);font-size:13px;cursor:pointer}
+#key-form input[type=checkbox]{flex:none}
+#key-access{border-radius:10px;background:var(--tint);padding:12px;font-size:13px}
+#key-access small{margin-top:6px;color:var(--text)}
+#keys #key-error:empty{margin:12px 0}
+#key-list li>div{min-width:0}
+#key-list small{margin-top:3px}
+@media(max-width:440px){#keys{padding:16px}#key-form .row{flex-wrap:wrap}}
 #disclosure{padding:14px;background:var(--tint);border-radius:10px}
 #secret{display:block;overflow-wrap:anywhere;user-select:all;margin-bottom:14px}
 #key-list{margin:0;padding:0}

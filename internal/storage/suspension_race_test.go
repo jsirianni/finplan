@@ -113,7 +113,7 @@ func testIssueAndSuspend(t *testing.T, issuer *Store, open func() *Store, issueF
 	authorize := func() error { return nil }
 	issue := func(owner *Store) string {
 		t.Helper()
-		_, secret, err := owner.CreateAPIKey(ctx, "Integration", authorize)
+		_, secret, err := owner.CreateAPIKey(ctx, "Integration", PlansRead, authorize)
 		if err != nil || secret == "" {
 			t.Fatal("expected a successful issuance")
 		}
@@ -149,7 +149,7 @@ func testIssueAndSuspend(t *testing.T, issuer *Store, open func() *Store, issueF
 		}
 	}
 	if issueFirst {
-		_, secret, err := alice.CreateAPIKey(ctx, "Concurrent", func() error {
+		_, secret, err := alice.CreateAPIKey(ctx, "Concurrent", PlansRead, func() error {
 			return overlap(admin, func(otherPool *Store) error {
 				return otherPool.SetSuspended(ctx, "test", "issuer", "alice", true)
 			})
@@ -166,7 +166,7 @@ func testIssueAndSuspend(t *testing.T, issuer *Store, open func() *Store, issueF
 				return err
 			}
 			return overlap(alice, func(otherPool *Store) error {
-				_, secret, err := otherPool.CreateAPIKey(ctx, "Concurrent", authorize)
+				_, secret, err := otherPool.CreateAPIKey(ctx, "Concurrent", PlansRead, authorize)
 				if secret != "" {
 					return errors.New("stale issuer received a secret")
 				}
@@ -180,7 +180,7 @@ func testIssueAndSuspend(t *testing.T, issuer *Store, open func() *Store, issueF
 		t.Helper()
 		expect(t, alice.CheckAccess(ctx), ErrAccessRevoked)
 		for _, secret := range old {
-			_, err := admin.ForAPIKey(ctx, secret)
+			_, _, err := admin.ForAPIKey(ctx, secret)
 			expect(t, err, ErrAPIKeyNotFound)
 		}
 		keys, err := alice.APIKeys(ctx)
@@ -188,7 +188,7 @@ func testIssueAndSuspend(t *testing.T, issuer *Store, open func() *Store, issueF
 		if len(keys) != 0 {
 			t.Fatal("suspension retained active keys")
 		}
-		unaffected, err := admin.ForAPIKey(ctx, other)
+		unaffected, _, err := admin.ForAPIKey(ctx, other)
 		check(t, err)
 		if unaffected.owner != bob.owner {
 			t.Fatal("wrong owner for unaffected key")
@@ -199,14 +199,14 @@ func testIssueAndSuspend(t *testing.T, issuer *Store, open func() *Store, issueF
 	check(t, admin.Close())
 	admin = open()
 	checkRevoked()
-	_, secret, err := alice.CreateAPIKey(ctx, "Stale", authorize)
+	_, secret, err := alice.CreateAPIKey(ctx, "Stale", PlansRead, authorize)
 	expect(t, err, ErrAccessRevoked)
 	if secret != "" {
 		t.Fatal("stale owner issued a key after re-enabling")
 	}
 	fresh, err := admin.ForIdentity(ctx, "test", "issuer", "alice")
 	check(t, err)
-	replacement, err := issuer.ForAPIKey(ctx, issue(fresh))
+	replacement, _, err := issuer.ForAPIKey(ctx, issue(fresh))
 	check(t, err)
 	if replacement.owner != alice.owner || prefs(t, replacement) != settings {
 		t.Fatal("wrong owner or lost settings after fresh login")

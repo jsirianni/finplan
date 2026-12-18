@@ -80,7 +80,12 @@ test('named API keys show the secret once and revoke independently', async ({ pa
   const open = async () => {
     await page.locator('#manage summary').click()
     await page.getByRole('button', { name: 'API keys' }).click()
-    await expect(dialog).toContainText('full access to your financial data')
+    await expect(dialog).toContainText('all your current and future plans')
+    await expect(dialog.locator('input:checked')).toHaveCount(2)
+    await expect(dialog.getByLabel('Read plans')).toBeChecked()
+    await expect(dialog.getByLabel('Run projections')).toBeChecked()
+    await expect(dialog.locator('#create-key')).toBeDisabled()
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   }
   const create = async name => {
     await dialog.getByLabel('Key name').fill(name)
@@ -91,9 +96,52 @@ test('named API keys show the secret once and revoke independently', async ({ pa
     return secret
   }
   await open()
+  const submitted = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/api/v1/api-keys'))
   const first = await create('Agent <one>')
+  expect((await submitted).postDataJSON()).toEqual({ Name: 'Agent <one>', Grants: ['plans:read', 'projections:run'] })
+  const api = url + '/api/v1/'
+  const session = await (await page.request.get(api + 'session')).json()
+  const view = { 'X-Finplan-View': session.View }
+  const read = async path => (await page.request.get(api + path, { headers: view })).json()
+  const plans = await read('plans'), prefs = await read('preferences')
+  const path = 'plans/' + prefs.Selected
+  const plan = await read(path)
+  const tool = await playwright.request.newContext({ ignoreHTTPSErrors: true, extraHTTPHeaders: { Authorization: 'Bearer ' + first } })
+  try {
+    expect(await (await tool.get(api + 'plans')).json()).toEqual(plans)
+    expect(await (await tool.get(api + path)).json()).toEqual(plan)
+    const changed = { ...plan, Spending: plan.Spending + 100 }
+    expect((await tool.post(api + 'project?real=true', { data: changed })).status()).toBe(200)
+    expect((await tool.get(api + 'benefit?age=67&years=30&earnings=5000000')).status()).toBe(200)
+    for (const [method, route, data] of [
+      ['PUT', path, changed], ['DELETE', path], ['POST', 'plans', { Name: 'New' }],
+      ['POST', path + '/duplicate', { Name: 'Copy' }], ['GET', 'preferences'],
+      ['PUT', 'preferences', { ...prefs, Real: !prefs.Real }]
+    ]) {
+      const response = await tool.fetch(api + route, { method, data })
+      expect(response.status()).toBe(403)
+    }
+    expect(await read('plans')).toEqual(plans)
+    expect(await read(path)).toEqual(plan)
+    expect(await read('preferences')).toEqual(prefs)
+  } finally {
+    await tool.dispose()
+  }
   await dialog.getByRole('button', { name: 'I saved it' }).click()
   await expect(page.locator('#secret')).toBeEmpty()
+  await dialog.getByLabel('Key name').fill('Import')
+  await dialog.getByLabel('Read plans').uncheck()
+  await dialog.getByLabel('Run projections').uncheck()
+  await expect(dialog.locator('#create-key')).toBeDisabled()
+  await dialog.getByLabel('Delete plans').check()
+  await expect(dialog).toContainText('No operations allowed')
+  await expect(dialog).toContainText('Deleting also requires changing preferences')
+  await dialog.getByRole('button', { name: 'Reset to Analyze' }).click()
+  await expect(dialog.getByLabel('Delete plans')).not.toBeChecked()
+  await dialog.getByLabel('Run projections').uncheck()
+  await dialog.getByLabel('Write plans').check()
+  await expect(dialog).toContainText('Saving can replace all inputs')
+  await expect(dialog).toContainText('Creating a plan also requires changing preferences')
   const second = await create('Import')
   await page.keyboard.press('Escape')
   await expect(page.locator('#secret')).toBeEmpty()
@@ -103,6 +151,10 @@ test('named API keys show the secret once and revoke independently', async ({ pa
   const agent = rows.filter({ hasText: 'Agent <one>' })
   await expect(agent).toContainText(first.slice(0, 11) + '…')
   await expect(agent).toContainText('Created')
+  await expect(agent).toContainText('plans:read · projections:run')
+  await expect(agent.locator('one')).toHaveCount(0)
+  await expect(rows.filter({ hasText: 'Import' })).toContainText('plans:read · plans:write')
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await expect(page.locator('#secret')).toBeEmpty()
   page.once('dialog', d => d.accept())
   await agent.getByRole('button', { name: 'Revoke' }).click()
@@ -117,4 +169,36 @@ test('named API keys show the secret once and revoke independently', async ({ pa
   } finally {
     await client.dispose()
   }
+})
+
+test('key errors preserve the requested grants and damaged keys remain revocable', async ({ page, url }) => {
+  await page.goto(url)
+  await signIn(page, 'alice')
+  const dialog = page.locator('#keys')
+  const requests = []
+  const fixture = { ID: 'damaged', Name: 'Broken', Masked: 'fp_damaged…', CreatedAt: '2026-06-01T00:00:00Z' }
+  await page.route('**/api/v1/api-keys', route => {
+    const request = route.request()
+    if (request.method() === 'GET') return route.fulfill({ json: [
+      { ...fixture, Grants: [], InvalidPermissions: true },
+      { ...fixture, ID: 'unavailable', Name: 'Unknown' }
+    ] })
+    requests.push(request.postDataJSON())
+    return route.fulfill({ status: 409, json: { error: 'Key limit reached' } })
+  })
+  await page.route('**/api/v1/api-keys/damaged', route => route.fulfill({ status: 204 }))
+  await page.locator('#manage summary').click()
+  await page.locator('#manage-keys').click()
+  await expect(dialog).toContainText('Invalid permissions')
+  await expect(dialog).toContainText('Permissions unavailable')
+  page.once('dialog', d => d.accept())
+  await dialog.getByRole('listitem').filter({ hasText: 'Broken' }).getByRole('button', { name: 'Revoke' }).click()
+  await expect(dialog.getByRole('listitem')).toHaveCount(1)
+  await dialog.getByLabel('Key name').fill('Read only')
+  await dialog.getByLabel('Run projections').uncheck()
+  await dialog.locator('#create-key').click()
+  await expect(dialog.locator('#key-error')).toHaveText('Key limit reached')
+  await expect(dialog.locator('#secret')).toBeEmpty()
+  await expect(dialog.getByLabel('Run projections')).not.toBeChecked()
+  expect(requests).toEqual([{ Name: 'Read only', Grants: ['plans:read'] }])
 })

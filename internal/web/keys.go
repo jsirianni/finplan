@@ -2,10 +2,12 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"finplan/internal/storage"
 )
@@ -20,9 +22,25 @@ func (h *hosted) keyRoutes(mux routeRegistrar, owner *storage.Store, token strin
 		if err != nil {
 			return nil, err
 		}
-		return owner.APIKeysPage(r.Context(), offset)
+		keys, err := owner.APIKeysPage(r.Context(), offset)
+		result := make([]keyMetadata, len(keys))
+		for i, key := range keys {
+			result[i] = publicKey(key)
+		}
+		return result, err
 	}))
-	mux.HandleFunc("POST "+path, body(func(r *http.Request, input struct{ Name string }) (any, error) {
+	mux.HandleFunc("POST "+path, body(func(r *http.Request, raw json.RawMessage) (any, error) {
+		var input struct {
+			Name   string
+			Grants []string
+		}
+		if r.URL.RawQuery != "" || r.URL.ForceQuery || !utf8.Valid(raw) || !decodeReplacement(raw, &input) {
+			return nil, storage.ErrInvalid
+		}
+		grants, err := parseGrants(input.Grants)
+		if err != nil {
+			return nil, err
+		}
 		// Register after decoding. Removal prevents further registrations,
 		// and logout/replacement wait only on this session, outside h.mu.
 		h.mu.Lock()
@@ -34,7 +52,7 @@ func (h *hosted) keyRoutes(mux routeRegistrar, owner *storage.Store, token strin
 		current.issuing.Add(1)
 		h.mu.Unlock()
 		defer current.issuing.Done()
-		meta, secret, err := owner.CreateAPIKey(r.Context(), input.Name, func() error {
+		meta, secret, err := owner.CreateAPIKey(r.Context(), input.Name, grants, func() error {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			if _, ok := h.sessions[token]; !ok || !h.now().Before(current.expires) {
@@ -43,9 +61,9 @@ func (h *hosted) keyRoutes(mux routeRegistrar, owner *storage.Store, token strin
 			return nil
 		})
 		return struct {
-			storage.APIKey
+			keyMetadata
 			Secret string
-		}{meta, secret}, err
+		}{publicKey(meta), secret}, err
 	}))
 	mux.HandleFunc("DELETE "+path+"/{id}", endpoint(func(r *http.Request) (any, error) {
 		return nil, owner.RevokeAPIKey(r.Context(), r.PathValue("id"))
@@ -63,7 +81,7 @@ func (h *hosted) bearer(w http.ResponseWriter, r *http.Request, auth []string) {
 	// Leave the data endpoint its own 25s budget within the 30s server deadline.
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
-	owner, err := h.store.ForAPIKey(ctx, secret)
+	owner, grants, err := h.store.ForAPIKey(ctx, secret)
 	if errors.Is(err, storage.ErrAPIKeyNotFound) {
 		http.Error(w, "invalid API key", http.StatusUnauthorized)
 		return
@@ -73,7 +91,7 @@ func (h *hosted) bearer(w http.ResponseWriter, r *http.Request, auth []string) {
 		return
 	}
 	mux := http.NewServeMux()
-	dataRoutes(mux, owner)
+	dataRoutes(bearerRoutes{mux, grants}, owner)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "API keys only authorize data endpoints", http.StatusForbidden)
 	})

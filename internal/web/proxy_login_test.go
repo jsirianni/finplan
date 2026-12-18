@@ -111,7 +111,11 @@ func TestHostedBehindTLSProxy(t *testing.T) {
 	}
 	write := func(path, origin string, status int, result any) {
 		t.Helper()
-		r := request("POST", edge.URL+base+path, `{"Name":"Proxy test"}`)
+		payload := `{"Name":"Proxy test"}`
+		if path == "api-keys" {
+			payload = `{"Name":"Proxy test","Grants":["plans:read"]}`
+		}
+		r := request("POST", edge.URL+base+path, payload)
 		r.Header.Set("Origin", origin)
 		r.Header.Set("X-Finplan-View", info.View)
 		send(browser, r, status, result)

@@ -65,7 +65,7 @@ The database connection does not change HTTP access. Both drivers support [local
 
 ## Initialization and upgrades
 
-**Pre-GA cutover.** This release replaces the previous migration history. For a pre-Goose installation, stop Finplan, preserve the old database and choose a new SQLite file with `--database-path` or an empty PostgreSQL schema with `search_path`. Finplan never converts or clears old tables. Conflicting tables prevent startup. To inspect old data, use the previous binary with a separate copy. Switching drivers does not transfer data.
+**Pre-GA development.** Start with a fresh SQLite file or empty PostgreSQL schema for scoped API keys. For a disposable SQLite database, stop the server and choose a new filename with `--database-path`. For PostgreSQL, create an empty schema owned by the test role and point `search_path` at it. Finplan never clears existing data automatically.
 
 The server and owner commands use the same embedded Goose migrations. Goose records applied versions in `goose_db_version` in the selected database or schema. No external migration command is required. Finplan takes a lock before reading the version and holds it through migrations and local owner initialization, even when no changes are pending. A waiting instance checks the version after acquiring the lock. Finplan refuses a newer schema and never falls back to another database driver.
 
@@ -78,7 +78,7 @@ Each forward migration commits independently. Finplan then creates the local own
 
 Back up the database before upgrading. If a migration fails, its changes roll back and previously committed versions remain. Fix the conflict or permissions and restart. If initial owner creation fails, restart after correcting the cause to retry that transaction. Startup stops before serving requests on either failure.
 
-For rollback, stop all instances and restore the pre-upgrade backup with the matching binary. Finplan does not run down migrations. Review [owner suspensions](AUTHENTICATION.md#suspend-or-restore-a-hosted-owner) and revoked API keys before reopening access. A backup can restore access that was revoked later. Both drivers store only a SHA-256 verifier of each random key, its ID, owner, name and creation time.
+For rollback, stop all instances and restore the pre-upgrade backup with the matching binary. Finplan does not run down migrations. Review [owner suspensions](AUTHENTICATION.md#suspend-or-restore-a-hosted-owner) and revoked API keys before reopening access. A backup can restore access that was revoked later. Both drivers store only a SHA-256 verifier of each random key, its ID, owner, name, creation time and checked grant code. The code repeats the six permission bits in both bytes. The database checks the encoding on writes. Authentication rejects an invalid code and the owner can still revoke that key.
 
 ### Adding a migration
 

@@ -3,7 +3,7 @@
   "info": {
     "title": "Finplan API",
     "version": "1.0.0",
-    "description": "[Download the OpenAPI document](/openapi.json) without cookies or credentials. All examples are fictional.\n\n### Using a personal key\nSign in with Google on an HTTPS deployment. Open **… → API keys**, create a named key and store its secret immediately. Each key can read, change and delete its owner’s financial data. Use only the data operations under Plans, Preferences and Calculations. Send `Authorization: Bearer <secret>` on each request, without cookies or a view header. Never include a key in a URL. Revoke it from the same menu.\n\nWith Node.js 24 and the Finplan source, set `FINPLAN_SERVER_PUBLIC_URL` to your HTTPS origin without a trailing slash and load `FINPLAN_API_KEY` from a secret store. Run `node scripts/add-asset.mjs` to list plans. Set `FINPLAN_PLAN_ID` to a disposable plan and run again to add and verify $100 of cash.\n\n### Browser sessions\nUse the same origin. After Google sign-in, call getSession with the session cookie. Send the returned View as `X-Finplan-View` with the cookie for every other API request. Browser writes require the matching Origin. Session and API key management reject bearer keys. The default local installation needs no authentication for data or getSession. Logout and key management are unavailable locally.\n\n### Request conventions\nSend a single JSON object of at most 1 MiB for operations with a request body. Unknown fields are rejected. Use integer USD cents and basis points (100 = 1%). PUT replaces the complete resource. Validate the response status before decoding JSON. Authentication and origin errors before dispatch are plain text. If authorization ends during key creation, the 401 response is JSON. Check Content-Type before reading the error. Missing or invalid credentials return 401. A forbidden request returns 403. Another owner's plan or key is indistinguishable from a missing one (404)."
+    "description": "[Download the OpenAPI document](/openapi.json) without cookies or credentials. All examples are fictional.\n\n### Using a personal key\nSign in with Google on an HTTPS deployment. Open **… → API keys**, create a named key and store its secret immediately. Analyze grants only `plans:read` and `projections:run`. Choose additional permissions explicitly. Each operation lists all required grants. HEAD uses the corresponding GET permissions. Use only the data operations under Plans, Preferences and Calculations. Send `Authorization: Bearer <secret>` on each request, without cookies or a view header. Never include a key in a URL. Revoke it from the same menu.\n\nWith Node.js 24 and the Finplan source, set `FINPLAN_SERVER_PUBLIC_URL` to your HTTPS origin without a trailing slash and load `FINPLAN_API_KEY` from a secret store. Use a key with `plans:read` and `plans:write`. Run `node scripts/add-asset.mjs` to list plans. Set `FINPLAN_PLAN_ID` to a disposable plan and run again to add and verify $100 of cash.\n\n### Browser sessions\nUse the same origin. After Google sign-in, call getSession with the session cookie. Send the returned View as `X-Finplan-View` with the cookie for every other API request. Browser writes require the matching Origin. Session and API key management reject bearer keys. The default local installation needs no authentication for data or getSession. Logout and key management are unavailable locally.\n\n### Request conventions\nSend a single JSON object of at most 1 MiB for operations with a request body. Unknown fields are rejected. Use integer USD cents and basis points (100 = 1%). PUT replaces the complete resource. Validate the response status before decoding JSON. Authentication and origin errors before dispatch are plain text. If authorization ends during key creation, the 401 response is JSON. Check Content-Type before reading the error. Missing or invalid credentials return 401. Insufficient grants return 403 before input validation or resource lookup. Another owner's plan or key is indistinguishable from a missing one (404)."
   },
   "servers": [
     {
@@ -15,7 +15,7 @@
       "BearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Personal API key from the API keys menu. HTTPS only. Do not combine with cookies or a view header."
+        "description": "Personal API key from the API keys menu. HTTPS only. Do not combine with cookies or a view header. Grants apply to the owner’s data only. The server checks the entire required set on every request."
       },
       "BrowserSession": {
         "type": "apiKey",
@@ -409,7 +409,8 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "Name"
+          "Name",
+          "Grants"
         ],
         "properties": {
           "Name": {
@@ -417,6 +418,24 @@
             "description": "Nonblank label trimmed on creation.",
             "pattern": "\\S",
             "maxLength": 80
+          },
+          "Grants": {
+            "type": "array",
+            "description": "Exact permissions. An empty array grants no access.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "plans:read",
+                "projections:run",
+                "plans:write",
+                "plans:delete",
+                "preferences:read",
+                "preferences:write"
+              ]
+            },
+            "uniqueItems": true,
+            "minItems": 0,
+            "maxItems": 6
           }
         }
       },
@@ -427,7 +446,8 @@
           "ID",
           "Name",
           "Masked",
-          "CreatedAt"
+          "CreatedAt",
+          "Grants"
         ],
         "properties": {
           "ID": {
@@ -449,6 +469,36 @@
             "type": "string",
             "format": "date-time",
             "description": "UTC timestamp."
+          },
+          "Grants": {
+            "type": "array",
+            "description": "Exact permissions. An empty array grants no access.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "plans:read",
+                "projections:run",
+                "plans:write",
+                "plans:delete",
+                "preferences:read",
+                "preferences:write"
+              ]
+            },
+            "uniqueItems": true,
+            "minItems": 0,
+            "maxItems": 6
+          },
+          "InvalidPermissions": {
+            "type": "boolean",
+            "const": true,
+            "description": "Only present for a damaged key. Grants is empty. Revoke this key."
+          }
+        },
+        "dependentSchemas": {
+          "InvalidPermissions": {
+            "properties": {
+              "Grants": { "type": "array", "maxItems": 0 }
+            }
           }
         }
       },
@@ -460,7 +510,8 @@
           "Name",
           "Masked",
           "CreatedAt",
-          "Secret"
+          "Secret",
+          "Grants"
         ],
         "properties": {
           "ID": {
@@ -486,6 +537,24 @@
           "Secret": {
             "type": "string",
             "description": "Shown only once. Keep private."
+          },
+          "Grants": {
+            "type": "array",
+            "description": "Exact permissions. An empty array grants no access.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "plans:read",
+                "projections:run",
+                "plans:write",
+                "plans:delete",
+                "preferences:read",
+                "preferences:write"
+              ]
+            },
+            "uniqueItems": true,
+            "minItems": 0,
+            "maxItems": 6
           }
         }
       },
@@ -833,7 +902,7 @@
         }
       },
       "Unauthorized": {
-        "description": "Invalid, expired, revoked, missing, unsupported or mixed credentials, or a missing or stale browser view.",
+        "description": "Invalid, expired, revoked, missing, unsupported or mixed credentials, or a missing or stale browser view. A key with damaged permissions cannot authenticate.",
         "content": {
           "text/plain": {
             "schema": {
@@ -860,7 +929,7 @@
         }
       },
       "Forbidden": {
-        "description": "Rejected host or origin, cross-site request, missing browser write Origin or a key on a browser-only route.",
+        "description": "Rejected host or origin, cross-site request, missing browser write Origin, a key on a browser-only route or insufficient API key permissions. Missing grants return plain text before resource lookup.",
         "headers": {
           "Cache-Control": { "schema": { "type": "string", "const": "no-store" } }
         },

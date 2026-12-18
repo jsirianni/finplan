@@ -16,19 +16,50 @@ import (
 // ErrAPIKeyNotFound covers revoked, unknown and other owners' keys.
 var ErrAPIKeyNotFound = errors.New("API key not found")
 
+// GrantSet contains the individual permissions of an API key.
+type GrantSet uint8
+
+// These bits are persisted. Keep their meanings fixed.
+const (
+	PlansRead        GrantSet = 1
+	ProjectionsRun   GrantSet = 2
+	PlansWrite       GrantSet = 4
+	PlansDelete      GrantSet = 8
+	PreferencesRead  GrantSet = 16
+	PreferencesWrite GrantSet = 32
+	knownGrants               = PlansRead | ProjectionsRun | PlansWrite | PlansDelete | PreferencesRead | PreferencesWrite
+)
+
+// Valid reports whether every bit is defined. Zero grants no access.
+func (g GrantSet) Valid() bool { return g&^knownGrants == 0 }
+
+// Repeat the mask in both bytes so even a single flipped bit invalidates it.
+func (g GrantSet) code() int64 { return int64(g) * 257 }
+
+func decodeGrants(raw any) (GrantSet, bool) {
+	code, ok := raw.(int64)
+	mask := code & int64(knownGrants)
+	if !ok || code != mask*257 {
+		return 0, false
+	}
+	return GrantSet(mask), true
+}
+
 // APIKey contains only public metadata. The prefix identifies the key in a
 // secret manager without revealing any of the random credential material.
 type APIKey struct {
-	ID, Name, Masked string
-	CreatedAt        time.Time
+	ID, Name, Masked   string
+	CreatedAt          time.Time
+	Grants             GrantSet `json:"-"`
+	InvalidPermissions bool     `json:"-"`
 }
 
 func keyPrefix(id string) string {
 	return "fp_" + id[:min(8, len(id))]
 }
 
-func keyInfo(id, name string, created int64) APIKey {
-	return APIKey{ID: id, Name: name, Masked: keyPrefix(id) + "…", CreatedAt: time.UnixMilli(created).UTC()}
+func keyInfo(id, name string, created int64, grants GrantSet) APIKey {
+	return APIKey{Grants: grants, ID: id, Name: name, Masked: keyPrefix(id) + "…", CreatedAt: time.UnixMilli(created).UTC()}
 }
 
 func verifier(secret string) string {
@@ -37,7 +68,10 @@ func verifier(secret string) string {
 
 // CreateAPIKey returns the secret once. Only its SHA-256 digest goes to SQL.
 // authorize checks the issuing session immediately before commit.
-func (s *Store) CreateAPIKey(ctx context.Context, name string, authorize func() error) (APIKey, string, error) {
+func (s *Store) CreateAPIKey(ctx context.Context, name string, grants GrantSet, authorize func() error) (APIKey, string, error) {
+	if !grants.Valid() {
+		return APIKey{}, "", ErrInvalid
+	}
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > 80 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		return APIKey{}, "", fmt.Errorf("%w: enter a key name of 1–80 printable characters", ErrInvalid)
@@ -64,7 +98,7 @@ func (s *Store) CreateAPIKey(ctx context.Context, name string, authorize func() 
 				return ErrKeyLimit
 			}
 		}
-		_, err := tx.ExecContext(ctx, "INSERT INTO api_keys (id,owner_id,name,created_at,verifier) VALUES ($1,$2,$3,$4,$5)", id, s.owner, name, created, verifier(secret))
+		_, err := tx.ExecContext(ctx, "INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ($1,$2,$3,$4,$5,$6)", id, s.owner, name, created, verifier(secret), grants.code())
 		if err != nil {
 			return err
 		}
@@ -73,7 +107,7 @@ func (s *Store) CreateAPIKey(ctx context.Context, name string, authorize func() 
 	if err != nil {
 		return APIKey{}, "", err
 	}
-	return keyInfo(id, name, created), secret, nil
+	return keyInfo(id, name, created, grants), secret, nil
 }
 
 // APIKeys returns the first page of this owner's keys.
@@ -83,7 +117,7 @@ func (s *Store) APIKeys(ctx context.Context) ([]APIKey, error) {
 
 // APIKeysPage returns at most PageSize active keys, newest first.
 func (s *Store) APIKeysPage(ctx context.Context, offset int) ([]APIKey, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id,name,created_at FROM api_keys WHERE owner_id=$1 ORDER BY created_at DESC,id LIMIT $2 OFFSET $3", s.owner, PageSize, offset)
+	rows, err := s.db.QueryContext(ctx, "SELECT id,name,created_at,grant_code FROM api_keys WHERE owner_id=$1 ORDER BY created_at DESC,id LIMIT $2 OFFSET $3", s.owner, PageSize, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -92,10 +126,14 @@ func (s *Store) APIKeysPage(ctx context.Context, offset int) ([]APIKey, error) {
 	for rows.Next() {
 		var id, name string
 		var created int64
-		if err := rows.Scan(&id, &name, &created); err != nil {
+		var code any
+		if err := rows.Scan(&id, &name, &created, &code); err != nil {
 			return nil, err
 		}
-		keys = append(keys, keyInfo(id, name, created))
+		grants, valid := decodeGrants(code)
+		key := keyInfo(id, name, created, grants)
+		key.InvalidPermissions = !valid
+		keys = append(keys, key)
 	}
 	return keys, rows.Err()
 }
@@ -110,15 +148,20 @@ func (s *Store) RevokeAPIKey(ctx context.Context, id string) error {
 }
 
 // ForAPIKey resolves the owner on every request, without a credential cache.
-func (s *Store) ForAPIKey(ctx context.Context, secret string) (*Store, error) {
+func (s *Store) ForAPIKey(ctx context.Context, secret string) (*Store, GrantSet, error) {
+	var code any
 	scoped := &Store{db: s.db, limits: s.limits}
-	err := s.db.QueryRowContext(ctx, `SELECT u.id,u.auth_version FROM api_keys k JOIN users u ON k.owner_id=u.id
-        WHERE k.verifier=$1 AND NOT u.suspended`, verifier(secret)).Scan(&scoped.owner, &scoped.authVersion)
+	err := s.db.QueryRowContext(ctx, `SELECT u.id,u.auth_version,k.grant_code FROM api_keys k JOIN users u ON k.owner_id=u.id
+        WHERE k.verifier=$1 AND NOT u.suspended`, verifier(secret)).Scan(&scoped.owner, &scoped.authVersion, &code)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrAPIKeyNotFound
+		return nil, 0, ErrAPIKeyNotFound
 	}
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return scoped, nil
+	grants, valid := decodeGrants(code)
+	if !valid {
+		return nil, 0, ErrAPIKeyNotFound
+	}
+	return scoped, grants, nil
 }

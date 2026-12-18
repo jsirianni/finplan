@@ -87,7 +87,7 @@ func TestKeyCreationErrorContract(t *testing.T) {
 					closeDB()
 				}
 			})
-			r := httptest.NewRequest("POST", origin+path, pendingKeyBody{strings.NewReader(`{"Name":"Pending"}`), onRead})
+			r := httptest.NewRequest("POST", origin+path, pendingKeyBody{strings.NewReader(`{"Name":"Pending","Grants":["plans:read"]}`), onRead})
 			r.AddCookie(c.cookie)
 			r.Header.Set("Origin", origin)
 			r.Header.Set("X-Finplan-View", c.view)
@@ -136,12 +136,14 @@ func TestKeyCreationErrorContract(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer reopened.Close()
-			owner, err := reopened.ForAPIKey(t.Context(), existing.Secret)
+			owner, grants, err := reopened.ForAPIKey(t.Context(), existing.Secret)
 			if err != nil {
 				t.Fatal("original key was lost")
 			}
 			keys, err := owner.APIKeys(t.Context())
-			if err != nil || len(keys) != 1 || keys[0] != existing.APIKey {
+			if err != nil || len(keys) != 1 || grants != 63 || keys[0] != (storage.APIKey{
+				ID: existing.ID, Name: existing.Name, Masked: existing.Masked, CreatedAt: existing.CreatedAt, Grants: 63,
+			}) {
 				t.Fatal("rejected creation changed the stored keys")
 			}
 		})

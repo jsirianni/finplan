@@ -80,17 +80,22 @@ func Open(path string) (*Store, error) {
 	return open(context.Background(), "sqlite", path, migrations)
 }
 
-func open(ctx context.Context, driver, path string, files fs.FS) (*Store, error) {
+func sqliteDSN(path string) (string, error) {
 	if err := ValidateSQLitePath(path); err != nil {
+		return "", err
+	}
+	if path == ":memory:" {
+		return path + "?" + sqlitePragmas, nil
+	}
+	return sqliteFile(path)
+}
+
+func open(ctx context.Context, driver, path string, files fs.FS) (*Store, error) {
+	dsn, err := sqliteDSN(path)
+	if err != nil {
 		return nil, err
 	}
-	dsn := path + "?" + sqlitePragmas
 	if path != ":memory:" {
-		var err error
-		dsn, err = sqliteFile(path)
-		if err != nil {
-			return nil, err
-		}
 		// SQLite serializes writes, but Goose decides what to run before
 		// beginning a write transaction. Serialize that decision across pools
 		// and processes. Never unlink the sidecar while others may be waiting.

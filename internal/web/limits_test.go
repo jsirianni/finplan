@@ -15,7 +15,7 @@ func TestHostedLimitResponses(t *testing.T) {
 	name := map[string]string{"Name": "Blocked"}
 	var plans []storage.Summary
 	alice.api("GET", "plans", nil, 200, &plans)
-	w := alice.request("POST", base+"api-keys", name, 409)
+	w := alice.request("POST", base+"api-keys", map[string]any{"Name": "Blocked", "Grants": []string{"plans:read"}}, 409)
 	if strings.Contains(w.Body.String(), "Secret") || !strings.Contains(w.Body.String(), "Revoke") {
 		t.Fatal("unexpected key error")
 	}
@@ -43,7 +43,7 @@ func TestHostedPagination(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, _, err = owner.CreateAPIKey(ctx, "Same", func() error { return nil }); err != nil {
+		if _, _, err = owner.CreateAPIKey(ctx, "Same", storage.PlansRead, func() error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 	}

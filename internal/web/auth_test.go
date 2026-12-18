@@ -74,7 +74,7 @@ func (c client) request(method, path string, payload any, status int) *httptest.
 	w := httptest.NewRecorder()
 	c.handler.ServeHTTP(w, r)
 	if w.Code != status {
-		c.t.Fatalf("%s %s got %d expected %d %.200s", method, path, w.Code, status, w.Body.String())
+		c.t.Fatalf("%s %s got %d expected %d", method, path, w.Code, status)
 	}
 	return w
 }
@@ -124,6 +124,15 @@ func (c client) login(name string) client {
 	c.view = info.View
 	flow.request("GET", callback+name, nil, 400)
 	return c
+}
+
+func TestMalformedLoginPeer(t *testing.T) {
+	h := testServer(t)
+	r := httptest.NewRequest("GET", origin+"/auth/login", nil)
+	r.RemoteAddr = "invalid-peer"
+	if addr, ok := h.loginSource(r); ok || addr.IsValid() {
+		t.Fatal("accepted invalid login peer")
+	}
 }
 
 func TestLogin(t *testing.T) {

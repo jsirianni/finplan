@@ -77,7 +77,9 @@ CREATE TABLE api_keys (
     owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     created_at BIGINT NOT NULL,
-    verifier TEXT NOT NULL UNIQUE
+    verifier TEXT NOT NULL UNIQUE,
+    grant_code SMALLINT NOT NULL CONSTRAINT api_keys_grant_code_valid
+        CHECK (grant_code = (grant_code & 63) * 257)
 );
 
 CREATE INDEX api_keys_by_owner ON api_keys(owner_id, created_at, id);
