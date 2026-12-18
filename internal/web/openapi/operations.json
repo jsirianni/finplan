@@ -997,7 +997,7 @@
     ],
     "operationId": "createApiKey",
     "summary": "Create an API key",
-    "description": "HTTPS browser session only. Choose a descriptive label of 1–80 characters after trimming, without control characters. Store the secret securely now. Send exactly Name and Grants once each in a single UTF-8 JSON object without a query string. Grants is required. Use exact, distinct grant strings. Omitted, null, duplicate, unknown, case-variant and malformed values return 400. The Analyze example allows reads and calculations only. An explicit empty array uses a key slot and allows no operations. No grants are implied.",
+    "description": "HTTPS browser session only. Choose a descriptive label of 1–80 characters after trimming, without control characters. Store the secret securely now. Send exactly Name and Grants once each in a single UTF-8 JSON object without a query string. Grants must contain one to six exact, distinct grant strings. An empty array or omitted, null, duplicate, unknown, case-variant or malformed values return 400 without issuing a key. The Analyze example allows reads and calculations only. No grants are implied.",
     "requestBody": {
       "required": true,
       "content": {

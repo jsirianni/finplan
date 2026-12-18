@@ -90,7 +90,7 @@ Only a signed-in browser with the usual session, view and origin checks can use 
 {"Name":"Scenario review","Grants":["plans:read","projections:run"]}
 ```
 
-Include exactly `Name` and `Grants` once each. Names must have 1–80 characters after trimming and no control characters. Supply distinct grant strings exactly as shown above. Omitted or null fields, duplicate members or grants, unknown fields or grants, wrong case, extra whitespace in a grant, malformed JSON and wrong types return 400. An explicit `[]` creates a key with no access and uses one quota slot. The UI requires at least one selection.
+Include exactly `Name` and `Grants` once each. Names must have 1–80 characters after trimming and no control characters. Supply one to six distinct grant strings exactly as shown above. Omitted or null fields, duplicate members or grants, unknown fields or grants, wrong case, extra whitespace in a grant, malformed JSON and wrong types return 400. An empty `Grants` array also returns 400. Rejected requests issue no secret and use no quota slot.
 
 GET returns up to 100 keys per page, newest first. Increase `offset` by 100 until a page has fewer than 100 items. Each entry contains `ID`, `Name`, `Masked`, `CreatedAt` (UTC) and `Grants` in canonical order. Only the POST response also contains `Secret`. A damaged key has `InvalidPermissions: true` and empty grants. Revoke it using DELETE `/api/v1/api-keys/{id}` with its public ID.
 
@@ -125,7 +125,7 @@ To restore access, run `finplan owner enable "$GOOGLE_SUBJECT"` and confirm Goog
 
 ## Development data
 
-Databases created before the [Goose migration cutover](DATABASE.md#initialization-and-upgrades) require a fresh SQLite file or an empty PostgreSQL schema. Keep any backup separate. Finplan does not import old plans, accounts or keys. Local mode has its own separate owner in the same database.
+When switching to scoped keys, [start with a fresh SQLite file or empty PostgreSQL schema](DATABASE.md#initialization-and-upgrades). Earlier development databases can already have Goose version 1 without the grants column. Goose will skip the edited initial schema. Sign in, issue a new key with explicit grants for each tool and replace the secret in its secret manager. Finplan does not import old plans, accounts or keys. Local mode has its own separate owner in the same database.
 
 The database stores a stable internal user ID for each provider, issuer and subject combination. Email is used only as a display label. Every new user receives an independent Baseline, selected plan, theme and dollar display mode.
 

@@ -42,11 +42,32 @@ test('a hosted client can use every documented operation and decode its response
   await page.goto(url)
   await signIn(page, 'alice')
   session['X-Finplan-View'] = (await call('getSession')).View
-  await call('createApiKey', { data: { Name: 'Missing grants' }, status: 400 })
+  const issuance = operations.get('createApiKey').op
+  const validRequest = ajv.compile(issuance.requestBody.content['application/json'].schema)
+  const validResponse = ajv.compile(issuance.responses[200].content['application/json'].schema)
+  const limited = ['plans:delete']
+  for (const data of [
+    { Name: 'Missing grants' }, { Name: 'Empty', Grants: [] },
+    { Name: 'Embedded\nnewline', Grants: limited }, { Name: 'x'.repeat(81), Grants: limited }
+  ]) {
+    expect(validRequest(data)).toBe(false)
+    const error = await call('createApiKey', { data, status: 400 })
+    expect('Secret' in error).toBe(false)
+  }
   expect(await call('listApiKeys')).toEqual([])
-  const dormant = await call('createApiKey', { data: { Name: 'Dormant', Grants: [] } })
-  expect(dormant.Grants).toEqual([])
-  key = dormant.Secret
+  const label = 'x'.repeat(80)
+  const data = { Name: '  ' + label + '  ', Grants: limited }
+  expect(validRequest(data)).toBe(true)
+  const restricted = await call('createApiKey', { data })
+  expect(restricted.Name).toBe(label)
+  expect(restricted.Grants).toEqual(limited)
+  expect(validResponse({ ...restricted, Grants: [] })).toBe(false)
+  const [listed] = await call('listApiKeys')
+  const validList = ajv.compile(operations.get('listApiKeys').op.responses[200].content['application/json'].schema)
+  expect(validList([{ ...listed, Grants: [] }])).toBe(false)
+  expect(validList([{ ...listed, Grants: [], InvalidPermissions: true }])).toBe(true)
+  expect(validList([{ ...listed, InvalidPermissions: true }])).toBe(false)
+  key = restricted.Secret
   expect(await call('listPlans', { status: 403 })).toBe('insufficient API key permissions\n')
   const Grants = ['plans:read', 'projections:run', 'plans:write', 'plans:delete', 'preferences:read', 'preferences:write']
   const created = await call('createApiKey', { data: { Name: 'Contract test', Grants } })

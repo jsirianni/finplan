@@ -21,6 +21,9 @@ var grantNames = []struct {
 }
 
 func parseGrants(names []string) (storage.GrantSet, error) {
+	if len(names) == 0 || len(names) > len(grantNames) {
+		return 0, storage.ErrInvalid
+	}
 	var grants storage.GrantSet
 	for _, name := range names {
 		var bit storage.GrantSet
@@ -84,7 +87,7 @@ func (b bearerRoutes) HandleFunc(pattern string, next func(http.ResponseWriter, 
 
 func authorizeKey(have, need storage.GrantSet, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if need == 0 || !need.Valid() || !have.Valid() || have&need != need {
+		if !need.Valid() || !have.Valid() || have&need != need {
 			http.Error(w, "insufficient API key permissions", http.StatusForbidden)
 			return
 		}

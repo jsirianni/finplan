@@ -34,6 +34,10 @@ func TestBearerTargets(t *testing.T) {
 			grants := slices.Clone(required)
 			if omitted >= 0 {
 				grants = slices.Delete(grants, omitted, omitted+1)
+				if len(grants) == 0 {
+					// Keep the credential valid while omitting the only prerequisite.
+					grants = []string{"projections:run"}
+				}
 			}
 			key := issueWith(t, alice, tc.id, grants)
 			for _, method := range tc.methods() {
@@ -154,11 +158,11 @@ func TestBearerBeforeCapacity(t *testing.T) {
 func TestBearerRoutingBoundaries(t *testing.T) {
 	h := testServer(t)
 	c := client{t: t, handler: boundary(h.serve)}.login("alice")
-	empty, full := issueWith(t, c, "None", []string{}), issue(t, c, "All")
+	limited, full := issueWith(t, c, "Delete only", []string{"plans:delete"}), issue(t, c, "All")
 	before := c.request("GET", base+"api-keys", nil, 200).Body.String()
 	server := httptest.NewTLSServer(c.handler)
 	defer server.Close()
-	for _, key := range []issuedKey{empty, full} {
+	for _, key := range []issuedKey{limited, full} {
 		for _, route := range []string{
 			"GET /", "GET /app.js", "GET /style.css", "GET /openapi.json", "GET /docs/",
 			"GET /auth/login", "GET " + Callback, "GET " + base + "session", "POST " + base + "logout",

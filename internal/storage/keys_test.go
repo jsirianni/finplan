@@ -66,7 +66,7 @@ func TestAPIKeyFailure(t *testing.T) {
 	ctx := t.Context()
 	_, _, err := db.CreateAPIKey(ctx, "  ", PlansRead, func() error { return nil })
 	expect(t, err, ErrInvalid)
-	runSQL(t, db.db, "INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ('id','local','name','bad time','digest',257)")
+	runSQL(t, db.db, "INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ('id','local','name','bad time','digest',1)")
 	if _, err := db.APIKeys(ctx); err == nil {
 		t.Fatal("expected scan error")
 	}
@@ -97,22 +97,11 @@ func TestRejectKeyBeforeCommit(t *testing.T) {
 	}
 }
 
-func TestGrantCodes(t *testing.T) {
+func TestGrantMasks(t *testing.T) {
 	if PlansRead != 1 || ProjectionsRun != 2 || PlansWrite != 4 || PlansDelete != 8 || PreferencesRead != 16 || PreferencesWrite != 32 {
 		t.Fatal("persisted permission meanings changed")
 	}
-	for mask := range 64 {
-		code := int64(mask<<8 | mask)
-		if grants, ok := decodeGrants(code); !ok || int(grants) != mask || grants.code() != code {
-			t.Fatalf("bad encoding for %d", mask)
-		}
-		for bit := range 64 {
-			if _, ok := decodeGrants(code ^ (1 << bit)); ok {
-				t.Fatalf("accepted bit %d flipped for %d", bit, mask)
-			}
-		}
-	}
-	for _, raw := range []any{nil, "257", []byte("257"), 257.0, 257.5, int64(-1), int64(0x4040), int64(0x10000)} {
+	for _, raw := range []any{nil, "3", []byte("3"), 3.0, 3.5, int64(-1), int64(0), int64(64), int64(259)} {
 		if grants, ok := decodeGrants(raw); ok || grants != 0 {
 			t.Fatalf("accepted %v", raw)
 		}
@@ -121,25 +110,25 @@ func TestGrantCodes(t *testing.T) {
 		db := open()
 		ctx := t.Context()
 		authorize := func() error { return nil }
-		for mask := range 64 {
+		for mask := 1; mask <= 63; mask++ {
 			key, secret, err := db.CreateAPIKey(ctx, "Mask", GrantSet(mask), authorize)
 			check(t, err)
 			var raw int64
 			check(t, db.db.QueryRowContext(ctx, "SELECT grant_code FROM api_keys WHERE id=$1", key.ID).Scan(&raw))
 			_, grants, err := db.ForAPIKey(ctx, secret)
 			check(t, err)
-			if raw != int64(mask<<8|mask) || int(grants) != mask {
+			if raw != int64(mask) || int(grants) != mask {
 				t.Fatalf("mask %d changed", mask)
 			}
 		}
-		for _, invalid := range []GrantSet{64, 128, 255} {
+		for _, invalid := range []GrantSet{0, 64, 128, 255} {
 			_, secret, err := db.CreateAPIKey(ctx, "Bad", invalid, authorize)
 			expect(t, err, ErrInvalid)
 			if secret != "" {
 				t.Fatal("issued invalid key")
 			}
 		}
-		assertCount(t, db.db, "SELECT count(*) FROM api_keys", 64)
+		assertCount(t, db.db, "SELECT count(*) FROM api_keys", 63)
 	})
 }
 
@@ -166,8 +155,11 @@ func TestAPIKeyInvalidStoredGrants(t *testing.T) {
 	key, secret, err := db.CreateAPIKey(ctx, "Bad", PlansRead, func() error { return nil })
 	check(t, err)
 	// SQLite can return values with a different storage class even for a
-	// SMALLINT column. Exercise actual driver values as well as bit errors.
-	for _, bad := range []any{257.5, "broken", []byte("257"), int64(-1), int64(0x10101), int64(259)} {
+	// SMALLINT column. Exercise actual driver values and out-of-range masks.
+	if _, err := db.db.ExecContext(ctx, "UPDATE api_keys SET grant_code=3.5 WHERE id=$1", key.ID); err == nil {
+		t.Fatal("fractional mask accepted")
+	}
+	for _, bad := range []any{3.5, "broken", []byte("3"), int64(-1), int64(0), int64(64), int64(259)} {
 		runSQL(t, db.db, "PRAGMA ignore_check_constraints=ON")
 		_, err = db.db.ExecContext(ctx, "UPDATE api_keys SET grant_code=$1 WHERE id=$2", bad, key.ID)
 		check(t, err)

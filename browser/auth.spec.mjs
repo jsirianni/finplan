@@ -171,6 +171,31 @@ test('named API keys show the secret once and revoke independently', async ({ pa
   }
 })
 
+test('a saved delete-only key still explains its missing permission', async ({ page, url }) => {
+  await page.goto(url)
+  await signIn(page, 'alice')
+  const dialog = page.locator('#keys')
+  const open = async () => {
+    await page.locator('#manage summary').click()
+    await page.locator('#manage-keys').click()
+  }
+  await open()
+  await dialog.getByLabel('Key name').fill('Delete only')
+  await dialog.getByLabel('Read plans').uncheck()
+  await dialog.getByLabel('Run projections').uncheck()
+  await dialog.getByLabel('Delete plans').check()
+  await dialog.locator('#create-key').click()
+  await expect(dialog.locator('#disclosure')).toBeVisible()
+  await dialog.locator('#close-keys').click()
+  await expect(page.locator('#secret')).toBeEmpty()
+  await open()
+  const row = dialog.getByRole('listitem').filter({ hasText: 'Delete only' })
+  await expect(row).toContainText('plans:delete')
+  await expect(row).not.toContainText('preferences:write')
+  await expect(row).toContainText('No operations allowed.')
+  await expect(row).toContainText('Deleting also requires changing preferences')
+})
+
 test('key errors preserve the requested grants and damaged keys remain revocable', async ({ page, url }) => {
   await page.goto(url)
   await signIn(page, 'alice')

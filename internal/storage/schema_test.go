@@ -54,9 +54,10 @@ func verifyConstraints(t *testing.T, db *sql.DB) {
 		{"asset position", `INSERT INTO assets (plan_id, position, name, type, amount, start_year, expected_return)
 			VALUES ('travel', 0, 'Other', 'cash', 100, 2024, 0)`, sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, "23505"},
 		{"key owner", `INSERT INTO api_keys (id, owner_id, name, created_at, verifier, grant_code)
-			VALUES ('orphan', 'missing', 'Orphan', 1700000000789, 'digest', 257)`, sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY, "23503"},
-		{"mismatched grant bytes", `INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ('bad','local','Bad',0,'digest',258)`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
-		{"unknown grant", `INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ('bad','local','Bad',0,'digest',16448)`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
+			VALUES ('orphan', 'missing', 'Orphan', 1700000000789, 'digest', 1)`, sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY, "23503"},
+		{"negative grants", `INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ('bad','local','Bad',0,'digest',-1)`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
+		{"empty grants", `INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ('bad','local','Bad',0,'digest',0)`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
+		{"unknown grant", `INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ('bad','local','Bad',0,'digest',64)`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
 		{"missing grants", `INSERT INTO api_keys (id,owner_id,name,created_at,verifier) VALUES ('bad','local','Bad',0,'digest')`, sqlite3.SQLITE_CONSTRAINT_NOTNULL, "23502"},
 	} {
 		_, err := db.ExecContext(t.Context(), probe.statement)

@@ -18,7 +18,7 @@ The database path defaults to `%APPDATA%\finplan\finplan.db` on Windows and `$XD
 
 For an external PostgreSQL server, see [Database setup and integration testing](DATABASE.md). Set `FINPLAN_DATABASE_DRIVER=postgres` and `FINPLAN_DATABASE_URL` together. In the release image, also clear the inherited SQLite path with `-e FINPLAN_DATABASE_PATH=`. SQLite remains the default.
 
-**Breaking change for development databases.** This version starts a new [Goose migration history](DATABASE.md#initialization-and-upgrades). Keep a backup and select a new SQLite path or empty PostgreSQL schema if your database predates Goose. There is no import from the previous schema.
+**Development database reset.** Scoped keys require a [fresh SQLite file or empty PostgreSQL schema](DATABASE.md#initialization-and-upgrades). An earlier development database may already be at Goose version 1 without the grants column. Goose skips that version on restart. Sign in and issue new [API keys](AUTHENTICATION.md#api-keys) with explicit permissions.
 
 **Privacy.** SQLite stores inputs unencrypted. Use a private folder on a trusted computer. The server defaults to IPv4 loopback and checks host and origin. Local mode has no login, so other local processes and users on the computer could access the data while it runs. See [environment configuration and safe container deployment](CONFIGURATION.md) before changing the listener or using a proxy.
 

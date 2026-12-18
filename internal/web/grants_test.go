@@ -284,13 +284,24 @@ func TestBearerGrantMatrix(t *testing.T) {
 			}
 		}
 		c := anon.login(fmt.Sprintf("owner%d", mask))
-		key := issueWith(t, c, "Test", grants)
-		var keys []listedKey
-		c.api("GET", "api-keys", nil, 200, &keys)
-		if !reflect.DeepEqual(keys, []listedKey{key.listedKey}) {
-			t.Fatalf("mask %d did not round-trip", mask)
-		}
 		owner := h.sessions[c.cookie.Value].owner
+		handler := c.handler
+		var secret string
+		if mask == 0 {
+			// An empty credential cannot be issued. Exercise the same route
+			// wrappers directly to verify default denial on all 14 methods.
+			mux := http.NewServeMux()
+			dataRoutes(bearerRoutes{mux, 0}, owner)
+			handler = boundary(mux.ServeHTTP)
+		} else {
+			key := issueWith(t, c, "Test", grants)
+			secret = key.Secret
+			var keys []listedKey
+			c.api("GET", "api-keys", nil, 200, &keys)
+			if !reflect.DeepEqual(keys, []listedKey{key.listedKey}) {
+				t.Fatalf("mask %d did not round-trip", mask)
+			}
+		}
 		initial := snapshotOwner(t, owner)
 		id := initial.prefs.Selected
 		source := initial.plans[id]
@@ -307,7 +318,7 @@ func TestBearerGrantMatrix(t *testing.T) {
 			for _, method := range tc.methods() {
 				before := snapshotOwner(t, owner)
 				p := before.plans[id]
-				r := tc.request(method, key.Secret, p)
+				r := tc.request(method, secret, p)
 				status := 403
 				if tc.allowed(grants) {
 					status = 200
@@ -318,7 +329,7 @@ func TestBearerGrantMatrix(t *testing.T) {
 				} else {
 					denied++
 				}
-				w := checkBearer(t, c.handler, r, status, nil)
+				w := checkBearer(t, handler, r, status, nil)
 				caseID := method + " " + tc.id
 				if r.Pattern != tc.pattern || r.Method != method || seen[caseID] {
 					t.Fatalf("unexpected or repeated route for %s", caseID)

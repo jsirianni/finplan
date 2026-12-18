@@ -89,7 +89,7 @@
         ],
         "operationId": "createApiKey",
         "summary": "Create an API key",
-        "description": "HTTPS browser session only. Choose a descriptive label of 1–80 characters after trimming, without control characters. Store the secret securely now. Send exactly Name and Grants once each in a single UTF-8 JSON object without a query string. Grants is required. Use exact, distinct grant strings. Omitted, null, duplicate, unknown, case-variant and malformed values return 400. The Analyze example allows reads and calculations only. An explicit empty array uses a key slot and allows no operations. No grants are implied.",
+        "description": "HTTPS browser session only. Choose a descriptive label of 1–80 characters after trimming, without control characters. Store the secret securely now. Send exactly Name and Grants once each in a single UTF-8 JSON object without a query string. Grants must contain one to six exact, distinct grant strings. An empty array or omitted, null, duplicate, unknown, case-variant or malformed values return 400 without issuing a key. The Analyze example allows reads and calculations only. No grants are implied.",
         "security": [
           {
             "BrowserSession": [],
@@ -1778,13 +1778,12 @@
         "properties": {
           "Name": {
             "type": "string",
-            "description": "Nonblank label trimmed on creation.",
-            "pattern": "\\S",
-            "maxLength": 80
+            "description": "After trimming surrounding whitespace, use 1–80 characters with no control characters.",
+            "pattern": "^\\p{White_Space}*[^\\p{White_Space}\\p{Cc}][^\\p{Cc}]{0,79}\\p{White_Space}*$"
           },
           "Grants": {
             "type": "array",
-            "description": "Exact permissions. An empty array grants no access.",
+            "description": "One or more distinct permissions.",
             "items": {
               "type": "string",
               "enum": [
@@ -1797,7 +1796,7 @@
               ]
             },
             "uniqueItems": true,
-            "minItems": 0,
+            "minItems": 1,
             "maxItems": 6
           }
         }
@@ -1835,7 +1834,7 @@
           },
           "Grants": {
             "type": "array",
-            "description": "Exact permissions. An empty array grants no access.",
+            "description": "Only a key marked InvalidPermissions has an empty array.",
             "items": {
               "type": "string",
               "enum": [
@@ -1857,13 +1856,29 @@
             "description": "Only present for a damaged key. Grants is empty. Revoke this key."
           }
         },
-        "dependentSchemas": {
-          "InvalidPermissions": {
-            "properties": {
-              "Grants": {
-                "type": "array",
-                "maxItems": 0
-              }
+        "if": {
+          "properties": {
+            "InvalidPermissions": {
+              "const": true
+            }
+          },
+          "required": [
+            "InvalidPermissions"
+          ]
+        },
+        "then": {
+          "properties": {
+            "Grants": {
+              "type": "array",
+              "maxItems": 0
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "Grants": {
+              "type": "array",
+              "minItems": 1
             }
           }
         }
@@ -1906,7 +1921,7 @@
           },
           "Grants": {
             "type": "array",
-            "description": "Exact permissions. An empty array grants no access.",
+            "description": "One or more distinct permissions.",
             "items": {
               "type": "string",
               "enum": [
@@ -1919,7 +1934,7 @@
               ]
             },
             "uniqueItems": true,
-            "minItems": 0,
+            "minItems": 1,
             "maxItems": 6
           }
         }

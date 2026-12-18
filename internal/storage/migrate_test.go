@@ -201,7 +201,7 @@ func TestEmbeddedMigrations(t *testing.T) {
 		assertCount(t, m.db, indexes, 2)
 		for _, query := range []string{
 			"INSERT INTO users (id,provider,issuer,subject) VALUES ('dup','local','local','local')",
-			"INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ('key','absent','name',0,'verifier',257)",
+			"INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ('key','absent','name',0,'verifier',1)",
 			"DELETE FROM users WHERE id='local'",
 		} {
 			if _, err := m.db.Exec(query); err == nil {
@@ -209,7 +209,7 @@ func TestEmbeddedMigrations(t *testing.T) {
 			}
 		}
 		// The same key must be valid when only the owner changes.
-		runSQL(t, m.db, "INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ('key','local','name',0,'verifier',257)")
+		runSQL(t, m.db, "INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ('key','local','name',0,'verifier',1)")
 	})
 }
 

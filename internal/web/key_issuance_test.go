@@ -17,7 +17,7 @@ func TestAPIKeyIssuance(t *testing.T) {
 	h := testServer(t)
 	h.store = h.store.WithLimits(storage.Limits{Plans: 2, Keys: 2})
 	c := client{t: t, handler: boundary(h.serve)}.login("alice")
-	first := issueWith(t, c, "First", []string{})
+	first := issueWith(t, c, "First", []string{"plans:read"})
 	list := func() []listedKey {
 		var keys []listedKey
 		c.api("GET", "api-keys", nil, 200, &keys)
@@ -25,7 +25,7 @@ func TestAPIKeyIssuance(t *testing.T) {
 	}
 	before := list()
 	if !reflect.DeepEqual(before, []listedKey{first.listedKey}) {
-		t.Fatal("missing zero-access key")
+		t.Fatal("missing initial key")
 	}
 	send := func(body, query, media string, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -47,17 +47,17 @@ func TestAPIKeyIssuance(t *testing.T) {
 	const valid = `{"Name":" Review ","Grants":["projections:run","plans:read"]}`
 	for _, body := range []string{
 		"", "null", "[]", "1", "{}", "{", valid + " {}", valid + " !",
-		`{"Name":"Old"}`, `{"Grants":[]}`, `{"name":"x","Grants":[]}`, `{"Name":null,"Grants":[]}`,
-		`{"Name":{},"Grants":[]}`, `{"Name":1,"Grants":[]}`, `{"Name":"x","grants":[]}`,
-		`{"Name":"x","Grants":[],"Scopes":[]}`, `{"Name":"x","Grants":[],"grants":[]}`,
-		`{"Name":"x","Name":"x","Grants":[]}`, `{"Name":"x","name":"x","Grants":[]}`,
-		`{"Name":"x","N\u0061me":"x","Grants":[]}`, `{"Name":"x","Grants":[],"Grants":["plans:read"]}`,
-		`{"Name":"x","Grants":[],"Gr\u0061nts":[]}`, strings.Replace(valid, "Review", "\xff", 1),
+		`{"Name":"Old"}`, `{"Grants":["plans:read"]}`, `{"name":"x","Grants":["plans:read"]}`, `{"Name":null,"Grants":["plans:read"]}`,
+		`{"Name":{},"Grants":["plans:read"]}`, `{"Name":1,"Grants":["plans:read"]}`, `{"Name":"x","grants":["plans:read"]}`,
+		`{"Name":"x","Grants":["plans:read"],"Scopes":["plans:write"]}`, `{"Name":"x","Grants":["plans:read"],"grants":["plans:read"]}`,
+		`{"Name":"x","Name":"x","Grants":["plans:read"]}`, `{"Name":"x","name":"x","Grants":["plans:read"]}`,
+		`{"Name":"x","N\u0061me":"x","Grants":["plans:read"]}`, `{"Name":"x","Grants":["plans:read"],"Grants":["plans:read"]}`,
+		`{"Name":"x","Grants":["plans:read"],"Gr\u0061nts":["plans:read"]}`, strings.Replace(valid, "Review", "\xff", 1),
 		strings.Repeat(" ", 1<<20) + valid,
 	} {
 		send(body, "", "application/json", 400)
 	}
-	for _, value := range []string{"null", "1", "true", "{}", "\"\"", "[null]", "[1]", "[[]]", "[{}]",
+	for _, value := range []string{"[]", "null", "1", "true", "{}", "\"\"", "[null]", "[1]", "[[]]", "[{}]",
 		`[""]`, `["plans:read","plans:read"]`, `["plans:read","plans:\u0072ead"]`,
 		`["Plans:read"]`, `["plans:read "]`, `[" plans:read"]`, `["plans:read","unknown"]`} {
 		send(`{"Name":"test","Grants":`+value+"}", "", "application/json", 400)
@@ -103,7 +103,7 @@ func TestAPIKeyCorruptPermissions(t *testing.T) {
 	if _, err = raw.Exec("PRAGMA ignore_check_constraints=ON"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = raw.Exec("UPDATE api_keys SET grant_code=259 WHERE id=$1", bad.ID); err != nil {
+	if _, err = raw.Exec("UPDATE api_keys SET grant_code=0 WHERE id=$1", bad.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = raw.Exec("PRAGMA ignore_check_constraints=OFF"); err != nil {

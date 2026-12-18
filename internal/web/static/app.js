@@ -340,34 +340,40 @@ function setupKeys(){
   const choices=[...form.querySelectorAll('input[name=grant]')]
   const selected=()=>choices.filter(box=>box.checked).map(box=>box.value)
   let generation=0
-  function updateAccess(){
-    const grants=selected(), can=name=>grants.includes(name)
-    const actions=[], notes=[]
+  function describeAccess(grants){
+    const can=name=>grants.includes(name)
+    const actions=[], missing=[]
     const read=can('plans:read'), prefs=can('preferences:write')
     if(read)actions.push('list and read plans')
     if(can('projections:run'))actions.push('run projections and estimate benefits')
     if(can('preferences:read'))actions.push('read preferences')
     if(can('plans:write')){
       actions.push('save plans')
-      notes.push('Saving can replace all inputs in a plan.')
       if(prefs)actions.push('create and select plans')
-      else notes.push('Creating a plan also requires changing preferences because it selects the new plan.')
+      else missing.push('Creating a plan also requires changing preferences because it selects the new plan.')
       if(read&&prefs)actions.push('copy saved inputs into a new selected plan')
-      else notes.push('Copying returns the source inputs and selects the copy. It requires reading plans and changing preferences.')
+      else missing.push('Copying returns the source inputs and selects the copy. It requires reading plans and changing preferences.')
     }
     if(can('plans:delete')){
       if(prefs)actions.push('permanently delete plans')
-      else notes.push('Deleting also requires changing preferences because it can select another plan.')
+      else missing.push('Deleting also requires changing preferences because it can select another plan.')
     }
     if(prefs)actions.push('change the selected plan, theme and real terms')
-    const summary=$('key-access')
     const analyze=grants.length===2&&read&&can('projections:run')
-    summary.textContent=actions.length?'This key can '+actions.join(', ')+'.':'No operations allowed.'
-    if(analyze)summary.textContent='Analyze lets this tool read plans, run projections and estimate benefits. It cannot change saved data.'
+    const summary=analyze?'Analyze lets this tool read plans, run projections and estimate benefits. It cannot change saved data.':
+      actions.length?'This key can '+actions.join(', ')+'.':'No operations allowed.'
+    return {summary,missing}
+  }
+  function updateAccess(){
+    const grants=selected()
+    const {summary,missing}=describeAccess(grants)
+    const access=$('key-access')
+    access.textContent=summary
+    const notes=grants.includes('plans:write')?['Saving can replace all inputs in a plan.',...missing]:missing
     for(const message of notes){
       const note=document.createElement('small')
       note.textContent=message
-      summary.append(note)
+      access.append(note)
     }
     $('create-key').disabled=!grants.length||!$('key-name').value.trim()
   }
@@ -399,11 +405,19 @@ function setupKeys(){
     row.innerHTML=`<div><strong>${html(Name)}</strong><small>${html(Masked)} · Created ${date}</small></div>
       <button class="danger">Revoke</button>`
     const access=document.createElement('small')
-    const valid=Array.isArray(Grants)&&new Set(Grants).size===Grants.length&&
+    const valid=Array.isArray(Grants)&&Grants.length>0&&new Set(Grants).size===Grants.length&&
       Grants.every(name=>choices.some(box=>box.value===name))
     access.textContent=InvalidPermissions?'Invalid permissions. Revoke this key.':
-      !valid?'Permissions unavailable.':Grants.join(' · ')||'No permissions'
+      !valid?'Permissions unavailable.':Grants.join(' · ')
     row.firstElementChild.append(access)
+    if(valid&&!InvalidPermissions){
+      const {summary,missing}=describeAccess(Grants)
+      if(missing.length){
+        const warning=document.createElement('small')
+        warning.textContent=[summary,...missing].join(' ')
+        row.firstElementChild.append(warning)
+      }
+    }
     row.querySelector('button').onclick=()=>{
       if(!confirm(`Revoke “${Name}” (${Masked})? Any tool using this key will lose access.`))return
       run(async()=>{

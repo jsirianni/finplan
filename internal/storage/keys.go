@@ -30,16 +30,14 @@ const (
 	knownGrants               = PlansRead | ProjectionsRun | PlansWrite | PlansDelete | PreferencesRead | PreferencesWrite
 )
 
-// Valid reports whether every bit is defined. Zero grants no access.
-func (g GrantSet) Valid() bool { return g&^knownGrants == 0 }
+// Valid reports whether at least one permission and no unknown bits are set.
+func (g GrantSet) Valid() bool { return g != 0 && g&^knownGrants == 0 }
 
-// Repeat the mask in both bytes so even a single flipped bit invalidates it.
-func (g GrantSet) code() int64 { return int64(g) * 257 }
-
+// Check the driver's original value before narrowing. SQLite can return
+// non-integer values even for a column declared SMALLINT.
 func decodeGrants(raw any) (GrantSet, bool) {
-	code, ok := raw.(int64)
-	mask := code & int64(knownGrants)
-	if !ok || code != mask*257 {
+	mask, ok := raw.(int64)
+	if !ok || mask < 1 || mask > int64(knownGrants) {
 		return 0, false
 	}
 	return GrantSet(mask), true
@@ -98,7 +96,7 @@ func (s *Store) CreateAPIKey(ctx context.Context, name string, grants GrantSet, 
 				return ErrKeyLimit
 			}
 		}
-		_, err := tx.ExecContext(ctx, "INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ($1,$2,$3,$4,$5,$6)", id, s.owner, name, created, verifier(secret), grants.code())
+		_, err := tx.ExecContext(ctx, "INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ($1,$2,$3,$4,$5,$6)", id, s.owner, name, created, verifier(secret), int64(grants))
 		if err != nil {
 			return err
 		}
