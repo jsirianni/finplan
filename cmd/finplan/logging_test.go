@@ -123,3 +123,12 @@ func TestHTTPServerErrors(t *testing.T) {
 		t.Fatalf("unexpected HTTP logs: stdout=%q stderr=%q", out.String(), diag.String())
 	}
 }
+
+func TestUnknownMethodDiagnostics(t *testing.T) {
+	var buf bytes.Buffer
+	h := newLogs(&buf, &buf).logServerErrors(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) }))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("PRIVATE", "/PRIVATE?secret", nil))
+	if strings.Contains(buf.String(), "PRIVATE") || !strings.Contains(buf.String(), "unavailable") || !strings.Contains(buf.String(), "other") {
+		t.Fatal("unsafe diagnostics")
+	}
+}

@@ -47,7 +47,7 @@ func TestConcurrentOwnerLimits(t *testing.T) {
 		authorize := func() error { return nil }
 		issue := func(owner *Store) func() (string, error) {
 			return func() (string, error) {
-				_, secret, err := owner.CreateAPIKey(ctx, "Integration", PlansRead|PlansWrite|PreferencesWrite, authorize)
+				_, secret, err := owner.CreateAPIKey(ctx, "Integration", PlansRead|PlansWrite|PreferencesWrite, 3600, authorize)
 				return secret, err
 			}
 		}
@@ -103,7 +103,7 @@ func TestLoweredOwnerLimits(t *testing.T) {
 		for range 2 {
 			_, err = owner.Create(ctx, "Existing")
 			check(t, err)
-			_, _, err = owner.CreateAPIKey(ctx, "Existing", PlansRead, authorize)
+			_, _, err = owner.CreateAPIKey(ctx, "Existing", PlansRead, 3600, authorize)
 			check(t, err)
 		}
 		owner, err = db.WithLimits(Limits{Plans: 2, Keys: 1}).ForIdentity(ctx, "test", "issuer", "alice")
@@ -118,14 +118,14 @@ func TestLoweredOwnerLimits(t *testing.T) {
 		for i := range 2 {
 			_, err = owner.Create(ctx, "Blocked")
 			expect(t, err, ErrPlanLimit)
-			_, _, err = owner.CreateAPIKey(ctx, "Blocked", PlansRead, authorize)
+			_, _, err = owner.CreateAPIKey(ctx, "Blocked", PlansRead, 3600, authorize)
 			expect(t, err, ErrKeyLimit)
 			check(t, owner.Delete(ctx, plans[i].ID))
 			check(t, owner.RevokeAPIKey(ctx, keys[i].ID))
 		}
 		_, err = owner.Create(ctx, "Available again")
 		check(t, err)
-		_, _, err = owner.CreateAPIKey(ctx, "Available again", PlansRead, authorize)
+		_, _, err = owner.CreateAPIKey(ctx, "Available again", PlansRead, 3600, authorize)
 		check(t, err)
 	})
 }

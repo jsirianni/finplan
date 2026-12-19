@@ -19,7 +19,8 @@ func TestHostedPaginationOverHTTP(t *testing.T) {
 	const page = 100
 	const count = 2*page + 1
 	h := testServer(t)
-	h.store = h.store.WithLimits(storage.Limits{Plans: count, Keys: count})
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	h.store = h.store.WithKeyClock(func() time.Time { return now }).WithLimits(storage.Limits{Plans: count, Keys: count})
 	anon := client{t: t, handler: boundary(h.serve)}
 	alice, bob := anon.login("alice"), anon.login("bob")
 	// A second owner has records with the same names in both collections.
@@ -36,9 +37,11 @@ func TestHostedPaginationOverHTTP(t *testing.T) {
 	// Keep the wire contract independent of storage.APIKey. A new exported
 	// field on the production type must not silently enter the expected JSON.
 	type publicKey struct {
-		ID, Name, Masked string
-		CreatedAt        time.Time
-		Grants           []string
+		ID, Name, Masked     string
+		CreatedAt, ExpiresAt time.Time
+		LastUsedAt           *time.Time
+		Status               string
+		Grants               []string
 	}
 	keys := make([]publicKey, 0, count)
 	var bearer string
@@ -50,15 +53,18 @@ func TestHostedPaginationOverHTTP(t *testing.T) {
 			}
 			plans = append(plans, storage.Summary{ID: p.ID, Name: p.Name, Revision: p.Revision})
 		}
-		meta, secret, err := owner.CreateAPIKey(ctx, "Same", storage.PlansRead|storage.PlansDelete|storage.PreferencesWrite, func() error { return nil })
+		meta, secret, err := owner.CreateAPIKey(ctx, "Same", storage.PlansRead|storage.PlansDelete|storage.PreferencesWrite, 3600, func() error { return nil })
 		if err != nil {
 			t.Fatal(err)
 		}
 		keys = append(keys, publicKey{
-			ID: meta.ID, Name: "Same", CreatedAt: meta.CreatedAt,
+			ID: meta.ID, Name: "Same", CreatedAt: meta.CreatedAt, ExpiresAt: now.Add(time.Hour), Status: "active",
 			Grants: []string{"plans:read", "plans:delete", "preferences:write"},
 			Masked: "fp_" + meta.ID[:min(8, len(meta.ID))] + "…",
 		})
+		if i == count-1 {
+			keys[i].LastUsedAt = &now
+		}
 		bearer = secret
 	}
 	// Derive expected order from creation results, independently of list queries.

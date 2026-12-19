@@ -23,9 +23,13 @@ export const test = base.extend({
       const closed = new Promise(resolve => server.once('close', resolve))
       try {
         const lines = createInterface({ input: server.stdout })
-        const { value: url } = await lines[Symbol.asyncIterator]().next()
+        const output = lines[Symbol.asyncIterator]()
+        const { value: url } = await output.next()
         expect(url).toMatch(/^https:\/\/127\.0\.0\.1:\d+$/)
-        await use({ url, ca })
+        await use({ url, ca, async advance() {
+          server.stdin.write('advance\n')
+          expect((await output.next()).value).toBe('advanced')
+        } })
       } finally {
         server.stdin.end()
         const timeout = setTimeout(() => server.kill(), 3000)

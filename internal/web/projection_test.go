@@ -110,7 +110,7 @@ func TestCancelledProjectionResponse(t *testing.T) {
 	}
 }
 
-func BenchmarkFullPlanPreview(b *testing.B) {
+func fullPreviewPlan() finance.Plan {
 	p := finance.Default(2026)
 	p.People[0].Age = 18
 	p.LifeAge = 120
@@ -119,7 +119,11 @@ func BenchmarkFullPlanPreview(b *testing.B) {
 		p.Assets = append(p.Assets, finance.Asset{Name: fmt.Sprintf("Portfolio %d", i), Type: "equity", Amount: 1000000, Start: p.Year, Return: 300})
 		p.Liabilities = append(p.Liabilities, finance.Liability{Name: fmt.Sprintf("Loan %d", i), Type: "loan", Amount: 10000, Start: p.Year, Rate: 200, Duration: 103})
 	}
-	data, err := json.Marshal(p)
+	return p
+}
+
+func BenchmarkFullPlanPreview(b *testing.B) {
+	data, err := json.Marshal(fullPreviewPlan())
 	if err != nil {
 		b.Fatal(err)
 	}

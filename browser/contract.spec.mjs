@@ -47,8 +47,9 @@ test('a hosted client can use every documented operation and decode its response
   const validResponse = ajv.compile(issuance.responses[200].content['application/json'].schema)
   const limited = ['plans:delete']
   for (const data of [
-    { Name: 'Missing grants' }, { Name: 'Empty', Grants: [] },
-    { Name: 'Embedded\nnewline', Grants: limited }, { Name: 'x'.repeat(81), Grants: limited }
+    { Name: 'Missing lifetime', Grants: limited }, { LifetimeSeconds: 1, Name: 'Too short', Grants: limited },
+    { LifetimeSeconds: 3600, Name: 'Missing grants' }, { LifetimeSeconds: 3600, Name: 'Empty', Grants: [] },
+    { LifetimeSeconds: 3600, Name: 'Embedded\nnewline', Grants: limited }, { LifetimeSeconds: 3600, Name: 'x'.repeat(81), Grants: limited }
   ]) {
     expect(validRequest(data)).toBe(false)
     const error = await call('createApiKey', { data, status: 400 })
@@ -56,7 +57,7 @@ test('a hosted client can use every documented operation and decode its response
   }
   expect(await call('listApiKeys')).toEqual([])
   const label = 'x'.repeat(80)
-  const data = { Name: '  ' + label + '  ', Grants: limited }
+  const data = { LifetimeSeconds: 3600, Name: '  ' + label + '  ', Grants: limited }
   expect(validRequest(data)).toBe(true)
   const restricted = await call('createApiKey', { data })
   expect(restricted.Name).toBe(label)
@@ -70,7 +71,7 @@ test('a hosted client can use every documented operation and decode its response
   key = restricted.Secret
   expect(await call('listPlans', { status: 403 })).toBe('insufficient API key permissions\n')
   const Grants = ['plans:read', 'projections:run', 'plans:write', 'plans:delete', 'preferences:read', 'preferences:write']
-  const created = await call('createApiKey', { data: { Name: 'Contract test', Grants } })
+  const created = await call('createApiKey', { data: { LifetimeSeconds: 3600, Name: 'Contract test', Grants } })
   expect(created.Grants).toEqual(Grants)
   key = created.Secret
   const keys = await call('listApiKeys')
@@ -90,6 +91,11 @@ test('a hosted client can use every documented operation and decode its response
   await call('getPlan', { id, status: 404 })
   await call('revokeApiKey', { id: created.ID, status: 204 })
   await call('listPlans', { status: 401 })
+  const history = await call('listApiKeyActivity')
+  expect(history.Items).toHaveLength(16)
+  expect(history.Items).toContainEqual(expect.objectContaining({ KeyID: restricted.ID, Type: 'operation', Outcome: 'denied', Status: 403, Route: 'GET /api/v1/plans' }))
+  expect(history.Items).toContainEqual(expect.objectContaining({ KeyID: created.ID, Type: 'revoked', Status: null, Route: null }))
+  expect(history.NextCursor).toBeNull()
   await call('logout', { status: 204 })
   expect(tested).toEqual(new Set(operations.keys()))
 })

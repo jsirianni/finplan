@@ -19,10 +19,13 @@ import (
 var allGrantNames = []string{"plans:read", "projections:run", "plans:write", "plans:delete", "preferences:read", "preferences:write"}
 
 type listedKey struct {
-	ID, Name, Masked   string
-	CreatedAt          time.Time
-	Grants             []string
-	InvalidPermissions bool
+	ID, Name, Masked     string
+	CreatedAt, ExpiresAt time.Time
+	LastUsedAt           *time.Time
+	Status               string
+	InvalidLastUse       bool
+	Grants               []string
+	InvalidPermissions   bool
 }
 
 type issuedKey struct {
@@ -38,7 +41,7 @@ func issue(t *testing.T, c client, name string) issuedKey {
 func issueWith(t *testing.T, c client, name string, grants []string) issuedKey {
 	t.Helper()
 	var key issuedKey
-	c.api("POST", "api-keys", map[string]any{"Name": name, "Grants": grants}, 200, &key)
+	c.api("POST", "api-keys", map[string]any{"Name": name, "LifetimeSeconds": 3600, "Grants": grants}, 200, &key)
 	if key.Grants == nil || !slices.Equal(key.Grants, grants) || key.InvalidPermissions {
 		t.Fatal("incorrect grants on issued key")
 	}
@@ -155,7 +158,7 @@ func TestAPIKeyBoundaries(t *testing.T) {
 	anon.request("GET", path, nil, 401)
 	anon.request("POST", path, nil, 401)
 	for _, name := range []string{" ", strings.Repeat("x", 81), "bad\nname"} {
-		alice.api("POST", "api-keys", map[string]any{"Name": name, "Grants": allGrantNames}, 400, nil)
+		alice.api("POST", "api-keys", map[string]any{"Name": name, "LifetimeSeconds": 3600, "Grants": allGrantNames}, 400, nil)
 	}
 	key := issue(t, alice, "Trusted")
 	stale := alice
@@ -243,7 +246,7 @@ func TestPendingKeyCreation(t *testing.T) {
 					now = now.Add(h.ttl - time.Minute)
 				}
 			})
-			r := httptest.NewRequest("POST", origin+base+"api-keys", pendingKeyBody{strings.NewReader(`{"Name":"Pending","Grants":["plans:read"]}`), interrupt})
+			r := httptest.NewRequest("POST", origin+base+"api-keys", pendingKeyBody{strings.NewReader(`{"LifetimeSeconds":3600,"Name":"Pending","Grants":["plans:read"]}`), interrupt})
 			r.AddCookie(alice.cookie)
 			r.Header.Set("Origin", origin)
 			r.Header.Set("X-Finplan-View", alice.view)

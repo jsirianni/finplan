@@ -201,7 +201,7 @@ func TestEmbeddedMigrations(t *testing.T) {
 		assertCount(t, m.db, indexes, 2)
 		for _, query := range []string{
 			"INSERT INTO users (id,provider,issuer,subject) VALUES ('dup','local','local','local')",
-			"INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ('key','absent','name',0,'verifier',1)",
+			"INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code,ends_at,end_kind) VALUES ('key','absent','name',0,'verifier',1,900000,'expiry')",
 			"DELETE FROM users WHERE id='local'",
 		} {
 			if _, err := m.db.Exec(query); err == nil {
@@ -209,7 +209,7 @@ func TestEmbeddedMigrations(t *testing.T) {
 			}
 		}
 		// The same key must be valid when only the owner changes.
-		runSQL(t, m.db, "INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ('key','local','name',0,'verifier',1)")
+		runSQL(t, m.db, "INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code,ends_at,end_kind) VALUES ('key','local','name',0,'verifier',1,900000,'expiry')")
 	})
 }
 
@@ -222,7 +222,7 @@ func TestForwardMigrationRecovery(t *testing.T) {
 		settings := prefs(t, owner)
 		plan, err := owner.Save(ctx, household(load(t, owner, settings.Selected)))
 		check(t, err)
-		_, key, err := owner.CreateAPIKey(ctx, "existing", PlansRead, func() error { return nil })
+		_, key, err := owner.CreateAPIKey(ctx, "existing", PlansRead, 3600, func() error { return nil })
 		check(t, err)
 
 		set := migrationSet(t)

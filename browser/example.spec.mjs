@@ -7,7 +7,7 @@ test('the asset example discovers operations from OpenAPI and verifies a bearer-
   await signIn(page, 'alice')
   const { View } = await (await page.request.get(url + '/api/v1/session')).json()
   const headers = { Origin: url, 'X-Finplan-View': View }
-  const created = await page.request.post(url + '/api/v1/api-keys', { headers, data: { Name: 'Example', Grants: ['plans:read', 'plans:write'] } })
+  const created = await page.request.post(url + '/api/v1/api-keys', { headers, data: { LifetimeSeconds: 3600, Name: 'Example', Grants: ['plans:read', 'plans:write'] } })
   expect(created.status()).toBe(200)
   const { Secret } = await created.json()
   const run = (id = '') => promisify(execFile)(process.execPath, ['../scripts/add-asset.mjs'], {

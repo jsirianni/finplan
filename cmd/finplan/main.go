@@ -114,7 +114,7 @@ func runServer(ctx context.Context, cfg config.Config, logs runtimeLogs, listen 
 	defer ln.Close()
 	var handler http.Handler
 	if auth.Origin != nil {
-		handler, err = hosted(ctx, auth, store.WithLimits(cfg.Limits))
+		handler, err = hosted(ctx, auth, store.WithLimits(cfg.Limits), logs.err.Warn)
 		if err != nil {
 			return logs.failure("cannot initialize Google sign-in, check provider availability and configuration")
 		}

@@ -52,28 +52,30 @@ type session struct {
 }
 
 type hosted struct {
-	loginProxy netip.Addr
-	store      *storage.Store
-	origin     url.URL
-	provider   Provider
-	ttl        time.Duration
-	now        func() time.Time
-	mu         sync.Mutex
-	nextSweep  time.Time
-	pending    map[string]pending
-	sessions   map[string]session
+	maintenance activityMaintenance
+	loginProxy  netip.Addr
+	store       *storage.Store
+	origin      url.URL
+	provider    Provider
+	ttl         time.Duration
+	now         func() time.Time
+	mu          sync.Mutex
+	nextSweep   time.Time
+	pending     map[string]pending
+	sessions    map[string]session
 }
 
 // Hosted protects every route except docs, the sign-in page and provider round trip.
 // Sessions and pending flows belong to this process and vanish on restart.
 func Hosted(store *storage.Store, origin url.URL, ttl time.Duration, provider Provider) http.Handler {
-	return HostedWithProxy(store, origin, ttl, provider, netip.MustParseAddr("127.0.0.1"))
+	return HostedWithProxy(store, origin, ttl, provider, netip.MustParseAddr("127.0.0.1"), nil)
 }
 
 // HostedWithProxy accepts a single client address from the specified TLS proxy.
-func HostedWithProxy(store *storage.Store, origin url.URL, ttl time.Duration, provider Provider, proxy netip.Addr) http.Handler {
+func HostedWithProxy(store *storage.Store, origin url.URL, ttl time.Duration, provider Provider, proxy netip.Addr, report func(string, ...any)) http.Handler {
 	h := &hosted{loginProxy: proxy, store: store, origin: origin, ttl: ttl, provider: provider, now: time.Now,
 		pending: make(map[string]pending), sessions: make(map[string]session)}
+	h.maintenance.report = report
 	return boundary(h.serve)
 }
 
@@ -107,6 +109,7 @@ func requireSignIn(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
 	path := r.URL.Path
 	auth := r.Header.Values("Authorization")
 	callback := len(auth) == 0 && r.Method == "GET" && r.URL.EscapedPath() == Callback
@@ -178,7 +181,7 @@ func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "authentication unavailable", http.StatusInternalServerError)
 		return
 	}
-	current.app.ServeHTTP(w, r)
+	h.dispatch(w, r, current.app, nil, start)
 }
 
 // Direct connections use their peer. Only a configured TLS terminator

@@ -113,7 +113,7 @@ func testIssueAndSuspend(t *testing.T, issuer *Store, open func() *Store, issueF
 	authorize := func() error { return nil }
 	issue := func(owner *Store) string {
 		t.Helper()
-		_, secret, err := owner.CreateAPIKey(ctx, "Integration", PlansRead, authorize)
+		_, secret, err := owner.CreateAPIKey(ctx, "Integration", PlansRead, 3600, authorize)
 		if err != nil || secret == "" {
 			t.Fatal("expected a successful issuance")
 		}
@@ -149,7 +149,7 @@ func testIssueAndSuspend(t *testing.T, issuer *Store, open func() *Store, issueF
 		}
 	}
 	if issueFirst {
-		_, secret, err := alice.CreateAPIKey(ctx, "Concurrent", PlansRead, func() error {
+		_, secret, err := alice.CreateAPIKey(ctx, "Concurrent", PlansRead, 3600, func() error {
 			return overlap(admin, func(otherPool *Store) error {
 				return otherPool.SetSuspended(ctx, "test", "issuer", "alice", true)
 			})
@@ -162,11 +162,11 @@ func testIssueAndSuspend(t *testing.T, issuer *Store, open func() *Store, issueF
 		check(t, wait())
 	} else {
 		check(t, admin.transact(ctx, nil, func(tx *sql.Tx) error {
-			if err := setSuspended(ctx, tx, "test", "issuer", "alice", true); err != nil {
+			if err := alice.setSuspended(ctx, tx, "test", "issuer", "alice", true); err != nil {
 				return err
 			}
 			return overlap(alice, func(otherPool *Store) error {
-				_, secret, err := otherPool.CreateAPIKey(ctx, "Concurrent", PlansRead, authorize)
+				_, secret, err := otherPool.CreateAPIKey(ctx, "Concurrent", PlansRead, 3600, authorize)
 				if secret != "" {
 					return errors.New("stale issuer received a secret")
 				}
@@ -199,7 +199,7 @@ func testIssueAndSuspend(t *testing.T, issuer *Store, open func() *Store, issueF
 	check(t, admin.Close())
 	admin = open()
 	checkRevoked()
-	_, secret, err := alice.CreateAPIKey(ctx, "Stale", PlansRead, authorize)
+	_, secret, err := alice.CreateAPIKey(ctx, "Stale", PlansRead, 3600, authorize)
 	expect(t, err, ErrAccessRevoked)
 	if secret != "" {
 		t.Fatal("stale owner issued a key after re-enabling")

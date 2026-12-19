@@ -35,6 +35,10 @@ type Store struct {
 	owner       string
 	authVersion int64
 	limits      Limits
+	postgres    bool
+	keyClock    func() time.Time
+	keyID       string
+	acceptedAt  int64
 }
 
 // Summary identifies a plan and its latest revision in the plan list.
@@ -141,7 +145,7 @@ func (s *Store) ForIdentity(ctx context.Context, provider, issuer, subject strin
 	if provider == "" || provider == "local" || issuer == "" || subject == "" {
 		return nil, fmt.Errorf("%w: incomplete or reserved identity", ErrInvalid)
 	}
-	scoped := &Store{db: s.db, limits: s.limits}
+	scoped := s.unscoped()
 	err := s.transact(ctx, nil, func(tx *sql.Tx) error {
 		var err error
 		scoped.owner, err = user(ctx, tx, rand.Text(), provider, issuer, subject)
@@ -187,7 +191,7 @@ func (s *Store) SetPreferences(ctx context.Context, p Preferences) error {
 	if p.Theme != "dark" && p.Theme != "light" {
 		return fmt.Errorf("%w: theme must be dark or light", ErrInvalid)
 	}
-	return s.withSelectionLock(ctx, func(tx *sql.Tx) error {
+	return s.withSelectionLock(ctx, SavePreferences, func(tx *sql.Tx) error {
 		return missing(tx.QueryRowContext(ctx, `UPDATE preferences SET selected=$1,theme=$2,real_terms=$3
             WHERE owner_id=$4 AND EXISTS (SELECT 1 FROM plans WHERE id=$5 AND owner_id=$6) RETURNING selected`,
 			p.Selected, p.Theme, p.Real, s.owner, p.Selected, s.owner).Scan(&p.Selected))
@@ -204,8 +208,8 @@ func missing(err error) error {
 // Lock the owner's row in a separate statement. Under Read Committed the next
 // statement then sees any deletion that committed while we waited. Concurrent
 // deletes must also agree on which plans remain available for selection.
-func (s *Store) withSelectionLock(ctx context.Context, fn func(*sql.Tx) error) error {
-	return s.transact(ctx, nil, func(tx *sql.Tx) error {
+func (s *Store) withSelectionLock(ctx context.Context, op Operation, fn func(*sql.Tx) error) error {
+	return s.mutate(ctx, op, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE preferences SET selected=selected WHERE owner_id=$1", s.owner); err != nil {
 			return err
 		}
@@ -215,7 +219,7 @@ func (s *Store) withSelectionLock(ctx context.Context, fn func(*sql.Tx) error) e
 
 // Delete removes a plan and its children. There must be at least one remaining plan.
 func (s *Store) Delete(ctx context.Context, id string) error {
-	return s.withSelectionLock(ctx, func(tx *sql.Tx) error {
+	return s.withSelectionLock(ctx, DeletePlan, func(tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx, "DELETE FROM plans WHERE id=$1 AND owner_id=$2 RETURNING id", id, s.owner).Scan(&id); err != nil {
 			return missing(err)
 		}
@@ -233,7 +237,7 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 
 // Create adds a new default plan and makes it the active selection.
 func (s *Store) Create(ctx context.Context, name string) (finance.Plan, error) {
-	return s.create(ctx, finance.Default(time.Now().Year()), name)
+	return s.create(ctx, CreatePlan, finance.Default(time.Now().Year()), name)
 }
 
 // Duplicate copies a consistent snapshot into a new active plan with a separate ID.
@@ -242,13 +246,13 @@ func (s *Store) Duplicate(ctx context.Context, id, name string) (finance.Plan, e
 	if err != nil {
 		return finance.Plan{}, err
 	}
-	return s.create(ctx, p, name)
+	return s.create(ctx, DuplicatePlan, p, name)
 }
 
-func (s *Store) create(ctx context.Context, p finance.Plan, name string) (finance.Plan, error) {
+func (s *Store) create(ctx context.Context, op Operation, p finance.Plan, name string) (finance.Plan, error) {
 	// The selection lock serializes creates and duplicates across connections.
 	// A separate statement sees the previous writer's commit on PostgreSQL.
-	err := s.withSelectionLock(ctx, func(tx *sql.Tx) error {
+	err := s.withSelectionLock(ctx, op, func(tx *sql.Tx) error {
 		if s.owner != "local" {
 			var full bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM plans WHERE owner_id=$1 LIMIT 1 OFFSET $2)`, s.owner, s.limits.Plans-1).Scan(&full); err != nil {
@@ -296,7 +300,7 @@ func (s *Store) Save(ctx context.Context, p finance.Plan) (finance.Plan, error) 
 	if err := validate(p); err != nil {
 		return finance.Plan{}, err
 	}
-	err := s.transact(ctx, nil, func(tx *sql.Tx) error {
+	err := s.mutate(ctx, SavePlan, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, `UPDATE plans SET name=$1,start_year=$2,life_age=$3,fi_enabled=$4,gross=$5,state=$6,
             inflation=$7,withdrawal_rate=$8,debt_rate=$9,spending=$10,fi_spending=$11,retirement_spending=$12,revision=revision+1
             WHERE id=$13 AND revision=$14 AND owner_id=$15 RETURNING revision`, p.Name, p.Year, p.LifeAge, p.FIEnabled, p.Gross,

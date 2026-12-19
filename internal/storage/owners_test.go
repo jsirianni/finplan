@@ -96,7 +96,7 @@ func TestOwnerAccessGeneration(t *testing.T) {
 		check(t, change(true))
 		check(t, change(false))
 		expect(t, fresh.CheckAccess(ctx), ErrAccessRevoked)
-		_, secret, err := fresh.CreateAPIKey(ctx, "pending", PlansRead, func() error { return nil })
+		_, secret, err := fresh.CreateAPIKey(ctx, "pending", PlansRead, 3600, func() error { return nil })
 		expect(t, err, ErrAccessRevoked)
 		if secret != "" || stale.owner != fresh.owner {
 			t.Fatal("stale session issued key or owner changed")

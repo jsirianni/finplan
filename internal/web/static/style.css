@@ -212,7 +212,16 @@ dialog h2{overflow-wrap:anywhere}
 #account small,#identity{display:block;padding:0 12px;overflow-wrap:anywhere}
 #identity{font-size:13px;margin:3px 0 5px}
 
-#keys{width:min(480px,92vw)}
+#keys{width:min(560px,92vw)}
+#keys .key-tools{justify-content:flex-start;flex-wrap:wrap;margin:16px 0 8px}
+.key-tools [aria-pressed=true]{background:var(--tint);font-weight:700}
+#refresh-keys{margin-left:auto}
+#activity-list{margin:0;padding:0;list-style:none}
+#activity-list li{overflow-wrap:anywhere;padding:12px 0;border-top:1px solid var(--border)}
+#keys time{display:block}
+#keys li small{line-height:1.5}
+#key-list .row{align-items:flex-start;flex-wrap:wrap}
+#key-list li>div{flex:1 1 260px}
 #keys .row{justify-content:space-between}
 #keys p{margin:8px 0 18px}
 #key-form{gap:14px}
@@ -232,4 +241,3 @@ dialog h2{overflow-wrap:anywhere}
 #key-list{margin:0;padding:0}
 #key-list li{padding:12px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
 #key-list li:last-child{padding-bottom:0}
-#key-list:empty::after{content:"No active keys";color:var(--muted)}

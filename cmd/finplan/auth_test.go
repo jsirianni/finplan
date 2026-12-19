@@ -44,7 +44,7 @@ func TestAuthConfig(t *testing.T) {
 	}
 	for _, ok := range []discovery{false, true} {
 		ctx := oidc.ClientContext(context.Background(), &http.Client{Transport: ok})
-		_, err := hosted(ctx, cfg, nil)
+		_, err := hosted(ctx, cfg, nil, nil)
 		if (err == nil) != bool(ok) {
 			t.Fatal(err)
 		}
@@ -92,7 +92,7 @@ func TestAuthConfig(t *testing.T) {
 			t.Fatal(raw, err)
 		}
 		ctx := oidc.ClientContext(context.Background(), &http.Client{Transport: discovery(true)})
-		handler, err := hosted(ctx, cfg, nil)
+		handler, err := hosted(ctx, cfg, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

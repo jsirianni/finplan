@@ -44,15 +44,15 @@ func TestAPIKeyIssuance(t *testing.T) {
 		}
 		return w
 	}
-	const valid = `{"Name":" Review ","Grants":["projections:run","plans:read"]}`
+	const valid = `{"LifetimeSeconds":3600,"Name":" Review ","Grants":["projections:run","plans:read"]}`
 	for _, body := range []string{
 		"", "null", "[]", "1", "{}", "{", valid + " {}", valid + " !",
-		`{"Name":"Old"}`, `{"Grants":["plans:read"]}`, `{"name":"x","Grants":["plans:read"]}`, `{"Name":null,"Grants":["plans:read"]}`,
-		`{"Name":{},"Grants":["plans:read"]}`, `{"Name":1,"Grants":["plans:read"]}`, `{"Name":"x","grants":["plans:read"]}`,
-		`{"Name":"x","Grants":["plans:read"],"Scopes":["plans:write"]}`, `{"Name":"x","Grants":["plans:read"],"grants":["plans:read"]}`,
-		`{"Name":"x","Name":"x","Grants":["plans:read"]}`, `{"Name":"x","name":"x","Grants":["plans:read"]}`,
-		`{"Name":"x","N\u0061me":"x","Grants":["plans:read"]}`, `{"Name":"x","Grants":["plans:read"],"Grants":["plans:read"]}`,
-		`{"Name":"x","Grants":["plans:read"],"Gr\u0061nts":["plans:read"]}`, strings.Replace(valid, "Review", "\xff", 1),
+		`{"Name":"Old"}`, `{"LifetimeSeconds":3600,"Grants":["plans:read"]}`, `{"LifetimeSeconds":3600,"name":"x","Grants":["plans:read"]}`, `{"LifetimeSeconds":3600,"Name":null,"Grants":["plans:read"]}`,
+		`{"LifetimeSeconds":3600,"Name":{},"Grants":["plans:read"]}`, `{"LifetimeSeconds":3600,"Name":1,"Grants":["plans:read"]}`, `{"LifetimeSeconds":3600,"Name":"x","grants":["plans:read"]}`,
+		`{"LifetimeSeconds":3600,"Name":"x","Grants":["plans:read"],"Scopes":["plans:write"]}`, `{"LifetimeSeconds":3600,"Name":"x","Grants":["plans:read"],"grants":["plans:read"]}`,
+		`{"LifetimeSeconds":3600,"Name":"x","Name":"x","Grants":["plans:read"]}`, `{"LifetimeSeconds":3600,"Name":"x","name":"x","Grants":["plans:read"]}`,
+		`{"LifetimeSeconds":3600,"Name":"x","N\u0061me":"x","Grants":["plans:read"]}`, `{"LifetimeSeconds":3600,"Name":"x","Grants":["plans:read"],"Grants":["plans:read"]}`,
+		`{"LifetimeSeconds":3600,"Name":"x","Grants":["plans:read"],"Gr\u0061nts":["plans:read"]}`, strings.Replace(valid, "Review", "\xff", 1),
 		strings.Repeat(" ", 1<<20) + valid,
 	} {
 		send(body, "", "application/json", 400)
@@ -60,15 +60,20 @@ func TestAPIKeyIssuance(t *testing.T) {
 	for _, value := range []string{"[]", "null", "1", "true", "{}", "\"\"", "[null]", "[1]", "[[]]", "[{}]",
 		`[""]`, `["plans:read","plans:read"]`, `["plans:read","plans:\u0072ead"]`,
 		`["Plans:read"]`, `["plans:read "]`, `[" plans:read"]`, `["plans:read","unknown"]`} {
-		send(`{"Name":"test","Grants":`+value+"}", "", "application/json", 400)
+		send(`{"LifetimeSeconds":3600,"Name":"test","Grants":`+value+"}", "", "application/json", 400)
 	}
+	for _, bad := range []string{"null", "0", "-1", "true", `"900"`, "900.0", "9e2", "901", "9223372036854775808", `900,"Lifetime\u0053econds":900`} {
+		send(strings.Replace(valid, "3600", bad, 1), "", "application/json", 400)
+	}
+	send(strings.Replace(valid, `"LifetimeSeconds":3600,`, "", 1), "", "application/json", 400)
+	send(strings.Replace(valid, "LifetimeSeconds", "lifetimeseconds", 1), "", "application/json", 400)
 	send(valid, "?", "application/json", 400)
 	send(valid, "?Grants=plans:write", "application/json", 400)
 	send(valid, "", "text/plain", 400)
 	w := send(valid, "", "application/json", 200)
 	var key issuedKey
 	var fields map[string]json.RawMessage
-	if json.Unmarshal(w.Body.Bytes(), &key) != nil || json.Unmarshal(w.Body.Bytes(), &fields) != nil || len(fields) != 6 ||
+	if json.Unmarshal(w.Body.Bytes(), &key) != nil || json.Unmarshal(w.Body.Bytes(), &fields) != nil || len(fields) != 9 ||
 		key.Name != "Review" || key.Secret == "" || key.ID == "" || key.Masked == "" || key.CreatedAt.IsZero() ||
 		!slices.Equal(key.Grants, []string{"plans:read", "projections:run"}) {
 		t.Fatal("invalid creation metadata")
@@ -121,6 +126,20 @@ func TestAPIKeyCorruptPermissions(t *testing.T) {
 	var keys []listedKey
 	bad.Grants = []string{}
 	bad.InvalidPermissions = true
+	bad.Status = "invalid"
+	if json.Unmarshal(w.Body.Bytes(), &keys) != nil {
+		t.Fatal("key response")
+	}
+	for _, k := range keys {
+		if k.LastUsedAt == nil {
+			t.Fatal("missing last use")
+		}
+		if k.ID == good.ID {
+			good.LastUsedAt = k.LastUsedAt
+		} else {
+			bad.LastUsedAt = k.LastUsedAt
+		}
+	}
 	if json.Unmarshal(w.Body.Bytes(), &keys) != nil || len(keys) != 2 || !slices.ContainsFunc(keys, func(k listedKey) bool { return reflect.DeepEqual(k, bad.listedKey) }) || strings.Contains(w.Body.String(), "grant_code") || strings.Contains(w.Body.String(), "Secret") {
 		t.Fatal("invalid key not safely listed")
 	}

@@ -295,6 +295,7 @@ let session, leaving=false
 function leave(){
   if(leaving)return
   leaving=true
+  $('secret').textContent=''
   clearTimeout(timer)
   document.documentElement.hidden=true
   location.replace('/')
@@ -303,7 +304,7 @@ function showAccount(){
   if(!session.View)return
   $('identity').textContent=session.Label
   $('account').hidden=false
-  if(session.APIKeys)setupKeys()
+  const refreshKeys=session.APIKeys?setupKeys():null
   const channel=new BroadcastChannel('finplan-session')
   $('logout').onclick=async()=>{
     if(changed!==saved&&!confirm('Sign out and discard unsaved edits?'))return
@@ -328,6 +329,7 @@ function showAccount(){
       clearTimeout(expiry)
       expiry=setTimeout(leave,current.RemainingMS)
       document.documentElement.hidden=false
+      refreshKeys?.()
     }catch{leave()}
   })
   // Never restore an old account's DOM from the back/forward cache.
@@ -337,6 +339,7 @@ function showAccount(){
 const pageSize=100
 function setupKeys(){
   const dialog=$('keys'), form=$('key-form'), list=$('key-list')
+  const content=$('key-content')
   const choices=[...form.querySelectorAll('input[name=grant]')]
   const selected=()=>choices.filter(box=>box.checked).map(box=>box.value)
   let generation=0
@@ -383,31 +386,59 @@ function setupKeys(){
     updateAccess()
   }
   const clearSecret=()=>{
-    generation++
     $('secret').textContent=''
     $('disclosure').hidden=true
     form.hidden=false
+    $('show-activity').disabled=false
     form.reset()
     updateAccess()
   }
   clearSecret()
+  const history=$('activity-list')
+  let activity=false, cursor=null
+  const updated=$('key-updated'), refresh=$('refresh-keys')
+  const current=request=>request===generation&&!leaving&&dialog.open
   async function run(action){
+    const request=generation
+    content.inert=true
     dialog.inert=true
+    refresh.textContent='Refresh'
     $('key-error').textContent=''
     try{await action()}
-    catch(e){$('key-error').textContent=e.message}
-    finally{dialog.inert=false}
+    catch(e){if(current(request))$('key-error').textContent=e.message}
+    finally{
+      if(request===generation){
+        content.inert=false
+        dialog.inert=false
+      }
+    }
   }
-  function keyRow({ID,Name,Masked,CreatedAt,Grants,InvalidPermissions}){
+  function instant(parent,label,value,missing='Unavailable'){
+    const line=document.createElement('small')
+    line.textContent=label+' '
+    if(value){
+      const time=document.createElement('time')
+      time.dateTime=value
+      time.textContent=new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'long'})+' ('+value+')'
+      line.append(time)
+    }else line.append(missing)
+    parent.append(line)
+  }
+  function keyRow({ID,Name,Masked,CreatedAt,ExpiresAt,LastUsedAt,Status,InvalidLastUse,Grants,InvalidPermissions}){
     const row=document.createElement('li')
     row.className='row'
-    const date=new Date(CreatedAt).toLocaleDateString(undefined,{dateStyle:'medium'})
-    row.innerHTML=`<div><strong>${html(Name)}</strong><small>${html(Masked)} · Created ${date}</small></div>
-      <button class="danger">Revoke</button>`
+    const status={active:'Active',invalid:'Invalid',expired:'Expired'}[Status]||'Unavailable'
+    row.innerHTML='<div><strong></strong><small></small></div>'
+    row.querySelector('strong').textContent=Name+' · '+status
+    row.querySelector('small').textContent=Masked+' · '+ID
+    const info=row.firstElementChild
+    instant(info,'Created',CreatedAt)
+    instant(info,Status==='expired'?'Expired':'Expires',ExpiresAt)
+    instant(info,'Last use',LastUsedAt,InvalidLastUse?'Unavailable':'Never used')
     const access=document.createElement('small')
     const valid=Array.isArray(Grants)&&Grants.length>0&&new Set(Grants).size===Grants.length&&
       Grants.every(name=>choices.some(box=>box.value===name))
-    access.textContent=InvalidPermissions?'Invalid permissions. Revoke this key.':
+    access.textContent=InvalidPermissions?'Invalid permissions.':
       !valid?'Permissions unavailable.':Grants.join(' · ')
     row.firstElementChild.append(access)
     if(valid&&!InvalidPermissions){
@@ -418,52 +449,127 @@ function setupKeys(){
         row.firstElementChild.append(warning)
       }
     }
-    row.querySelector('button').onclick=()=>{
-      if(!confirm(`Revoke “${Name}” (${Masked})? Any tool using this key will lose access.`))return
+    if(Status!=='active'&&Status!=='invalid')return row
+    const revoke=document.createElement('button')
+    revoke.textContent='Revoke'
+    revoke.className='danger'
+    row.append(revoke)
+    revoke.onclick=()=>{
+      if(!confirm(`Revoke “${Name}” (${ID})? Any tool using this key will lose access.`))return
       run(async()=>{
-        await api('api-keys/'+encodeURIComponent(ID),'DELETE')
+        try{await keyWrite('api-keys/'+encodeURIComponent(ID),'DELETE')}
+        catch(e){if(e.status!==404)throw e}
         row.remove()
+        await load()
       })
     }
     return row
   }
-  async function moreKeys(){
-    const offset=list.childElementCount, request=generation
-    const page=await api(offset?'api-keys?offset='+offset:'api-keys')
-    if(request!==generation||leaving||!dialog.open)return
-    list.append(...page.map(keyRow))
-    $('more-keys').hidden=page.length<pageSize
+  function activityRow(event){
+    const row=document.createElement('li')
+    const title=document.createElement('strong')
+    const label={issued:'Issued',expired:'Expired automatically',revoked:'Revoked',suspended:'Suspended'}
+    const outcome={success:'Success',denied:'Denied',failed:'Failed'}
+    title.textContent=event.Type==='operation'?
+      (event.Route||'Other request')+' · '+outcome[event.Outcome]+' ('+event.Status+')':label[event.Type]
+    const id=document.createElement('small')
+    id.textContent=event.KeyID
+    row.append(title,id)
+    instant(row,'',event.At)
+    return row
   }
-  $('more-keys').onclick=()=>run(moreKeys)
+  async function keyWrite(path,method,data){
+    try{return await api(path,method,data)}
+    catch(e){
+      if(!e.status||e.status>=500||e.status===408)throw new Error('The change could not be confirmed. Refresh and check your keys before trying again.')
+      throw e
+    }
+  }
+  async function load(more=false){
+    // A pending read must never prevent dismissal of the one-time secret.
+    dialog.inert=false
+    const request=generation
+    const path=activity?'api-key-activity'+(more?'?cursor='+encodeURIComponent(cursor):''):
+      'api-keys'+(more?'?offset='+list.childElementCount:'')
+    const target=activity?history:list
+    const empty=activity?$('activity-empty'):$('key-empty')
+    empty.hidden=true
+    const previous=updated.textContent
+    updated.textContent='Loading…'
+    try{
+      const page=await api(path)
+      if(!current(request))return
+      const rows=activity?page.Items.map(activityRow):page.map(keyRow)
+      if(more)target.append(...rows)
+      else target.replaceChildren(...rows)
+      empty.hidden=target.childElementCount!==0
+      if(activity){
+        cursor=page.NextCursor
+        $('more-activity').hidden=!cursor
+      }else $('more-keys').hidden=page.length<pageSize
+      updated.textContent=more?previous:'Updated '+new Date().toLocaleTimeString()
+    }catch{
+      if(!current(request))return
+      updated.textContent=previous
+      refresh.textContent='Retry'
+      $('key-error').textContent='Unable to load this page. Displayed information may be out of date.'
+    }
+  }
+  function show(view){
+    activity=view
+    cursor=null
+    $('key-panel').hidden=view
+    $('activity-panel').hidden=!view
+    $('show-keys').setAttribute('aria-pressed',String(!view))
+    $('show-activity').setAttribute('aria-pressed',String(view))
+    updated.textContent=''
+    $('more-activity').hidden=$('more-keys').hidden=true
+    run(load)
+  }
+  $('show-activity').onclick=()=>show(true)
+  $('show-keys').onclick=()=>show(false)
+  refresh.onclick=()=>run(load)
+  $('more-keys').onclick=$('more-activity').onclick=()=>run(()=>load(true))
   $('manage-keys').hidden=false
   $('manage-keys').onclick=()=>{
     $('manage').open=false
     list.replaceChildren()
-    $('more-keys').hidden=true
+    history.replaceChildren()
     dialog.showModal()
-    run(moreKeys)
+    show(false)
   }
   form.onsubmit=e=>{
     e.preventDefault()
     const Name=$('key-name').value.trim()
     const Grants=selected(), request=generation
-    if(!Name||!Grants.length||dialog.inert)return
+    if(!Name||!Grants.length||content.inert)return
     run(async()=>{
-      const created=await api('api-keys','POST',{Name,Grants})
+      const LifetimeSeconds=Number($('key-lifetime').value)
+      const created=await keyWrite('api-keys','POST',{Name,Grants,LifetimeSeconds})
       if(request!==generation||!dialog.open||leaving)return
-      list.prepend(keyRow(created))
+      $('show-activity').disabled=true
       form.reset()
       updateAccess()
       form.hidden=true
       $('secret').textContent=created.Secret
       $('disclosure').hidden=false
+      await load()
     })
   }
   $('dismiss-key').onclick=clearSecret
   $('close-keys').onclick=()=>dialog.close()
   dialog.oncancel=e=>{if(dialog.inert)e.preventDefault()}
-  dialog.onclose=clearSecret
-  window.addEventListener('pagehide',clearSecret)
+  const reset=()=>{
+    generation++
+    clearSecret()
+    content.inert=false
+    dialog.inert=false
+    list.replaceChildren()
+    history.replaceChildren()
+  }
+  dialog.onclose=reset
+  window.addEventListener('pagehide',reset)
+  return ()=>{if(dialog.open&&!content.inert)run(load)}
 }
 async function api(path,method='GET',body){
   const headers={'Content-Type':'application/json'}
@@ -472,7 +578,7 @@ async function api(path,method='GET',body){
   if(r.status===401){leave();throw new Error('Sign in again.')}
   if(r.status===204)return
   const value=await r.json()
-  if(!r.ok)throw new Error(value.error||'Unable to complete request.')
+  if(!r.ok)throw Object.assign(new Error(value.error||'Unable to complete request.'),{status:r.status})
   return value
 }
 function message(msg=''){

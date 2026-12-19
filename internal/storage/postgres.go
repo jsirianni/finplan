@@ -33,7 +33,7 @@ func OpenPostgres(raw string) (*Store, error) {
 		_ = db.Close() // Keep the original failure and redact driver details.
 		return nil, errors.New("cannot connect to PostgreSQL: check FINPLAN_DATABASE_URL, credentials, TLS and network access")
 	}
-	s := &Store{db: db, owner: "local", limits: DefaultLimits()}
+	s := &Store{db: db, postgres: true, owner: "local", limits: DefaultLimits()}
 	if err := s.initializePostgres(ctx, migrations); err != nil {
 		_ = db.Close() // Keep the original failure and redact driver details.
 		if errors.Is(err, errUnsupported) {

@@ -59,7 +59,7 @@ The plan and key lists return up to 100 items. Request `?offset=100`, then `?off
 
 Use keys only with Google sign-in and an HTTPS `FINPLAN_SERVER_PUBLIC_URL`. The proxy must accept API traffic exclusively over TLS, preserve Host and Authorization, and keep the backend listener private. The configured origin determines transport policy. Finplan ignores forwarded headers. Exclude credentials and response bodies from proxy traces and logs.
 
-1. Sign in, open **… → API keys** and name the tool. **Analyze** starts with **Read plans** and **Run projections and estimate benefits**. Review what the key can do before selecting **Create key**. Permissions apply to every current and future plan you own. Each change requires an explicit choice.
+1. Sign in, open **… → API keys** and name the tool. Choose a lifetime from 15 minutes to 90 days. The form starts at 30 days. **Analyze** starts with **Read plans** and **Run projections and estimate benefits**. Review what the key can do before selecting **Create key**. Permissions apply to every current and future plan you own. Each change requires an explicit choice.
 2. Copy the secret into a secret manager before dismissing it. Finplan displays it once and stores only its SHA-256 verifier alongside the metadata. Inject the secret into the tool's environment. Keep it out of URLs, command arguments, shell history, source files, prompts and logs.
 3. Review the grants, name, masked prefix and creation date in the same menu. Select **Revoke** to block the next request. Other keys remain active. Keys survive sign-out and restart. Revoke a lost or exposed key immediately. To rotate a key or change its permissions, create and test a replacement, switch the tool and revoke the old one. Suspending an owner revokes all their keys.
 
@@ -80,19 +80,33 @@ Send one `Authorization: Bearer <api-key>` header on [v1 data requests](README.m
 
 For a what-if analysis, use Analyze to list plans, fetch one by ID, change a copy in memory and POST it to `project?real=true`. Discard the copy afterward. A save would return 403. No grant implies another. In particular, saving can erase child inputs but cannot delete a plan. Allowing a tool to create, copy or delete plans also lets it change your display settings.
 
-An untrusted host or origin gets 403. Invalid, revoked, damaged or mixed credentials get 401. A valid key without all required permissions gets a generic 403 before input validation, calculation or resource lookup. Keys cannot start a login, use a browser session or manage keys. With sufficient rights, a well-formed request targeting another owner's plan gets the same 404 as a missing plan.
+An untrusted host or origin gets 403. Invalid, expired, revoked, damaged or mixed credentials get 401. A valid key without all required permissions gets a generic 403 before input validation, calculation or resource lookup. Keys cannot start a login, use a browser session, manage keys or read activity. With sufficient rights, a well-formed request targeting another owner's plan gets the same 404 as a missing plan.
 
 ### Managing keys over HTTPS
 
 Only a signed-in browser with the usual session, view and origin checks can use `/api/v1/api-keys`. POST a single UTF-8 JSON object with content type `application/json` and no query string. For example, this request grants Analyze access.
 
 ```json
-{"Name":"Scenario review","Grants":["plans:read","projections:run"]}
+{"Name":"Scenario review","Grants":["plans:read","projections:run"],"LifetimeSeconds":2592000}
 ```
 
-Include exactly `Name` and `Grants` once each. Names must have 1–80 characters after trimming and no control characters. Supply one to six distinct grant strings exactly as shown above. Omitted or null fields, duplicate members or grants, unknown fields or grants, wrong case, extra whitespace in a grant, malformed JSON and wrong types return 400. An empty `Grants` array also returns 400. Rejected requests issue no secret and use no quota slot.
+Include exactly `Name`, `Grants` and `LifetimeSeconds` once each. Choose a JSON integer from 900, 3600, 86400, 604800, 2592000 or 7776000 (15 minutes, 1 hour, 1 day, 7 days, 30 days or 90 days). Fractions and exponents are invalid. Each day is exactly 24 hours. Names must have 1–80 characters after trimming and no control characters. Supply one to six distinct grant strings exactly as shown above. Omitted or null fields, duplicate members or grants, unknown fields or grants, wrong case, extra whitespace in a grant, malformed JSON and wrong types return 400. An empty `Grants` array also returns 400. Rejected requests issue no secret and use no quota slot.
 
-GET returns up to 100 keys per page, newest first. Increase `offset` by 100 until a page has fewer than 100 items. Each entry contains `ID`, `Name`, `Masked`, `CreatedAt` (UTC) and `Grants` in canonical order. Only the POST response also contains `Secret`. A damaged key has `InvalidPermissions: true` and empty grants. Revoke it using DELETE `/api/v1/api-keys/{id}` with its public ID.
+GET returns up to 100 keys per page, newest first. Increase `offset` by 100 until a page has fewer than 100 items. Restart after changes. Check the full public `ID` alongside `Name`, `Masked`, `CreatedAt`, `ExpiresAt`, `LastUsedAt`, `Status` and canonical `Grants`. Only POST returns `Secret`. Dates are UTC. An unreadable date is null. Damaged permissions have `InvalidPermissions` and empty grants. An unreadable last use has `InvalidLastUse` and displays as unavailable.
+
+The server accepts a key from creation up to but excluding its expiration millisecond. Use never extends it. At expiration a slot becomes available immediately, even before cleanup. Requests already admitted may finish. DELETE `/api/v1/api-keys/{id}` returns 204 for confirmed removal of an active or invalid key. Expired, already closed, unknown and foreign IDs return the same 404. Expired keys remain visible for up to 30 days. Revoke a damaged key with an uncertain deadline to free its slot.
+
+When a lookup finds an expired key, the server erases its verifier. Once erased, a slower server clock cannot restore access or change the recorded expiry to a revocation or suspension. If erasure fails, the lookup still denies access. Keep server clocks synchronized and investigate `cleanup_failed` warnings.
+
+If the proposed lifetime elapses before commit, issuance fails with 400. If it elapses during commit, a 409 reports expiration before delivery and the committed history remains. Quota also returns 409. On a timeout, connection loss or server error, refresh before retrying any write. If the secret was lost, revoke the unwanted ID before replacing it.
+
+### Investigate key activity
+
+Open **API keys → Activity** and refresh. Compare the full ID with the key list, even when two labels or masked prefixes match. Check the time, operation and status against your tool and its grants. A 403 can indicate a missing grant or an attempt to call a browser-only endpoint. Revoke a suspected leak immediately. For planned rotation, issue a least-privilege replacement, save the new secret, test it, switch the tool, verify activity for the new ID and revoke the old ID. At quota, wait for expiry or schedule a gap to revoke first.
+
+The HTTPS browser session and view are required for GET `/api/v1/api-key-activity`. Each page contains `Items` and a nullable `NextCursor`. Pass it unchanged as the sole `cursor` parameter to read up to 100 older events. Refresh from the beginning for new events. The feed shows issuance, expiration, revocation, suspension and attempted operations. Times are UTC and operations use the authentication instant. HEAD appears under GET. The status describes the server outcome, including a committed change whose response never arrived.
+
+Last use includes recorded denials and failures. An ordinary null means no recorded use. Invalid credentials, rejected origins, redirects and session traffic do not count. A bearer change to a plan or preferences commits with its successful activity record. Reads, calculations, denials and failed requests can have gaps if recording fails. The feed covers up to 30 days, the latest 10,000 recorded operations per owner and lifecycle events for up to 2,000 retained keys. Older uses may disappear while a key still shows its last use. Uses can also outlive removed keys. Times and IDs are sensitive. [Protect the database and logs](DATABASE.md#initialization-and-upgrades).
 
 ### Add an asset from Node.js
 
@@ -125,7 +139,7 @@ To restore access, run `finplan owner enable "$GOOGLE_SUBJECT"` and confirm Goog
 
 ## Development data
 
-When switching to scoped keys, [start with a fresh SQLite file or empty PostgreSQL schema](DATABASE.md#initialization-and-upgrades). Earlier development databases can already have Goose version 1 without the grants column. Goose will skip the edited initial schema. Sign in, issue a new key with explicit grants for each tool and replace the secret in its secret manager. Finplan does not import old plans, accounts or keys. Local mode has its own separate owner in the same database.
+When switching to expiring keys, [start with a fresh SQLite file or empty PostgreSQL schema](DATABASE.md#initialization-and-upgrades). Earlier development databases can already have Goose version 1 without expiration and activity fields. Goose will skip the edited initial schema. Sign in, issue a new key with a lifetime and explicit grants for each tool and replace the secret in its secret manager. Finplan does not import old plans, accounts or keys. Local mode has its own separate owner in the same database.
 
 The database stores a stable internal user ID for each provider, issuer and subject combination. Email is used only as a display label. Every new user receives an independent Baseline, selected plan, theme and dollar display mode.
 
