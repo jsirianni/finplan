@@ -31,6 +31,10 @@ test-race:
 build:
 	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -o dist/finplan-linux-$(ARCH) ./cmd/finplan
 
+.PHONY: benchmark
+benchmark:
+	go test -run='^$$' -bench=. -benchmem -count=10 -p=1 ./internal/web ./internal/storage
+
 .PHONY: browser-setup browser-smoke
 
 browser-setup:

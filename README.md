@@ -61,6 +61,18 @@ Changes are automatically saved after a brief pause. An invalid edit stays in th
 
 See [Calculation notes](CALCULATIONS.md) for annual timing, inflation, returns, tax assumptions, reference examples and limitations. Treat projections as estimates. Pay particular attention to assumed property liquidity and the difference between **FI readiness** and the optional FI phase.
 
+## Go benchmarks
+
+Run `make -s benchmark > candidate.txt` to collect ten samples of the
+plan preview, bearer activity and SQLite storage benchmarks. The packages
+run sequentially to avoid competing for CPU and disk. Each sample reports
+time, bytes and allocations per operation.
+
+The **Go benchmarks** workflow runs nightly and on manual dispatch. Its
+`go-benchmarks-<commit>` artifact includes the raw output, commit, Go
+version and runner details. Missing measurements fail the collection step.
+Performance changes are informational.
+
 ## Build and verify
 
 Use the Go version in [go.mod](go.mod). The direct database dependencies are `modernc.org/sqlite` and `github.com/jackc/pgx/v5`. Building the first time needs access to the Go module cache or proxy. The shipped application has no C runtime, JavaScript build system, hosted fonts, AI or analytics.
