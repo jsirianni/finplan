@@ -73,6 +73,24 @@ The **Go benchmarks** workflow runs nightly and on manual dispatch. Its
 version and runner details. Missing measurements fail the collection step.
 Performance changes are informational.
 
+The job compares the candidate with its first parent on the same runner
+using the same Go toolchain and benchmark flags. The job summary shows
+both commits and benchstat comparisons of time, bytes and allocations per
+operation. A `~` means the difference was not statistically significant.
+Without a first parent (including a shallow checkout), the summary says
+the baseline is unavailable and the candidate results are still saved.
+
+To reproduce from a clean checkout with the Go version in `go.mod` on
+your PATH, use a fresh results directory and a quiet machine. The script
+creates and removes a temporary worktree for the baseline.
+
+```sh
+export GOTOOLCHAIN=local
+mkdir results
+make -s benchmark > results/candidate.txt
+bash scripts/compare-benchmarks.sh
+```
+
 ## Build and verify
 
 Use the Go version in [go.mod](go.mod). The direct database dependencies are `modernc.org/sqlite` and `github.com/jackc/pgx/v5`. Building the first time needs access to the Go module cache or proxy. The shipped application has no C runtime, JavaScript build system, hosted fonts, AI or analytics.
