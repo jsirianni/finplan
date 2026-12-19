@@ -14,6 +14,7 @@ import (
 
 	"finplan/internal/finance"
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 )
 
 func TestActivityAccess(t *testing.T) {
@@ -76,7 +77,7 @@ func TestActivityUnavailable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer testutil.Close(t, db)
 	h.store = db
 	var warnings []string
 	h.maintenance.report = func(name string, _ ...any) { warnings = append(warnings, name) }
@@ -88,7 +89,7 @@ func TestActivityUnavailable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer raw.Close()
+	defer testutil.Close(t, raw)
 	if _, err = raw.Exec("DROP TABLE api_key_activity"); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +190,7 @@ func TestExpiredVerifierWriteFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer testutil.Close(t, db)
 	now := time.Now().UTC()
 	h.store = db.WithKeyClock(func() time.Time { return now })
 	var warnings []string
@@ -200,7 +201,7 @@ func TestExpiredVerifierWriteFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer raw.Close()
+	defer testutil.Close(t, raw)
 	if _, err = raw.Exec(`CREATE TRIGGER stop BEFORE UPDATE OF verifier ON api_keys
  BEGIN SELECT RAISE(ABORT,'PRIVATE'); END`); err != nil {
 		t.Fatal(err)

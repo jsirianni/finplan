@@ -110,7 +110,7 @@ func open(ctx context.Context, driver, path string, files fs.FS) (*Store, error)
 		if _, err := guard.TryLockContext(wait, 25*time.Millisecond); err != nil {
 			return nil, fmt.Errorf("lock SQLite migrations: %w", err)
 		}
-		defer guard.Close()
+		defer func() { _ = guard.Close() }() // Release the migration lock on exit. No writes are buffered.
 	}
 	db, err := sql.Open(driver, dsn)
 	if err != nil {
@@ -133,7 +133,7 @@ func (s *Store) transact(ctx context.Context, opts *sql.TxOptions, fn func(*sql.
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // Preserve the operation error. Rollback after Commit returns sql.ErrTxDone.
 	if err = fn(tx); err != nil {
 		return err
 	}

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"finplan/internal/testutil"
 )
 
 func allowIssue() error { return nil }
@@ -417,7 +419,7 @@ func TestLostAcknowledgement(t *testing.T) {
 	dsn, err := sqliteFile(path)
 	check(t, err)
 	s.db = sql.OpenDB(lostAckConnector{db.db.Driver(), dsn})
-	defer s.db.Close()
+	defer testutil.Close(t, s.db)
 	_, err = s.Create(t.Context(), "committed")
 	expect(t, err, ErrCommitUnknown)
 	assertCount(t, db.db, "SELECT count(*) FROM plans WHERE name='committed'", 1)
@@ -444,14 +446,14 @@ func TestSQLiteOptionalRecordingContention(t *testing.T) {
 	pool := sql.OpenDB(competingConnector{db.db.Driver(), func(context.Context) (driver.Conn, error) {
 		return db.db.Driver().Open(dsn)
 	}, update})
-	defer pool.Close()
+	defer testutil.Close(t, pool)
 	pool.SetMaxOpenConns(1)
 	bearer.db, unrelated.db = pool, pool
 	check(t, pool.PingContext(ctx))
 
 	tx, err := db.db.BeginTx(ctx, nil)
 	check(t, err)
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // Fallback on early exit. Commit or explicit rollback reports completion.
 	_, err = tx.ExecContext(ctx, "UPDATE users SET activity_seq=activity_seq WHERE id=$1", owner.owner)
 	check(t, err)
 	budget, stop := context.WithTimeout(ctx, 500*time.Millisecond)
@@ -487,7 +489,7 @@ func TestCleanupContention(t *testing.T) {
 		bearer := admit(t, other, secret)
 		tx, err := db.db.Begin()
 		check(t, err)
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }() // Fallback on early exit. Commit or explicit rollback reports completion.
 		_, err = tx.Exec("UPDATE api_keys SET name=name WHERE id=$1", key.ID)
 		check(t, err)
 		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)

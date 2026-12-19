@@ -16,6 +16,7 @@ import (
 
 	"finplan/internal/config"
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 	"github.com/coreos/go-oidc/v3/oidc"
 )
 
@@ -138,7 +139,7 @@ func TestHostedMCPStartup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer testutil.Close(t, db)
 	handler, err := hosted(ctx, cfg.Auth, db, nil)
 	if err != nil {
 		t.Fatal(err)

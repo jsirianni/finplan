@@ -149,7 +149,7 @@ type refreshTransport struct {
 
 func (tr *refreshTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.Body != nil {
-		defer r.Body.Close()
+		defer func() { _ = r.Body.Close() }() // Mock transport only releases the request body.
 	}
 	switch r.URL.Path {
 	case "/.well-known/openid-configuration":

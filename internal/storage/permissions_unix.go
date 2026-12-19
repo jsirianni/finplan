@@ -36,7 +36,7 @@ func prepareSQLiteFile(path string, abs func(string) (string, error), openRoot f
 	if err != nil {
 		return "", err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }() // Read-only directory handle, no writes to flush.
 
 	if entry, err := root.Lstat(name); err == nil && !entry.Mode().IsRegular() {
 		return "", ErrSQLitePermissions

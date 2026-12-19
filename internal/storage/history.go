@@ -83,13 +83,13 @@ func (s *Store) APIKeyActivityPage(ctx context.Context, before string) ([]KeyEve
 	if err != nil {
 		return nil, nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // Preserve scan failures. Successful reads check rows.Err or Close.
 	items := []KeyEvent{}
 	var p position
 	for rows.Next() {
 		if len(items) == PageSize {
 			cursor := p.cursor()
-			return items, &cursor, nil
+			return items, &cursor, rows.Close()
 		}
 		var e KeyEvent
 		var raw, seq, status any

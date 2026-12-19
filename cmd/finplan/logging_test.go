@@ -17,6 +17,18 @@ import (
 	"finplan/internal/web"
 )
 
+type failedCloser struct{}
+
+func (failedCloser) Close() error { return errors.New("private failure") }
+
+func TestCloseFailureIsRedacted(t *testing.T) {
+	var out bytes.Buffer
+	newLogs(&out, &out).closeResource(failedCloser{}, "database")
+	if !strings.Contains(out.String(), "database") || strings.Contains(out.String(), "private") {
+		t.Fatal("expected redacted close failure")
+	}
+}
+
 func TestLogTimestampUTC(t *testing.T) {
 	var out bytes.Buffer
 	logs := newLogs(&out, &out)

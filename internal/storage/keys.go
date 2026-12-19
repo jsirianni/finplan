@@ -267,7 +267,7 @@ func (s *Store) APIKeysPage(ctx context.Context, offset int) ([]APIKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // Preserve scan failures. Successful reads check rows.Err or Close.
 	keys := []APIKey{}
 	for rows.Next() {
 		var k keyRow

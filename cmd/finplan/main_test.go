@@ -67,7 +67,7 @@ func TestStartup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }() // Closed explicitly below to exercise Serve failure.
 	port := strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
 	for _, args := range [][]string{{"extra"}, {"--bad"}, {"--database-path", filepath.Join(path, "nested")}, {"--database-path", dir}, {"--server-port", port}} {
 		if err := run(ctx, args, io.Discard, io.Discard, root); err == nil {

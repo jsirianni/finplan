@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"finplan/internal/testutil"
 )
 
 func TestAPIKeyPersistence(t *testing.T) {
@@ -87,7 +89,7 @@ func TestRejectKeyBeforeCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer testutil.Close(t, db)
 	_, secret, err := db.CreateAPIKey(t.Context(), "Pending", PlansRead, 3600, func() error { return ErrInvalid })
 	if err != ErrInvalid || secret != "" {
 		t.Fatal("issued a rejected key")

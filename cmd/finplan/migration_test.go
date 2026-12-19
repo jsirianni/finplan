@@ -122,7 +122,7 @@ func testLifecycle(t *testing.T, binary string, db *sql.DB) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer resp.Body.Close()
+		defer testutil.Close(t, resp.Body)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatal(method, path, resp.Status)
 		}

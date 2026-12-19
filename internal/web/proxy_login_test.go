@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"finplan/internal/finance"
+	"finplan/internal/testutil"
 )
 
 func TestHostedBehindTLSProxy(t *testing.T) {
@@ -74,7 +75,7 @@ func TestHostedBehindTLSProxy(t *testing.T) {
 		if err != nil {
 			t.Fatal("request failed", r.URL.Path)
 		}
-		defer resp.Body.Close()
+		defer testutil.Close(t, resp.Body)
 		if resp.StatusCode != want {
 			t.Fatalf("%s %s returned %d, want %d", r.Method, r.URL.Path, resp.StatusCode, want)
 		}

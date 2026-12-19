@@ -22,7 +22,7 @@ func collect[T any](rows *sql.Rows, err error, scan func(*T) error) ([]T, error)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // Preserve scan failures. Successful reads check rows.Err or Close.
 	items := []T{}
 	for rows.Next() {
 		var x T

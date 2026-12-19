@@ -31,7 +31,7 @@ func testPlans(t *testing.T, db *storage.Store, err error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer testutil.Close(t, db)
 	app := New(db, 8080)
 	call := func(method, path string, payload any, status int, output any) {
 		t.Helper()
@@ -143,7 +143,7 @@ func TestExpiredRequestCannotCreatePlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer testutil.Close(t, db)
 	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancel()
 	req := httptest.NewRequestWithContext(ctx, "POST", "http://localhost:8080/api/v1/plans", strings.NewReader(`{"Name":"Abandoned"}`))

@@ -149,7 +149,7 @@ func TestOwnerCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer testutil.Close(t, db)
 	owner, err := db.ForIdentity(ctx, "google", "https://accounts.google.com", "subject")
 	if err != nil {
 		t.Fatal(err)
@@ -181,7 +181,7 @@ func TestOwnerSourcesAndFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer testutil.Close(t, store)
 	owner, err := store.ForIdentity(t.Context(), "google", "https://accounts.google.com", "subject")
 	if err != nil {
 		t.Fatal(err)

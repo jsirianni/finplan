@@ -85,7 +85,7 @@ func authorizeMCPLoopback(t *testing.T, srv *httptest.Server, choose func(url.Va
 		if e != nil {
 			t.Fatal("loopback request failed")
 		}
-		defer resp.Body.Close()
+		defer testutil.Close(t, resp.Body)
 		if resp.StatusCode != want {
 			t.Fatalf("browser status %d, want %d", resp.StatusCode, want)
 		}
@@ -161,7 +161,7 @@ func TestMCPSpendingWorkflow(t *testing.T) {
 			if err != nil {
 				t.Fatal("MCP discovery failed")
 			}
-			defer session.Close()
+			defer testutil.Close(t, session)
 			if init := session.InitializeResult(); init == nil || init.ProtocolVersion != version {
 				t.Fatal("MCP client did not negotiate the requested protocol")
 			}
@@ -301,7 +301,7 @@ func TestMCPNarrowedConsent(t *testing.T) {
 	if err != nil {
 		t.Fatal("loopback refresh failed")
 	}
-	defer resp.Body.Close()
+	defer testutil.Close(t, resp.Body)
 	var next struct {
 		oauth2.Token
 		Scope string

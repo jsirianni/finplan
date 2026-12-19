@@ -15,6 +15,7 @@ import (
 
 	"finplan/internal/finance"
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 )
 
 // The JSON decoder first reads the request body after acquiring a slot.
@@ -34,7 +35,7 @@ func TestProjectionCapacityOverHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer testutil.Close(t, db)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	saved, err := db.Create(ctx, "Original")
@@ -91,7 +92,7 @@ func TestProjectionCapacityOverHTTP(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		defer resp.Body.Close()
+		defer testutil.Close(t, resp.Body)
 		if resp.StatusCode != status || resp.Header.Get("Content-Type") != "application/json" {
 			t.Errorf("%s %s: got %s (%s), want %d JSON", method, path, resp.Status, resp.Header.Get("Content-Type"), status)
 			return

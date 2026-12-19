@@ -17,6 +17,7 @@ import (
 
 	"finplan/internal/finance"
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 	"finplan/internal/web"
 )
 
@@ -41,7 +42,7 @@ func TestOwnerCLIWithLiveServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer testutil.Close(t, db)
 	server := httptest.NewUnstartedServer(nil)
 	origin := url.URL{Scheme: "https", Host: server.Listener.Addr().String()}
 	provider := &ownerProvider{subject: make(chan string, 1)}
@@ -97,7 +98,7 @@ func TestOwnerCLIWithLiveServer(t *testing.T) {
 		if err != nil {
 			t.Fatal("request failed", method, path)
 		}
-		defer resp.Body.Close()
+		defer testutil.Close(t, resp.Body)
 		if resp.StatusCode != status {
 			t.Fatalf("%s %s returned %d, want %d", method, path, resp.StatusCode, status)
 		}
