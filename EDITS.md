@@ -55,6 +55,9 @@ including the asset withdrawal order.
 Amounts are USD cents, with income and spending expressed annually. Rates
 are basis points (100 = 1%). FI values remain saved when financial
 independence is disabled and only affect projections when it is enabled.
+FI income and spending must each be between 0 and 1,000,000,000,000,000
+cents even when disabled. Plan, asset and liability names must be nonblank,
+at most 256 UTF-8 bytes and free of NUL characters (`\u0000`).
 
 - Assets have `Name`, `Type`, `Amount`, `Start` and `Return`. Types are
   `cash`, `equity`, `property`, `crypto`, `bonds`, `retirement`,
@@ -108,8 +111,9 @@ read-only. See [authentication](AUTHENTICATION.md).
 
 - **400** means malformed input, an invalid position, a limit violation
   or an invalid resulting plan or projection. Each collection supports
-  up to 256 assets or 256 liabilities. Both the request and complete
-  saved plan must each fit in 1 MiB.
+  up to 256 assets or 256 liabilities. The request limit is 1 MiB.
+  The serialized plan must also fit in 1 MiB after reserving room for
+  the longest escaped plan name and a 19-digit revision.
 - **401** requires valid authentication and **403** indicates insufficient
   permission or an untrusted request. **404** covers missing plans and
   plans belonging to someone else.

@@ -205,6 +205,7 @@ const hint=t=>`<small>${t}</small>`
 const editingAssets=new WeakSet()
 // Preserve in-progress benefit estimates when another change rebuilds the form.
 const estimators=new WeakMap()
+const pendingEstimates=new Set()
 function assetSummary(item){
   const pension=item.Type==='pension'
   const amount=usd(item.Amount)+(pension?'/yr':'')
@@ -826,6 +827,8 @@ async function lock(fn){
   $('inputs').inert=true
   document.querySelector('nav').inert=true
   try{
+    // An estimate becomes a dirty edit only after its benefit request returns.
+    await Promise.all(pendingEstimates)
     await flush()
     await fn()
   }catch(e){
@@ -1022,6 +1025,15 @@ $('inputs').addEventListener('focusout',e=>{
     el.value=(obj[k]/100).toLocaleString('en-US',{maximumFractionDigits:2})
   }
 })
+async function applyEstimate(pension,[earnings,years,age]){
+  const data=await api(`benefit?earnings=${Math.round(earnings*100)}&years=${years}&age=${age}`)
+  if(!plan.Assets.includes(pension)||pension.Type!=='pension')return
+  checkInputs()
+  pension.Amount=data.Amount
+  setStart(pension,Math.max(plan.Year,plan.Year+age-plan.People[0].Age))
+  renderInputs()
+  notify()
+}
 $('inputs').onclick=async e=>{
   const button=e.target.closest('button')
   if(!button)return
@@ -1054,12 +1066,10 @@ $('inputs').onclick=async e=>{
       const pension=plan.Assets[estimate]
       const inputs=Array.from(button.parentElement.querySelectorAll('input'))
       if(!inputs.every(el=>el.reportValidity()))return
-      const [earnings,years,age]=inputs.map(el=>Number(el.value))
-      const data=await api(`benefit?earnings=${Math.round(earnings*100)}&years=${years}&age=${age}`)
-      if(!plan.Assets.includes(pension)||pension.Type!=='pension')return
-      checkInputs()
-      pension.Amount=data.Amount
-      setStart(pension,Math.max(plan.Year,plan.Year+age-plan.People[0].Age))
+      const pending=applyEstimate(pension,inputs.map(el=>Number(el.value)))
+      pendingEstimates.add(pending)
+      try{await pending}finally{pendingEstimates.delete(pending)}
+      return
     }else return
     renderInputs()
     notify()
@@ -1068,7 +1078,7 @@ $('inputs').onclick=async e=>{
   }catch(err){error(err)}
 }
 window.addEventListener('beforeunload',e=>{
-  if(!leaving&&changed!==saved){e.preventDefault();e.returnValue=true}
+  if(!leaving&&(changed!==saved||pendingEstimates.size)){e.preventDefault();e.returnValue=true}
 })
 
 const compact = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',notation:'compact',maximumFractionDigits:1})
@@ -1256,8 +1266,9 @@ function revisionInputs(snapshot){
       }
       const label=key.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^FI([A-Z])/,'FI $1')
       const formatted=currency.includes(key)?full(value):rates.includes(key)?value/100+'%':
-        typeof value==='boolean'?(value?'Yes':'No'):key==='Type'?(assets[value]||liabilities[value]||value):String(value|| (value===0?'0':'Default'))
-      values.set(prefix+label,formatted)
+        typeof value==='boolean'?(value?'Yes':'No'):key==='Type'?(assets[value]||liabilities[value]||value):
+        key==='State'?(value===''?'Default (empty)':JSON.stringify(value)):String(value)
+      values.set(prefix+label,{value,formatted})
     }
   }
   fields(snapshot,'')
@@ -1303,7 +1314,8 @@ $('show-history').onclick=()=>lock(async()=>{
       const li=document.createElement('li')
       button(li,'Revision '+entry.Revision,()=>previewRevision(entry.Revision))
       const source=entry.Source==='restore'?'Restored from '+entry.RestoredFrom:
-        entry.Source==='apiKey'?'API key '+entry.KeyID:entry.Source==='baseline'?'Initial plan':'Browser'
+        entry.Source==='apiKey'?'API key '+entry.KeyID:entry.Source==='baseline'?'Initial plan':
+        entry.Source==='local'?'Local owner':'Browser'
       li.append(' '+source)
       const time=document.createElement('time')
       time.textContent=new Date(entry.At).toISOString().slice(0,19).replace('T',' ')+' UTC'
@@ -1327,11 +1339,12 @@ $('show-history').onclick=()=>lock(async()=>{
     const rows=table.createTBody()
     let count=0
     for(const key of new Set([...current.keys(),...prior.keys()])){
-      const changed=current.get(key)!==prior.get(key)
+      const now=current.get(key), then=prior.get(key)
+      const changed=now?.value!==then?.value
       if(changed)count++
       const tr=rows.insertRow()
       tr.classList.toggle('different',changed)
-      for(const value of [key,current.get(key),prior.get(key)])tr.insertCell().textContent=value??'—'
+      for(const value of [key,now?.formatted,then?.formatted])tr.insertCell().textContent=value??'—'
     }
     status.textContent=count+' changed fields. Items are shown by position. A dash means the item was absent. Restoring keeps the current plan name and creates a new revision.'
     button(body,'Back to history',()=>list())

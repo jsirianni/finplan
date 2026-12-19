@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http/httptest"
 	"reflect"
 	"strings"
@@ -26,10 +27,12 @@ func TestRevisionRoutes(t *testing.T) {
 }
 
 func testRevisionRoutes(t *testing.T, db *storage.Store, err error) {
+	t.Helper()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer testutil.Close(t, db)
+	t.Run("saved inputs", func(t *testing.T) { testSavedInputs(t, db) })
 	c := client{t: t, handler: NewWithOrigin(db, 8080, origin)}
 	var one finance.Plan
 	c.api("POST", "plans", map[string]string{"Name": "Original"}, 200, &one)
@@ -76,6 +79,97 @@ func testRevisionRoutes(t *testing.T, db *storage.Store, err error) {
 	c.api("GET", list+"/2", nil, 200, &detail)
 	if !reflect.DeepEqual(detail.Historical, two) || !reflect.DeepEqual(detail.Current, want) {
 		t.Fatal("stale request modified the restored inputs")
+	}
+}
+
+// Simulate an intact historical snapshot with inputs that fail validation.
+type inactiveRevision struct {
+	PlanStore
+	spending, income int64
+}
+
+func (s inactiveRevision) SaveRevision(context.Context, finance.Plan, storage.Operation, int64) (finance.Plan, error) {
+	// A mismatched snapshot would also produce 400 in storage. The handler
+	// must reject the invalid amounts before it attempts the write.
+	panic("invalid restore reached storage")
+}
+
+func (s inactiveRevision) GetRevision(ctx context.Context, id string, revision int64) (storage.RevisionDetail, error) {
+	d, err := s.PlanStore.GetRevision(ctx, id, revision)
+	if err == nil {
+		d.Historical.FISpending = s.spending
+		d.Historical.People[0].FIIncome = s.income
+	}
+	return d, err
+}
+
+func testSavedInputs(t *testing.T, db *storage.Store) {
+	t.Helper()
+	c := client{t: t, handler: NewWithOrigin(db, 8080, origin)}
+	type fields = map[string]any
+	var p finance.Plan
+	c.api("POST", "plans", fields{"Name": "Inactive"}, 200, &p)
+	path := "plans/" + p.ID
+	p.FIEnabled = false
+	p.Liabilities = []finance.Liability{matrixLiability(p.Year)}
+	c.api("PUT", path, p, 200, &p)
+	c.api("PATCH", path+"/spending", fields{"Revision": 2, "FISpending": 123}, 200, nil)
+	c.api("PATCH", path+"/people/0/income", fields{"Revision": 3, "FIIncome": 456}, 200, nil)
+	c.api("GET", path, nil, 200, &p)
+	if p.FISpending != 123 || p.People[0].FIIncome != 456 || p.Revision != 4 {
+		t.Fatal("inactive FI edits lost")
+	}
+	var before, after storage.RevisionPage
+	c.api("GET", path+"/revisions", nil, 200, &before)
+	if len(before.Items) != 4 || before.Items[0].Source != "local" || before.Items[0].KeyID != nil {
+		t.Fatal("local edit incorrectly attributed")
+	}
+	const name = "Cash\x00Reserve"
+	a, l := matrixAsset(p.Year), matrixLiability(p.Year)
+	a.Name, l.Name = name, name
+	c.api("POST", path+"/assets", fields{"Revision": 4, "Asset": a}, 400, nil)
+	c.api("POST", path+"/liabilities", fields{"Revision": 4, "Liability": l}, 400, nil)
+	c.api("PATCH", path+"/assets/0", fields{"Revision": 4, "Asset": fields{"Name": name}}, 400, nil)
+	c.api("PATCH", path+"/liabilities/0", fields{"Revision": 4, "Liability": fields{"Name": name}}, 400, nil)
+	invalid := p
+	invalid.Name = name
+	c.api("PUT", path, invalid, 400, nil)
+	invalid.Name, invalid.State = p.Name, name
+	c.api("PUT", path, invalid, 400, nil)
+	restore := path + "/revisions/2/restore"
+	for _, amount := range []int64{-1, finance.MaxMoney + 1, math.MaxInt64} {
+		for _, spending := range []bool{false, true} {
+			bad := p
+			bad.People = []finance.Person{p.People[0]}
+			if spending {
+				bad.FISpending = amount
+				c.api("PATCH", path+"/spending", fields{"Revision": 4, "FISpending": amount}, 400, nil)
+			} else {
+				bad.People[0].FIIncome = amount
+				c.api("PATCH", path+"/people/0/income", fields{"Revision": 4, "FIIncome": amount}, 400, nil)
+			}
+			c.api("PUT", path, bad, 400, nil)
+			source := inactiveRevision{db, bad.FISpending, bad.People[0].FIIncome}
+			damaged := client{t: t, handler: NewWithOrigin(source, 8080, origin)}
+			damaged.api("POST", restore, fields{"Revision": 4}, 400, nil)
+		}
+	}
+	c.api("GET", path+"/revisions", nil, 200, &after)
+	detail, err := db.GetRevision(t.Context(), p.ID, 4)
+	if err != nil || !reflect.DeepEqual(before, after) || !reflect.DeepEqual(detail.Current, p) || !reflect.DeepEqual(detail.Historical, p) {
+		t.Fatal("invalid input changed saved data or history", err)
+	}
+	c.api("POST", restore, fields{"Revision": 4}, 200, &p)
+	if p.FISpending != 0 || p.People[0].FIIncome != 0 || p.FIEnabled {
+		t.Fatal("did not restore zero inactive amounts")
+	}
+	c.api("POST", path+"/revisions/4/restore", fields{"Revision": 5}, 200, &p)
+	c.api("PATCH", path+"/spending", fields{"Revision": 6, "FISpending": 0}, 200, nil)
+	c.api("PATCH", path+"/people/0/income", fields{"Revision": 7, "FIIncome": 0}, 200, nil)
+	detail, err = db.GetRevision(t.Context(), p.ID, 6)
+	if err != nil || p.FISpending != 123 || p.People[0].FIIncome != 456 || !reflect.DeepEqual(detail.Historical, p) ||
+		detail.Current.FISpending != 0 || detail.Current.People[0].FIIncome != 0 {
+		t.Fatal("valid inactive amounts did not round trip", err)
 	}
 }
 

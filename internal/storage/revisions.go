@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strconv"
 	"time"
 
 	"finplan/internal/finance"
@@ -50,6 +51,9 @@ func (s *Store) revisionSource(restoredFrom int64) Revision {
 	if restoredFrom != 0 {
 		return Revision{Source: "restore", RestoredFrom: &restoredFrom}
 	}
+	if s.owner == "local" {
+		return Revision{Source: "local"}
+	}
 	return Revision{Source: "browser"}
 }
 
@@ -57,8 +61,13 @@ func (s *Store) revisionSource(restoredFrom int64) Revision {
 // Keep its normalized children, complete snapshot and pruning in that transaction.
 func writeInputs(ctx context.Context, tx *sql.Tx, p finance.Plan, meta Revision) error {
 	payload, err := json.Marshal(p)
-	if err != nil || len(payload) > MaxPlanBytes {
-		return fmt.Errorf("%w: the complete saved plan must fit in 1 MiB", ErrInvalid)
+	// A restore keeps the current name and assigns a new revision. Budget
+	// six JSON bytes per name byte (e.g. \u0026), quotes and 19 int64 digits.
+	const maxMetadata = 6*finance.MaxNameBytes + 2 + 19
+	name, _ := json.Marshal(p.Name)
+	reserve := maxMetadata - len(name) - len(strconv.FormatInt(p.Revision, 10))
+	if err != nil || len(payload)+reserve > MaxPlanBytes {
+		return fmt.Errorf("%w: the saved plan must fit in 1 MiB with room for a future name and revision", ErrInvalid)
 	}
 	if err := addChildren(ctx, tx, p); err != nil {
 		return err

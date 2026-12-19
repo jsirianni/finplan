@@ -3,9 +3,11 @@ package web
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -194,6 +196,7 @@ func TestCompareScenarios(t *testing.T) {
 }
 
 func testCompareScenarios(t *testing.T, db *storage.Store) {
+	t.Helper()
 	ctx := t.Context()
 	other, err := db.ForIdentity(ctx, "test", "test", "other")
 	if err != nil {
@@ -462,6 +465,80 @@ func TestCompareRequestValidation(t *testing.T) {
 		baseline + "," + mode + `,"alternative":{"plan_id":"abc","revision":9223372036854775808}`,
 	} {
 		compareREST(t, nil, []byte("{"+fields+"}"), 400)
+	}
+}
+
+func TestCompareBodyLimit(t *testing.T) {
+	input := `{"baseline":{"plan_id":"P3W5Q4","revision":11},"mode":"nominal","alternative":{"plan_id":"A7H2K6","revision":7}}`
+	for _, size := range []int{4096, 4097} {
+		pad := strings.Repeat(" ", size-len(input))
+		for _, data := range []string{pad + input, input + pad} {
+			for _, chunked := range []bool{false, true} {
+				r := projectionRequest(t.Context(), "POST", "compare", []byte(data))
+				if chunked {
+					r.ContentLength, r.TransferEncoding = -1, []string{"chunked"}
+				}
+				// A lookup on rejection would panic with the nil store.
+				var store PlanStore
+				want := 400
+				if size == 4096 {
+					store, want = exampleScenarios(), 200
+				}
+				w := httptest.NewRecorder()
+				compareHandler(store)(w, r)
+				if w.Code != want || len(projectionSlots) != 0 {
+					t.Fatalf("%d bytes (chunked %t): status %d, occupied slots %d", size, chunked, w.Code, len(projectionSlots))
+				}
+			}
+		}
+	}
+}
+
+func TestCompareWireIntegers(t *testing.T) {
+	h := mcpHost(t)
+	file := filepath.Join(t.TempDir(), "comparison.db")
+	db, err := storage.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer testutil.Close(t, db)
+	h.store = db
+	owner, token := mcpToken(t, h, "alice", analysisGrants)
+	p := savedMCPPlan(t, owner, true)
+	// This odd revision would round down if decoded through float64.
+	const revision = 1<<53 + 1
+	raw, err := sql.Open("sqlite", file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer testutil.Close(t, raw)
+	if _, err = raw.Exec("UPDATE plans SET revision=$1 WHERE id=$2", revision, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	request := func(rev, amount string) string {
+		return `{"baseline":{"plan_id":"` + p.ID + `","revision":` + rev + `},"mode":"nominal","annual_spending_delta_cents":{"accumulation":` + amount + `}}`
+	}
+	call := func(args string) *httptest.ResponseRecorder {
+		return mcpWire(h, token, toolEnvelope("compare_scenarios", args))
+	}
+	for _, value := range []string{"5e5", "500000.0", "1.5", "1.0", "9223372036854775808"} {
+		for _, args := range []string{request("9007199254740993", value), request(value, "500000")} {
+			compareREST(t, owner, []byte(args), 400)
+			requireOAuthStatus(t, call(args), 200, `"code":-32602`)
+		}
+	}
+	stale := request("9007199254740992", "500000")
+	compareREST(t, owner, []byte(stale), 409)
+	requireOAuthStatus(t, call(stale), 200, "Saved revision changed")
+	valid := request("9007199254740993", "500000")
+	var rest comparison
+	var wire struct {
+		Result struct{ StructuredContent comparison }
+	}
+	if json.Unmarshal(compareREST(t, owner, []byte(valid), 200), &rest) != nil ||
+		json.Unmarshal(call(valid).Body.Bytes(), &wire) != nil || rest.Baseline.Revision != revision ||
+		rest.Alternative.Revision != revision || !reflect.DeepEqual(wire.Result.StructuredContent, rest) {
+		t.Fatal("comparison lost revision precision or differed across transports")
 	}
 }
 

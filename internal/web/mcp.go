@@ -90,6 +90,11 @@ func mcpAuthorize(next mcp.MethodHandler) mcp.MethodHandler {
 		if len(params.Arguments) > 4096 {
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "Tool input too large"}
 		}
+		// Match REST's int64 syntax before the SDK normalizes 1.0 and 1e2
+		// to integers. The SDK still enforces the closed comparison schema.
+		if state.tool == "compare_scenarios" && json.Unmarshal(params.Arguments, new(compareInput)) != nil {
+			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "Invalid comparison arguments"}
+		}
 		if state.tool == "run_projection" || state.tool == "compare_scenarios" {
 			select {
 			case projectionSlots <- struct{}{}:
