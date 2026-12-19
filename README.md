@@ -121,6 +121,8 @@ go build -trimpath -o finplan ./cmd/finplan
 
 Ordinary Go tests run synthetic seeds for cash conservation, taxes, plan validation, replacement JSON and server port parsing. Run `bash scripts/fuzz.sh` to match CI's ten seconds per target with two workers. To focus on one target, run `go test ./internal/finance -run='^$' -fuzz='^FuzzCashConservation$' -fuzztime=10s -fuzzminimizetime=5s -parallel=2`.
 
+The **Extended Go fuzzing** workflow runs nightly at 04:37 UTC and can also be started manually in Actions. It runs the same targets sequentially for five minutes each with a 40-minute job timeout. Run `bash scripts/fuzz.sh 5m` locally to match it.
+
 If Go saves a failing input, extract the `fuzz-inputs` artifact at the repository root and run the replay command from the job summary. Keep private plans, settings and credentials out of the corpus.
 
 Review [browser acceptance checks](BROWSER-CHECKS.md) against a disposable database after changing the UI.
