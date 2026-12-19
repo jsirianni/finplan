@@ -13,6 +13,7 @@ import (
 	"finplan/internal/finance"
 	"finplan/internal/pgtest"
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 )
 
 func TestPlans(t *testing.T) {
@@ -110,7 +111,7 @@ func testPlans(t *testing.T, db *storage.Store, err error) {
 		t.Fatal(ssa)
 	}
 	call("GET", "benefit?age=60", nil, 400, nil)
-	db.Close()
+	testutil.Close(t, db)
 	call("GET", "plans", nil, 500, nil)
 }
 

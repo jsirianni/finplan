@@ -43,7 +43,7 @@ func TestFileServerLifecycle(t *testing.T) {
 	if err := os.Rename(path, moved); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(moved)
+	data, err := os.ReadFile(moved) // #nosec G304 -- Rotated log under the test directory.
 	if err != nil || bytes.Contains(data, []byte(dir)) {
 		t.Fatal(err, string(data))
 	}
@@ -169,7 +169,7 @@ func TestRotationAndRetention(t *testing.T) {
 				}
 				time.Sleep(20 * time.Millisecond)
 			}
-			data, err := os.ReadFile(path)
+			data, err := os.ReadFile(path) // #nosec G304 -- Log path under the test directory.
 			if err != nil || string(data) != "after" {
 				t.Fatal(err, string(data))
 			}
@@ -186,7 +186,7 @@ func rotationComplete(dir string, want []byte, compressed bool) bool {
 		if f.Name() == "finplan.log" || strings.HasSuffix(f.Name(), ".gz") != compressed {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(dir, f.Name()))
+		data, err := os.ReadFile(filepath.Join(dir, f.Name())) // #nosec G304 -- Only inspect this test's log directory.
 		if err != nil {
 			return false
 		}

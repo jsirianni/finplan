@@ -15,6 +15,7 @@ import (
 
 	"finplan/internal/finance"
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -36,12 +37,12 @@ func toolSession(t *testing.T, owner *storage.Store) *mcp.ClientSession {
 	if err != nil {
 		t.Fatal("SDK server failed to connect")
 	}
-	t.Cleanup(func() { ss.Close() })
+	t.Cleanup(func() { testutil.Close(t, ss) })
 	cs, err := mcp.NewClient(impl, nil).Connect(t.Context(), b, nil)
 	if err != nil {
 		t.Fatal("SDK client failed to connect")
 	}
-	t.Cleanup(func() { cs.Close() })
+	t.Cleanup(func() { testutil.Close(t, cs) })
 	return cs
 }
 
@@ -51,7 +52,7 @@ func toolDB(t *testing.T) *storage.Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { testutil.Close(t, db) })
 	return db
 }
 

@@ -1,6 +1,5 @@
 ARCH ?= amd64
-REVIVE := github.com/mgechev/revive@v1.13.0
-GOSEC := github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 
 .PHONY: check lint security test-race build browser generate-api check-api
 
@@ -14,17 +13,16 @@ check-api: generate-api
 		exit 1; \
 	}
 
-check: lint security
-	go vet ./...
+check: lint
 
 lint:
 	@files="$$(gofmt -l .)" || exit 1; \
 		if [ -n "$$files" ]; then echo "Run gofmt on:"; echo "$$files"; exit 1; fi
 	go mod tidy -diff
-	go run $(REVIVE) -set_exit_status ./...
+	$(GOLANGCI_LINT) run ./...
 
 security:
-	go run $(GOSEC) ./...
+	$(GOLANGCI_LINT) run --enable-only=gosec ./...
 
 test-race:
 	CGO_ENABLED=1 go test -race -count=1 ./...

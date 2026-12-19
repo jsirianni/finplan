@@ -113,7 +113,7 @@ func TestOpenAPIDocument(t *testing.T) {
 
 func readSource(t *testing.T, path string, dst any) {
 	t.Helper()
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- Test reads repository fixtures.
 	if err != nil {
 		t.Fatal(err)
 	}

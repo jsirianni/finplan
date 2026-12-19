@@ -57,10 +57,10 @@ func TestInitialRolloverFailure(t *testing.T) {
 	if err := os.WriteFile(log, bytes.Repeat([]byte("x"), 1<<20), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(dir, 0500); err != nil {
+	if err := os.Chmod(dir, 0500); err != nil { // #nosec G302 -- Owner needs directory traversal to test read-only access.
 		t.Fatal(err)
 	}
-	defer os.Chmod(dir, 0700)
+	defer os.Chmod(dir, 0700) // #nosec G302 -- Restore private directory access for cleanup.
 	assertLogStartupFailure(t, filepath.Join(dir, "plans.db"), log)
 }
 

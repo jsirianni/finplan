@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"finplan/internal/testutil"
 )
 
 // Startup tests share the test process with the real environment parser.
@@ -75,8 +77,8 @@ func TestStartup(t *testing.T) {
 	if err := run(ctx, nil, io.Discard, io.Discard, func() (string, error) { return "", errors.New("missing home") }); err == nil {
 		t.Fatal("config")
 	}
-	ln.Close()
-	if err := serve(context.Background(), &http.Server{}, ln); err == nil {
+	testutil.Close(t, ln)
+	if err := serve(context.Background(), &http.Server{}, ln); err == nil { // #nosec G112 -- Closed listener cannot accept connections.
 		t.Fatal("expected listener failure")
 	}
 }
@@ -151,7 +153,7 @@ func TestCompletionRequestsCannotEchoSecrets(t *testing.T) {
 	}
 	saved := os.Stderr
 	os.Stderr = stderr
-	defer func() { os.Stderr = saved; stderr.Close() }()
+	defer func() { os.Stderr = saved; testutil.Close(t, stderr) }()
 	for _, args := range [][]string{
 		{"__complete", "--auth-google-client-secret=EXAMPLE", "--bad", "abc"},
 		{"__completeNoDesc", "--database-url=postgres://EXAMPLE@host/db", "--bad", "abc"},

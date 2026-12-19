@@ -30,7 +30,7 @@ func assertSQLiteRefused(t *testing.T, dir string) {
 			stat := info.Sys().(*syscall.Stat_t)
 			var data []byte
 			if !info.IsDir() {
-				data, err = os.ReadFile(path)
+				data, err = os.ReadFile(path) // #nosec G304 G122 -- Walk only this test's private SQLite directory.
 				if err != nil {
 					return err
 				}

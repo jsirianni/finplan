@@ -13,6 +13,7 @@ import (
 
 	"finplan/internal/pgtest"
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 )
 
 func clearDatabaseEnv(t *testing.T) {
@@ -37,7 +38,7 @@ func TestDatabaseConfiguration(t *testing.T) {
 		}
 		return openDatabase(c.Database)
 	}
-	const secret = "postgres://user:secret@127.0.0.1/example"
+	const secret = "postgres://user:secret@127.0.0.1/example" // #nosec G101 -- Fake credentials exercise redaction.
 	for _, tc := range []struct {
 		name, driver, path, raw, flag string
 	}{
@@ -71,7 +72,7 @@ func TestDatabaseConfiguration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		store.Close()
+		testutil.Close(t, store)
 		want := path
 		if flag != "" {
 			want = flag

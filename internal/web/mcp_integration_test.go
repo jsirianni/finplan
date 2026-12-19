@@ -22,6 +22,7 @@ import (
 	"finplan/internal/config"
 	"finplan/internal/finance"
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/oauth2"
@@ -219,7 +220,7 @@ func TestMCPSpendingWorkflow(t *testing.T) {
 	if e != nil {
 		t.Fatal("loopback after disconnect")
 	}
-	resp.Body.Close()
+	testutil.Close(t, resp.Body)
 	if resp.StatusCode != 401 {
 		t.Fatal("disconnected token accepted")
 	}
@@ -284,7 +285,7 @@ func TestMCPNarrowedConsent(t *testing.T) {
 				t.Fatal("loopback tool call failed")
 			}
 			body, err := io.ReadAll(resp.Body)
-			resp.Body.Close()
+			testutil.Close(t, resp.Body)
 			if err != nil || resp.StatusCode != tc.want || tc.want == 200 && !bytes.Contains(body, []byte(`"amount_cents"`)) ||
 				tc.want == 403 && !strings.Contains(resp.Header.Get("WWW-Authenticate"), "insufficient_scope") {
 				t.Fatalf("incorrect narrowed access for %s", tc.tool)

@@ -69,7 +69,7 @@ func TestSQLitePrivateFiles(t *testing.T) {
 
 	// Match the image's /data/finplan.db layout on an existing volume.
 	dir := filepath.Join(t.TempDir(), "data")
-	check(t, os.Mkdir(dir, 0o755))
+	check(t, os.Mkdir(dir, 0o755)) // #nosec G301 -- Simulate an existing volume under t.TempDir().
 	path := filepath.Join(dir, "finplan.db")
 	s := mustOpen(t, path)
 	checkSQLiteMode(t, path, 0o600)

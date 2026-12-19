@@ -12,6 +12,7 @@ import (
 
 	"finplan/internal/finance"
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 )
 
 func TestBearerTargets(t *testing.T) {
@@ -195,7 +196,7 @@ func TestBearerRoutingBoundaries(t *testing.T) {
 				t.Fatal(err)
 			}
 			data, err := io.ReadAll(resp.Body)
-			resp.Body.Close()
+			testutil.Close(t, resp.Body)
 			if resp.StatusCode != status || err != nil || len(data) != 0 || resp.Header.Get("Cache-Control") != "no-store" || len(resp.Cookies()) != 0 {
 				t.Fatal("incorrect HEAD", path)
 			}

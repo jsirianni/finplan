@@ -53,7 +53,7 @@ func TestOwnerCLIWithLiveServer(t *testing.T) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
-		out, err := exec.CommandContext(ctx, binary, "owner", operation, subject).CombinedOutput()
+		out, err := exec.CommandContext(ctx, binary, "owner", operation, subject).CombinedOutput() // #nosec G204 -- Run the binary built by this test with fixture arguments.
 		if subject == "unknown" {
 			var exit *exec.ExitError
 			if !errors.As(err, &exit) || exit.ExitCode() != 1 || !bytes.Contains(out, []byte("unknown Google subject")) {

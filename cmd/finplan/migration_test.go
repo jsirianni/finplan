@@ -19,6 +19,7 @@ import (
 	"finplan/internal/finance"
 	"finplan/internal/pgtest"
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 )
 
 // Use a real binary and the public API. TestMain removes inherited Finplan
@@ -26,7 +27,7 @@ import (
 func buildFinplan(t *testing.T) string {
 	t.Helper()
 	binary := filepath.Join(t.TempDir(), "finplan.exe")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, ".")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, ".") // #nosec G204 -- Build this package into the test directory.
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v: %s", err, out)
@@ -75,7 +76,7 @@ func lifecycleDatabase(t *testing.T, driver string) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { testutil.Close(t, db) })
 	return db
 }
 

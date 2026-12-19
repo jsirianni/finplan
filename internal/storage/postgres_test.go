@@ -14,7 +14,7 @@ import (
 )
 
 func TestPostgresConfig(t *testing.T) {
-	const base = "postgres://user:secret@db.invalid/finplan"
+	const base = "postgres://user:secret@db.invalid/finplan" // #nosec G101 -- Synthetic URL for configuration tests.
 	for _, raw := range []string{
 		"", "mysql://user:secret@db.invalid/data", "postgres://user:secret@/db",
 		"postgres://db.invalid/data", "postgres://user:secret@db.invalid/",

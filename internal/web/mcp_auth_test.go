@@ -14,6 +14,7 @@ import (
 	"finplan/internal/config"
 	"finplan/internal/pgtest"
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 
 	oauth "github.com/go-oauth2/oauth2/v4"
 	"golang.org/x/oauth2"
@@ -95,7 +96,7 @@ func TestMCPDiscoveryAndDisabled(t *testing.T) {
 		h.serve(w, r)
 		requireOAuthStatus(t, w, 403, "")
 	}
-	h.store.Close()
+	testutil.Close(t, h.store)
 	if h.enableMCP(t.Context(), []config.MCPClient{exampleApp}) == nil {
 		t.Fatal("opened inaccessible grants")
 	}
@@ -208,7 +209,7 @@ func TestMCPRegistrationAndConsent(t *testing.T) {
 	requireOAuthStatus(t, oauthRequest(h, "GET", consentPath, nil, cookie, c.cookie), 302, "")
 	requireOAuthStatus(t, oauthRequest(h, "POST", consentPath, form, cookie, c.cookie), 401, "")
 	c = client{t: t, handler: boundary(h.serve)}.login("another")
-	h.store.Close()
+	testutil.Close(t, h.store)
 	requireOAuthStatus(t, oauthRequest(h, "GET", consentPath, nil, cookie, c.cookie), 503, "")
 	clear(h.mcp.requests)
 	h.mcp.requests["expired"] = consentRequest{expires: now.Add(-time.Minute)}
@@ -396,6 +397,6 @@ func TestMCPCodeExchange(t *testing.T) {
 		t.Fatal("suspension")
 	}
 	requireOAuthStatus(t, post(values()), 400, "invalid_grant")
-	h.store.Close()
+	testutil.Close(t, h.store)
 	requireOAuthStatus(t, post(refresh), 500, "server_error")
 }

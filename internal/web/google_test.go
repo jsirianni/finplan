@@ -95,7 +95,9 @@ func TestGoogle(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/keys" {
-			io.WriteString(w, keys)
+			if _, err := io.WriteString(w, keys); err != nil {
+				t.Error(err)
+			}
 			return
 		}
 		if r.URL.Path != "/token" || r.FormValue("code_verifier") != verifier || r.FormValue("redirect_uri") != origin+Callback {
