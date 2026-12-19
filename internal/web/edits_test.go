@@ -78,7 +78,7 @@ func testTargetedEdits(t *testing.T, db *storage.Store, err error) {
 	edit := func(method, suffix string, request, result fields) {
 		t.Helper()
 		request["Revision"] = p.Revision
-		req := bearerRequest(method, base+path+suffix, key.Secret, request)
+		req := bearerRequest(t.Context(), method, base+path+suffix, key.Secret, request)
 		var got map[string]json.RawMessage
 		checkBearer(t, c.handler, req, 200, &got)
 		p.Revision++
@@ -95,7 +95,7 @@ func testTargetedEdits(t *testing.T, db *storage.Store, err error) {
 			t.Fatal("expected one attributable revision per edit", err)
 		}
 		// Replay with the original revision, even after removal changed the indices.
-		checkBearer(t, c.handler, bearerRequest(method, base+path+suffix, key.Secret, request), 409, nil)
+		checkBearer(t, c.handler, bearerRequest(t.Context(), method, base+path+suffix, key.Secret, request), 409, nil)
 		check()
 	}
 
@@ -162,7 +162,7 @@ func testTargetedEdits(t *testing.T, db *storage.Store, err error) {
 	bob := anon.login("bob")
 	foreign := issueWith(t, bob, "Editor", []string{"plans:read", "plans:write"})
 	for _, id := range []string{p.ID, "missing"} {
-		w := checkBearer(t, c.handler, bearerRequest("POST", base+"plans/"+id+"/assets/0/remove", foreign.Secret, fields{"Revision": p.Revision}), 404, nil)
+		w := checkBearer(t, c.handler, bearerRequest(t.Context(), "POST", base+"plans/"+id+"/assets/0/remove", foreign.Secret, fields{"Revision": p.Revision}), 404, nil)
 		if strings.TrimSpace(w.Body.String()) != `{"error":"plan not found"}` {
 			t.Fatal("disclosed target plan")
 		}
@@ -402,7 +402,7 @@ func TestEditAdmissionAndRollback(t *testing.T) {
 	payload := map[string]int{"Revision": 1, "Spending": 10000}
 	call := func(key string, status int) *httptest.ResponseRecorder {
 		t.Helper()
-		return checkBearer(t, c.handler, bearerRequest("PATCH", base+path, key, payload), status, nil)
+		return checkBearer(t, c.handler, bearerRequest(t.Context(), "PATCH", base+path, key, payload), status, nil)
 	}
 	func() {
 		for range cap(projectionSlots) {
@@ -431,7 +431,7 @@ func TestEditAdmissionAndRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer testutil.Close(t, raw)
-	if _, err := raw.Exec(`CREATE TRIGGER reject_edit_activity BEFORE INSERT ON api_key_activity
+	if _, err := raw.ExecContext(t.Context(), `CREATE TRIGGER reject_edit_activity BEFORE INSERT ON api_key_activity
 		WHEN NEW.operation_id='updateSpending' AND NEW.status=200
 		BEGIN SELECT RAISE(ABORT, 'PRIVATE'); END`); err != nil {
 		t.Fatal(err)
@@ -447,7 +447,7 @@ func TestEditAdmissionAndRollback(t *testing.T) {
 	if err != nil || len(page.Items) != 1 {
 		t.Fatal("failed edit persisted history", err)
 	}
-	if _, err := raw.Exec("DROP TRIGGER reject_edit_activity"); err != nil {
+	if _, err := raw.ExecContext(t.Context(), "DROP TRIGGER reject_edit_activity"); err != nil {
 		t.Fatal(err)
 	}
 	call(edit.Secret, 200)

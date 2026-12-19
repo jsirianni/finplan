@@ -97,7 +97,7 @@ func exampleScenarios() scenarioStore {
 
 func compareREST(t *testing.T, store PlanStore, raw []byte, status int) []byte {
 	t.Helper()
-	req := httptest.NewRequest("POST", base+"compare", bytes.NewReader(raw))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", base+"compare", bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	compareHandler(store)(w, req)
@@ -152,7 +152,7 @@ func TestCompareInvalidSchema(t *testing.T) {
 // Recalculate from independent inputs using the ordinary projectPlan path.
 func checkScenario(t *testing.T, s scenario, p finance.Plan, mode string, applied *spendingDeltas) finance.Projection {
 	t.Helper()
-	req := httptest.NewRequest("POST", base+"project?real="+map[string]string{"real": "true", "nominal": "false"}[mode], nil)
+	req := httptest.NewRequestWithContext(t.Context(), "POST", base+"project?real="+map[string]string{"real": "true", "nominal": "false"}[mode], nil)
 	result, err := project(req, p)
 	if err != nil {
 		t.Fatal(err)
@@ -512,14 +512,14 @@ func TestCompareWireIntegers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer testutil.Close(t, raw)
-	if _, err = raw.Exec("UPDATE plans SET revision=$1 WHERE id=$2", revision, p.ID); err != nil {
+	if _, err = raw.ExecContext(t.Context(), "UPDATE plans SET revision=$1 WHERE id=$2", revision, p.ID); err != nil {
 		t.Fatal(err)
 	}
 	request := func(rev, amount string) string {
 		return `{"baseline":{"plan_id":"` + p.ID + `","revision":` + rev + `},"mode":"nominal","annual_spending_delta_cents":{"accumulation":` + amount + `}}`
 	}
 	call := func(args string) *httptest.ResponseRecorder {
-		return mcpWire(h, token, toolEnvelope("compare_scenarios", args))
+		return mcpWire(t.Context(), h, token, toolEnvelope("compare_scenarios", args))
 	}
 	for _, value := range []string{"5e5", "500000.0", "1.5", "1.0", "9223372036854775808"} {
 		for _, args := range []string{request("9007199254740993", value), request(value, "500000")} {
@@ -589,20 +589,20 @@ func TestMCPCompareAdmission(t *testing.T) {
 		}
 		// Both calculations must complete with only one available slot.
 		compareREST(t, owner, data, 200)
-		requireOAuthStatus(t, mcpWire(h, token, wire), 200, "ending_worth_delta_cents")
+		requireOAuthStatus(t, mcpWire(t.Context(), h, token, wire), 200, "ending_worth_delta_cents")
 		projectionSlots <- struct{}{}
 		defer func() { <-projectionSlots }()
 		w := httptest.NewRecorder()
 		compareHandler(nil)(w, projectionRequest(t.Context(), "POST", "compare", data))
-		for _, res := range []*httptest.ResponseRecorder{w, mcpWire(h, token, wire)} {
+		for _, res := range []*httptest.ResponseRecorder{w, mcpWire(t.Context(), h, token, wire)} {
 			if res.Code != 503 || res.Header().Get("Retry-After") != "1" {
 				t.Fatal("missing comparison overload guidance")
 			}
 		}
-		requireOAuthStatus(t, mcpWire(h, denied, wire), 403, "")
+		requireOAuthStatus(t, mcpWire(t.Context(), h, denied, wire), 403, "")
 	}()
 	compareREST(t, owner, data, 200)
-	requireOAuthStatus(t, mcpWire(h, token, wire), 200, "ending_worth_delta_cents")
+	requireOAuthStatus(t, mcpWire(t.Context(), h, token, wire), 200, "ending_worth_delta_cents")
 	events, _, err := owner.MCPHistory(t.Context(), "")
 	if err != nil || len(events) != 3 {
 		t.Fatal("missing MCP comparison activity")

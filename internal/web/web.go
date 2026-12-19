@@ -125,7 +125,7 @@ func pageOffset(r *http.Request) (int, error) {
 
 func saveCandidate(ctx context.Context, store PlanStore, p finance.Plan, op storage.Operation, restoreRevision int64) (finance.Plan, error) {
 	if _, err := finance.ProjectContext(ctx, p); err != nil {
-		return finance.Plan{}, fmt.Errorf("%w: %v", storage.ErrInvalid, err)
+		return finance.Plan{}, fmt.Errorf("%w: %s", storage.ErrInvalid, err.Error())
 	}
 	return store.SaveRevision(ctx, p, op, restoreRevision)
 }

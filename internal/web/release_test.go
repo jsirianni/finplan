@@ -29,7 +29,7 @@ func TestEditCompareRestore(t *testing.T) {
 	}
 	check := func(method, url string, payload any, status int, out any) {
 		t.Helper()
-		checkBearer(t, c.handler, bearerRequest(method, url, key.Secret, payload), status, out)
+		checkBearer(t, c.handler, bearerRequest(t.Context(), method, url, key.Secret, payload), status, out)
 	}
 	asset := matrixAsset(original.Year)
 	check("POST", path+"/assets", map[string]any{"Revision": 1, "Asset": asset}, 200, nil)
@@ -52,7 +52,7 @@ func TestEditCompareRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wire := mcpWire(h, token, toolEnvelope("compare_scenarios", string(raw)))
+	wire := mcpWire(t.Context(), h, token, toolEnvelope("compare_scenarios", string(raw)))
 	var reply struct {
 		Result struct{ StructuredContent map[string]any }
 	}
