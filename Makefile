@@ -6,6 +6,10 @@ GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v
 generate-api:
 	go generate ./internal/web
 
+.PHONY: govulncheck
+govulncheck:
+	sh scripts/govulncheck.sh
+
 check-api: generate-api
 	@git ls-files --error-unmatch internal/web/static/openapi.json >/dev/null && \
 		git diff --exit-code HEAD -- internal/web/static/openapi.json || { \
