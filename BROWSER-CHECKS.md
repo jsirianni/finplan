@@ -36,6 +36,7 @@ At phone width, open **… → Connected apps** and check the app ID, permission
 ## Revision recovery
 
 1. In a disposable plan, edit income and immediately open **Plan actions → Revision history**. Check that the saved change appears once and that invalid edits remain visible when saving fails.
+   Try **Use estimate** on a pension while delaying the benefit response. Open history while the request is pending. The estimate should save once before the list appears and remain recoverable after a restore.
 2. Add a cash asset through the [example client](scripts/add-asset.mjs). Check the key ID, UTC timestamp and asset amount in the preview. Test duplicate names and names containing HTML as plain text.
 3. Open a second tab. Confirm a restore in the first tab, then edit the second. Verify the stale save fails and the first tab still shows the restored inputs after reload.
 4. Make enough edits to page through the latest 32 versions. Duplicate the plan and check its separate history. Confirm the deletion warning mentions history before removing the disposable original.

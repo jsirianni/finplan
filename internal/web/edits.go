@@ -91,12 +91,6 @@ func assign[T any](dst, value *T) {
 	}
 }
 
-// Validate explicitly supplied FI amounts even when the phase is disabled
-// and the projection ignores its inputs.
-func invalidFIAmount(v *int64) bool {
-	return v != nil && (*v < 0 || *v > finance.MaxMoney)
-}
-
 func (out *editResult) apply(p *finance.Plan, op storage.Operation, position string, raw json.RawMessage) error {
 	i, err := strconv.Atoi(position)
 	validIndex := err == nil && i >= 0 && strconv.Itoa(i) == position
@@ -192,7 +186,7 @@ func (out *editResult) apply(p *finance.Plan, op storage.Operation, position str
 		if err := decodeEdit(raw, &in, &in.Revision, p.Revision); err != nil {
 			return err
 		}
-		if in == (incomeEdit{Revision: p.Revision}) || invalidFIAmount(in.FIIncome) {
+		if in == (incomeEdit{Revision: p.Revision}) {
 			return errEdit
 		}
 		if !validIndex || i >= len(p.People) {
@@ -209,7 +203,7 @@ func (out *editResult) apply(p *finance.Plan, op storage.Operation, position str
 		if err := decodeEdit(raw, &in, &in.Revision, p.Revision); err != nil {
 			return err
 		}
-		if in == (spendingEdit{Revision: p.Revision}) || invalidFIAmount(in.FISpending) {
+		if in == (spendingEdit{Revision: p.Revision}) {
 			return errEdit
 		}
 		assign(&p.Spending, in.Spending)

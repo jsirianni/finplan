@@ -100,6 +100,10 @@ func TestRuntimeLogs(t *testing.T) {
 
 type failingStore struct{ web.PlanStore }
 
+func (failingStore) Get(context.Context, string) (finance.Plan, error) {
+	return finance.Plan{}, errors.New("database SECRET")
+}
+
 func (failingStore) Duplicate(context.Context, string, string) (finance.Plan, error) {
 	return finance.Plan{}, errors.New("database SECRET")
 }
@@ -124,15 +128,21 @@ func TestHTTPServerErrors(t *testing.T) {
 	if diag.Len() != 0 {
 		t.Fatalf("unexpected diagnostic %s", diag.String())
 	}
-	request("POST", path, `{"Name":"SECRET"}`, http.StatusInternalServerError)
-	var record struct {
-		Level, Method, Route string
-		Status               int
-	}
-	if err := json.Unmarshal(diag.Bytes(), &record); err != nil || strings.Count(diag.String(), "\n") != 1 ||
-		record.Level != "ERROR" || record.Status != 500 || record.Method != "POST" || record.Route != "POST /api/v1/plans/{id}/duplicate" ||
-		strings.Contains(diag.String(), "SECRET") || out.Len() != 0 {
-		t.Fatalf("unexpected HTTP logs: stdout=%q stderr=%q", out.String(), diag.String())
+	for _, tc := range []struct{ method, path, body, route string }{
+		{"POST", path, `{"Name":"SECRET"}`, "POST /api/v1/plans/{id}/duplicate"},
+		{"PATCH", "/api/v1/plans/SECRET/assets/42", `{"Revision":1,"Asset":{"Name":"SECRET","Amount":987654321}}`, "PATCH /api/v1/plans/{id}/assets/{position}"},
+	} {
+		diag.Reset()
+		request(tc.method, tc.path, tc.body, http.StatusInternalServerError)
+		var record struct {
+			Level, Method, Route string
+			Status               int
+		}
+		if err := json.Unmarshal(diag.Bytes(), &record); err != nil || strings.Count(diag.String(), "\n") != 1 ||
+			record.Level != "ERROR" || record.Status != 500 || record.Method != tc.method || record.Route != tc.route ||
+			strings.Contains(diag.String(), "SECRET") || strings.Contains(diag.String(), "987654321") || out.Len() != 0 {
+			t.Fatalf("unexpected HTTP logs: stdout=%q stderr=%q", out.String(), diag.String())
+		}
 	}
 }
 

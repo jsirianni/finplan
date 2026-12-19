@@ -105,7 +105,12 @@ Open http://127.0.0.1:9090/. Save a plan, stop the container and run the same co
 
 ## Projection capacity
 
-Each server shares four slots across projections, full replacements, targeted edits, restores and comparisons over REST and MCP. A comparison runs both projections sequentially in one slot under one deadline. The slot covers the entire operation, including request reading, calculation and response encoding. Excess requests receive HTTP 503 with `Retry-After: 1` before any save. Wait at least one second and back off on repeated failures. Plan reads, session requests and other operations do not use these slots.
+Each server shares four slots across projections, full replacements, targeted edits, restores and comparisons. A comparison runs both projections sequentially in one slot under one deadline. Each slot stays occupied through calculation and response writing.
+
+- REST reserves a slot before reading the JSON body. The comparison body limit is 4 KiB including whitespace.
+- MCP authenticates the token, buffers and validates the JSON-RPC envelope (up to 1 MiB), then checks tool scopes and the 4 KiB argument limit before attempting to reserve a slot for `run_projection` or `compare_scenarios`. The four slots do not limit concurrent MCP request buffering. A busy server can read the full envelope before returning HTTP 503.
+
+Excess requests receive HTTP 503 with `Retry-After: 1` before any save. Wait at least one second and back off on repeated failures. Plan reads, session requests and other operations do not use these slots.
 
 Run `go test ./internal/web -run '^$' -bench BenchmarkFullPlanPreview -benchmem` to measure a 103-row inflation-adjusted preview with 256 assets and 256 liabilities.
 

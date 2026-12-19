@@ -37,7 +37,7 @@ CREATE TABLE plan_revisions (
     plan_id TEXT NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
     revision BIGINT NOT NULL CHECK (revision > 0 AND revision = CAST(revision AS BIGINT)),
     at_ms BIGINT NOT NULL CHECK (at_ms BETWEEN 0 AND 253402300799999 AND at_ms = CAST(at_ms AS BIGINT)),
-    source TEXT NOT NULL CHECK (source IN ('baseline','browser','apiKey','restore')),
+    source TEXT NOT NULL CHECK (source IN ('baseline','local','browser','apiKey','restore')),
     key_id TEXT CHECK (length(key_id) BETWEEN 1 AND 128),
     restored_from BIGINT CHECK (restored_from > 0 AND restored_from < revision - 1 AND restored_from = CAST(restored_from AS BIGINT)),
     snapshot TEXT NOT NULL CHECK (octet_length(snapshot) BETWEEN 1 AND 1048576),

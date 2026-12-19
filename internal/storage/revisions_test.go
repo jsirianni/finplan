@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -145,7 +146,7 @@ func TestRevisionRetention(t *testing.T) {
 		want := int64(RevisionLimit)
 		for {
 			for _, item := range page.Items {
-				if item.Revision != want || item.Source != "browser" {
+				if item.Revision != want || item.Source != "local" {
 					t.Fatal("noncontiguous page", item, want)
 				}
 				want--
@@ -186,7 +187,7 @@ func TestRevisionSnapshotFailures(t *testing.T) {
 		p.Assets, p.Liabilities = nil, nil
 		p, err := s.Save(ctx, p)
 		check(t, err)
-		expectRevision(t, s, p, p, "browser")
+		expectRevision(t, s, p, p, "local")
 		_, err = s.SaveRevision(ctx, p, CompareScenarios, 0)
 		expect(t, err, ErrInvalid)
 		_, err = s.SaveRevision(ctx, p, SavePlan, 1)
@@ -223,26 +224,45 @@ func TestRevisionByteLimit(t *testing.T) {
 	withDatabases(t, func(t *testing.T, open func() *Store) {
 		s := open()
 		ctx := t.Context()
-		p := fullPlan(load(t, s, prefs(t, s).Selected))
-		// Inactive tax state is still persisted. Measure encoded bytes,
-		// including escaped or multibyte input, after the revision increment.
+		p := load(t, s, prefs(t, s).Selected)
+		for p.Revision < 7 {
+			next, err := s.Save(ctx, p)
+			check(t, err)
+			p = next
+		}
+		p = fullPlan(p)
+		// Fill the budget exactly with the largest possible future metadata.
 		p.Gross = false
 		p.State = "界&"
-		b, err := json.Marshal(p)
+		largest := p
+		largest.Name, largest.Revision = strings.Repeat("&", finance.MaxNameBytes), math.MaxInt64
+		b, err := json.Marshal(largest)
 		check(t, err)
 		p.State += strings.Repeat("x", MaxPlanBytes-len(b))
-		p, err = s.Save(ctx, p)
+		eight, err := s.Save(ctx, p)
 		check(t, err)
-		expectRevision(t, s, p, p, "browser")
-		large := p
+		expectRevision(t, s, eight, eight, "local")
+		large := eight
 		large.State += "x"
 		_, err = s.Save(ctx, large)
 		expect(t, err, ErrInvalid)
 		if _, err := s.db.ExecContext(ctx, "UPDATE plan_revisions SET snapshot=$1 WHERE revision=1", strings.Repeat("界", MaxPlanBytes/3+1)); err == nil {
 			t.Fatal("database permitted oversized payload")
 		}
-		expectPlan(t, s, p)
-		assertCount(t, s.db, "SELECT count(*) FROM plan_revisions", 2)
+		expectPlan(t, s, eight)
+		assertCount(t, s.db, "SELECT count(*) FROM plan_revisions", 8)
+
+		edit := eight
+		edit.Assets, edit.Name = edit.Assets[1:], largest.Name
+		nine, err := s.Save(ctx, edit)
+		check(t, err)
+		restore := eight
+		restore.Name, restore.Revision = nine.Name, nine.Revision
+		ten, err := s.SaveRevision(ctx, restore, SavePlan, 8)
+		check(t, err)
+		restore.Revision = 10
+		expectRevision(t, s, eight, restore, "local")
+		expectRevision(t, s, restore, ten, "restore")
 	})
 }
 
@@ -301,13 +321,13 @@ func TestRestoreRaces(t *testing.T) {
 				}
 				from := "restore"
 				if winner.p.Spending == 300 {
-					from = "browser"
+					from = "local"
 					if race == "edit" {
 						from = "apiKey"
 					}
 				}
 				expectRevision(t, first, winner.p, winner.p, from)
-				expectRevision(t, first, three, winner.p, "browser")
+				expectRevision(t, first, three, winner.p, "local")
 			})
 		}
 	})

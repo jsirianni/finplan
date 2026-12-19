@@ -23,6 +23,7 @@ func mcpToolSchema[T any]() *jsonschema.Schema {
 	case mcpProjectionInput:
 		s.Properties["mode"].Default = []byte(`"nominal"`)
 	case compareInput:
+		s.Description = "Use plain JSON integers for revisions and spending changes. Decimal points and exponents are invalid."
 		// A closed object with two required and two optional members.
 		// Exactly three properties requires one and only one alternative.
 		s.MinProperties, s.MaxProperties = new(3), new(3)

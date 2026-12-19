@@ -68,14 +68,16 @@ type commonClose struct {
 var compareSchema = resolvedSchema(mcpToolSchema[compareInput]())
 
 func compareHandler(store PlanStore) http.HandlerFunc {
-	return withProjectionSlot(body(func(r *http.Request, raw json.RawMessage) (any, error) {
+	handle := body(func(r *http.Request, raw json.RawMessage) (any, error) {
 		var value any
 		var in compareInput
-		if len(raw) > 4096 || jsonv2.Unmarshal(raw, &value) != nil || compareSchema.Validate(value) != nil || jsonv2.Unmarshal(raw, &in) != nil {
+		if jsonv2.Unmarshal(raw, &value) != nil || compareSchema.Validate(value) != nil || jsonv2.Unmarshal(raw, &in) != nil {
 			return nil, fmt.Errorf("%w: provide mode, baseline and exactly one saved alternative or annual spending change", storage.ErrInvalid)
 		}
 		return comparePlans(r.Context(), store, in)
-	}))
+	})
+	// Count surrounding whitespace and unknown-length bodies before decoding.
+	return withProjectionSlot(http.MaxBytesHandler(handle, 4096).ServeHTTP)
 }
 
 var errInactiveFI = fmt.Errorf("%w: the FI phase is disabled", storage.ErrInvalid)

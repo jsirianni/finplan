@@ -126,6 +126,8 @@ The baseline ends with $70,000. The temporary run ends with $65,000, a decrease 
 
 ## `compare_scenarios`
 
+Send revisions and cent changes as plain JSON integers on both MCP and REST. Use `500000` for $5,000. Decimal points and exponents such as `500000.0` and `5e5` are rejected. Preserve the exact revision digits when constructing requests.
+
 Choose the baseline ID and current revision. Supply a required `mode` of `nominal` or `real` and exactly one of `annual_spending_delta_cents` or a saved `alternative` with its own ID and current revision. Finplan checks both inputs in one snapshot. The REST operation `POST /api/v1/compare` takes the same JSON object and returns the same result.
 
 ### Increase accumulation spending by $5,000 a year

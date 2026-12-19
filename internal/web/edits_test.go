@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -35,6 +36,7 @@ func TestTargetedEdits(t *testing.T) {
 }
 
 func testTargetedEdits(t *testing.T, db *storage.Store, err error) {
+	t.Helper()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +106,19 @@ func testTargetedEdits(t *testing.T, db *storage.Store, err error) {
 	p.Liabilities = append(p.Liabilities, l)
 	edit("POST", "/liabilities", fields{"Liability": l}, fields{"Position": 1, "Liability": l})
 
+	// The former last item takes position 1. Replaying either removal must
+	// conflict even though the position and name still match.
+	lastAsset, lastLiability := a, l
+	lastAsset.Amount, lastLiability.Amount = 30000, 40000
+	p.Assets = append(p.Assets, lastAsset)
+	edit("POST", "/assets", fields{"Asset": lastAsset}, fields{"Position": 2, "Asset": lastAsset})
+	p.Liabilities = append(p.Liabilities, lastLiability)
+	edit("POST", "/liabilities", fields{"Liability": lastLiability}, fields{"Position": 2, "Liability": lastLiability})
+	p.Assets = []finance.Asset{p.Assets[0], lastAsset}
+	edit("POST", "/assets/1/remove", fields{}, fields{"Position": 1, "Asset": a})
+	p.Liabilities = []finance.Liability{p.Liabilities[0], lastLiability}
+	edit("POST", "/liabilities/1/remove", fields{}, fields{"Position": 1, "Liability": l})
+
 	old := p.Revision
 	slices.Reverse(p.Assets)
 	slices.Reverse(p.Liabilities)
@@ -139,6 +154,10 @@ func testTargetedEdits(t *testing.T, db *storage.Store, err error) {
 	p.RetirementSpending, p.FISpending = 0, 0
 	p.Revision++
 	check()
+	detail, err := owner.GetRevision(ctx, p.ID, p.Revision)
+	if err != nil || detail.Metadata.Source != "browser" || detail.Metadata.KeyID != nil {
+		t.Fatal("expected a hosted browser edit", err)
+	}
 
 	bob := anon.login("bob")
 	foreign := issueWith(t, bob, "Editor", []string{"plans:read", "plans:write"})
@@ -173,6 +192,7 @@ func (s competingEdits) SaveRevision(ctx context.Context, p finance.Plan, op sto
 }
 
 func testEditRace(t *testing.T, db *storage.Store, competitor string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	original, err := db.Create(ctx, "Race")
@@ -342,7 +362,9 @@ func TestEditValidation(t *testing.T) {
 	// An inactive State is opaque. A narrow edit can exceed the complete
 	// document limit even with a small request and short collections.
 	p.Assets, p.Liabilities = p.Assets[:1], p.Liabilities[:1]
-	b, _ := json.Marshal(p)
+	largest := p
+	largest.Name, largest.Revision = strings.Repeat("&", finance.MaxNameBytes), math.MaxInt64
+	b, _ := json.Marshal(largest)
 	p.State = strings.Repeat("x", storage.MaxPlanBytes-len(b))
 	p, err = db.Save(ctx, p)
 	if err != nil {
