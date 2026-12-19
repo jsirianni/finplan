@@ -26,3 +26,9 @@ Use a disposable database with fictional data. On Windows run `./finplan.exe --s
 ## Hosted key checks
 
 Run `npm test -- auth.spec.mjs contract.spec.mjs` in `browser` after browser setup. The disposable HTTPS fixture can advance its key clock through test-only standard input. Verify the 30-day default, a 15-minute trial, one-time disclosure, full public ID, recorded denial, expiry without a revoke button and Activity at phone width. Confirm that refresh and pagination never restore the secret and another account cannot see the previous list. Repeat with a replacement using the same name and compare the IDs.
+
+## Connected apps
+
+Run `npm test -- connected-apps.spec.mjs contract.spec.mjs` in `browser`. The HTTPS fixture starts with one synthetic MCP connection and one recorded call. The consent test signs in through a local provider, checks the 30-day default, then tests canceling and approving access with a separate loopback HTTPS callback.
+
+At phone width, open **… → Connected apps** and check the app ID, permissions, approval time, expiration and last use. Open **Activity** and match the connection ID and UTC time. Disconnect the app, then verify the old activity remains visible only to its owner. The contract test validates the management responses against OpenAPI. The browser checks run without a live MCP client or any external account.

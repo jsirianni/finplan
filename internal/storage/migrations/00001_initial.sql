@@ -7,6 +7,7 @@ CREATE TABLE users (
     suspended BOOLEAN NOT NULL DEFAULT FALSE,
     auth_version BIGINT NOT NULL DEFAULT 0,
     activity_seq BIGINT NOT NULL DEFAULT 0 CHECK (activity_seq >= 0 AND activity_seq = CAST(activity_seq AS BIGINT)),
+    mcp_seq BIGINT NOT NULL DEFAULT 0 CHECK (mcp_seq >= 0 AND mcp_seq = CAST(mcp_seq AS BIGINT)),
     UNIQUE (provider, issuer, subject)
 );
 
@@ -109,3 +110,48 @@ CREATE TABLE api_key_activity (
 
 CREATE INDEX api_key_activity_by_time ON api_key_activity(owner_id,at_ms,seq);
 CREATE INDEX api_key_activity_by_age ON api_key_activity(at_ms,owner_id,seq);
+
+-- One current connection per owner and registered client. Deleting a
+-- connection invalidates both token types, including all spent verifiers.
+CREATE TABLE mcp_grants (
+    id TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE CHECK (owner_id <> 'local'),
+    auth_version BIGINT NOT NULL,
+    client_id TEXT NOT NULL CHECK (length(client_id) BETWEEN 1 AND 128),
+    resource TEXT NOT NULL CHECK (length(resource) > 0),
+    grant_code SMALLINT NOT NULL CHECK (grant_code IN (1,2,3)),
+    created_at BIGINT NOT NULL CHECK (created_at BETWEEN 0 AND 253402300799999 AND created_at = CAST(created_at AS BIGINT)),
+    ends_at BIGINT NOT NULL CHECK (ends_at BETWEEN 0 AND 253402300799999 AND ends_at = CAST(ends_at AS BIGINT)),
+    last_used_at BIGINT CHECK (last_used_at = CAST(last_used_at AS BIGINT) AND last_used_at >= created_at AND last_used_at < ends_at),
+    access_verifier TEXT UNIQUE,
+    issued_at BIGINT NOT NULL CHECK (issued_at = CAST(issued_at AS BIGINT) AND issued_at >= created_at AND issued_at < ends_at),
+    access_ends BIGINT NOT NULL CHECK (access_ends = CAST(access_ends AS BIGINT) AND access_ends > issued_at
+        AND access_ends <= issued_at + 900000 AND access_ends <= ends_at),
+    generation INTEGER NOT NULL CHECK (generation BETWEEN 0 AND 32768 AND generation = CAST(generation AS INTEGER)),
+    CHECK (ends_at-created_at IN (900000,3600000,86400000,604800000,2592000000,7776000000)),
+    UNIQUE (owner_id, client_id)
+);
+CREATE INDEX mcp_grants_by_end ON mcp_grants(ends_at,id);
+
+-- Retain only digests so that reuse of any earlier refresh token can
+-- invalidate the whole connection. The generation limit bounds this set.
+CREATE TABLE mcp_refresh (
+    verifier TEXT PRIMARY KEY NOT NULL,
+    grant_id TEXT NOT NULL REFERENCES mcp_grants(id) ON DELETE CASCADE,
+    generation INTEGER NOT NULL CHECK (generation BETWEEN 0 AND 32768 AND generation = CAST(generation AS INTEGER)),
+    UNIQUE (grant_id, generation)
+);
+
+-- Keep history independently of live connections and of REST key activity.
+CREATE TABLE mcp_activity (
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    seq BIGINT NOT NULL CHECK (seq > 0 AND seq = CAST(seq AS BIGINT)),
+    grant_id TEXT NOT NULL,
+    at_ms BIGINT NOT NULL CHECK (at_ms BETWEEN 0 AND 253402300799999 AND at_ms = CAST(at_ms AS BIGINT)),
+    tool TEXT NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome IN ('success','denied','failed')),
+    CHECK (tool IN ('list_plans','get_plan','run_projection','estimate_benefit') OR (tool='' AND outcome='denied')),
+    PRIMARY KEY (owner_id,seq)
+);
+CREATE INDEX mcp_activity_by_time ON mcp_activity(owner_id,at_ms,seq);
+CREATE INDEX mcp_activity_by_age ON mcp_activity(at_ms,owner_id,seq);

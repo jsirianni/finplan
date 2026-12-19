@@ -30,6 +30,8 @@ var options = map[string]string{ // #nosec G101 -- CLI help strings, no credenti
 	"auth.google.client_secret":          "Google OAuth client secret (prefer a secret store)",
 	"auth.session_ttl":                   "Google session lifetime (default 12h)",
 	"auth.login_proxy":                   "trusted proxy IPv4 address",
+	"mcp.enabled":                        "enable hosted read-only MCP (default false)",
+	"mcp.clients":                        "JSON list of OAuth clients (prefer a secret store)",
 	"limits.max_plans":                   "plans per hosted owner (default 50)",
 	"limits.max_api_keys":                "active keys per hosted owner (default 10)",
 }

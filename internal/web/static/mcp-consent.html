@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Connect an app to Finplan</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="data:,">
+  <style>
+    main.card {width:min(32rem,100%);overflow-wrap:anywhere;text-align:left}
+    fieldset {border:0;padding:0;margin:1.5rem 0}
+    fieldset label {display:flex;align-items:baseline;gap:.6rem;margin:.75rem 0}
+    legend {font-weight:600}
+    button {margin-top:1.4rem}
+  </style>
+</head>
+<body class="sign-in">
+  <main class="card">
+    <strong>Finplan · Connected apps</strong>
+    <h1>Connect {{.Client}}?</h1>
+    <p>Signed in as <strong>{{.Account}}</strong>. Only approve an app you trust with your financial data. This connection replaces any existing access for this app.</p>
+    <form action="/oauth/consent" method="post">
+      <input type="hidden" name="ticket" value="{{.Ticket}}">
+      <input type="hidden" name="view" value="{{.View}}">
+      <fieldset>
+        <legend>Allow this app to</legend>
+        {{if .Read}}<label><input type="checkbox" name="read" value="yes" checked> Read names, IDs, spending and timing for all current and future plans.</label>{{end}}
+        {{if .Run}}<label><input type="checkbox" name="run" value="yes" checked> Estimate benefits and, with plan access, run projections and see financial summaries.</label>{{end}}
+      </fieldset>
+      <label>Allow access for
+        <select name="duration">
+          <option value="900">15 minutes</option>
+          <option value="3600">1 hour</option>
+          <option value="86400">1 day</option>
+          <option value="604800">7 days</option>
+          <option value="2592000" selected>30 days</option>
+          <option value="7776000">90 days</option>
+        </select>
+      </label>
+      <p>This app cannot change your plans. Disconnect it at any time in Connected apps.</p>
+      <button name="decision" value="deny">Cancel</button>
+      <button class="primary" name="decision" value="allow">Allow access</button>
+    </form>
+  </main>
+</body>
+</html>

@@ -16,7 +16,7 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// Callback is the sole cross-site entry point.
+// Callback is the cross-site return from Google.
 const Callback = "/auth/callback"
 
 const (
@@ -28,6 +28,7 @@ const (
 )
 
 type pending struct {
+	consent                string
 	source                 netip.Addr
 	state, nonce, verifier string
 	expires                time.Time
@@ -41,9 +42,11 @@ type sessionInfo struct {
 	Expires     int64
 	RemainingMS int64
 	APIKeys     bool
+	MCP         bool `json:",omitempty"`
 }
 
 type session struct {
+	label   string
 	owner   *storage.Store
 	issuing *sync.WaitGroup
 	view    string
@@ -52,6 +55,7 @@ type session struct {
 }
 
 type hosted struct {
+	mcp         *mcpService
 	maintenance activityMaintenance
 	loginProxy  netip.Addr
 	store       *storage.Store
@@ -73,10 +77,14 @@ func Hosted(store *storage.Store, origin url.URL, ttl time.Duration, provider Pr
 
 // HostedWithProxy accepts a single client address from the specified TLS proxy.
 func HostedWithProxy(store *storage.Store, origin url.URL, ttl time.Duration, provider Provider, proxy netip.Addr, report func(string, ...any)) http.Handler {
+	return boundary(newHosted(store, origin, ttl, provider, proxy, report).serve)
+}
+
+func newHosted(store *storage.Store, origin url.URL, ttl time.Duration, provider Provider, proxy netip.Addr, report func(string, ...any)) *hosted {
 	h := &hosted{loginProxy: proxy, store: store, origin: origin, ttl: ttl, provider: provider, now: time.Now,
 		pending: make(map[string]pending), sessions: make(map[string]session)}
 	h.maintenance.report = report
-	return boundary(h.serve)
+	return h
 }
 
 func (h *hosted) cookieName(kind string) string {
@@ -112,6 +120,9 @@ func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	path := r.URL.Path
 	auth := r.Header.Values("Authorization")
+	if h.mcp != nil && h.serveMCP(w, r) {
+		return
+	}
 	callback := len(auth) == 0 && r.Method == "GET" && r.URL.EscapedPath() == Callback
 	browserWrite := len(auth) == 0 && r.Method != "GET" && r.Method != "HEAD"
 	if r.Host != h.origin.Host || !callback && (!sameOrigin(r, h.origin.String()) ||
@@ -152,6 +163,9 @@ func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 	if logout {
 		delete(h.sessions, key)
 		delete(h.pending, h.cookie(r, "flow"))
+		if h.mcp != nil {
+			delete(h.mcp.requests, h.cookie(r, "consent"))
+		}
 	}
 	h.mu.Unlock()
 	if !ok {
@@ -165,15 +179,8 @@ func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	// Suspension is durable across processes. Do not hold the session
-	// lock while checking the owner's current access generation.
-	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
-	err := current.owner.CheckAccess(ctx)
-	cancel()
+	err := h.checkSessionAccess(r, key, current)
 	if errors.Is(err, storage.ErrAccessRevoked) {
-		h.mu.Lock()
-		delete(h.sessions, key)
-		h.mu.Unlock()
 		requireSignIn(w, r)
 		return
 	}
@@ -182,6 +189,20 @@ func (h *hosted) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.dispatch(w, r, current.app, nil, start)
+}
+
+// Suspension is durable across processes. Do not hold the session lock
+// while checking the owner's current access generation.
+func (h *hosted) checkSessionAccess(r *http.Request, key string, current session) error {
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	defer cancel()
+	err := current.owner.CheckAccess(ctx)
+	if errors.Is(err, storage.ErrAccessRevoked) {
+		h.mu.Lock()
+		delete(h.sessions, key)
+		h.mu.Unlock()
+	}
+	return err
 }
 
 // Direct connections use their peer. Only a configured TLS terminator
@@ -219,6 +240,9 @@ func (h *hosted) start(w http.ResponseWriter, r *http.Request) {
 	key := rand.Text()
 	now := h.now()
 	flow := pending{source: source, state: rand.Text(), nonce: rand.Text(), verifier: oauth2.GenerateVerifier(), expires: now.Add(loginTTL)}
+	if r.URL.Path == consentPath {
+		flow.consent = h.cookie(r, "consent")
+	}
 	h.mu.Lock()
 	previous := h.cookie(r, "flow")
 	// Sweep on demand at most once per minute. Both maps are capped, and
@@ -295,11 +319,14 @@ func (h *hosted) finish(w http.ResponseWriter, r *http.Request) {
 	view, token := rand.Text(), rand.Text()
 	expires := h.now().Add(h.ttl)
 	app := application(owner, func() sessionInfo {
-		return sessionInfo{Label: id.Label, View: view, Expires: expires.Unix(), APIKeys: h.origin.Scheme == "https",
+		return sessionInfo{Label: id.Label, View: view, Expires: expires.Unix(), APIKeys: h.origin.Scheme == "https", MCP: h.mcp != nil,
 			RemainingMS: max(0, expires.Sub(h.now()).Milliseconds())}
 	})
 	if h.origin.Scheme == "https" {
 		h.keyRoutes(app, owner, token)
+		if h.mcp != nil {
+			h.mcpRoutes(app, owner)
+		}
 	}
 	h.mu.Lock()
 	if _, ok := h.pending[key]; !ok || !h.now().Before(flow.expires) {
@@ -315,7 +342,7 @@ func (h *hosted) finish(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too many sessions", http.StatusTooManyRequests)
 		return
 	}
-	h.sessions[token] = session{owner: owner, view: view, expires: expires, app: app, issuing: new(sync.WaitGroup)}
+	h.sessions[token] = session{owner: owner, label: id.Label, view: view, expires: expires, app: app, issuing: new(sync.WaitGroup)}
 	h.mu.Unlock()
 	if old.issuing != nil {
 		old.issuing.Wait()
@@ -323,5 +350,9 @@ func (h *hosted) finish(w http.ResponseWriter, r *http.Request) {
 	h.setCookie(w, "session", token, h.ttl)
 	// End the cross-site navigation chain before requesting the private UI.
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if flow.consent != "" && flow.consent == h.cookie(r, "consent") {
+		http.ServeFileFS(w, r, files, "static/mcp-continue.html")
+		return
+	}
 	http.ServeFileFS(w, r, files, "static/continue.html")
 }

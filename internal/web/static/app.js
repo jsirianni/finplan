@@ -305,6 +305,7 @@ function showAccount(){
   $('identity').textContent=session.Label
   $('account').hidden=false
   const refreshKeys=session.APIKeys?setupKeys():null
+  const refreshApps=session.MCP?setupApps():null
   const channel=new BroadcastChannel('finplan-session')
   $('logout').onclick=async()=>{
     if(changed!==saved&&!confirm('Sign out and discard unsaved edits?'))return
@@ -330,6 +331,7 @@ function showAccount(){
       expiry=setTimeout(leave,current.RemainingMS)
       document.documentElement.hidden=false
       refreshKeys?.()
+      refreshApps?.()
     }catch{leave()}
   })
   // Never restore an old account's DOM from the back/forward cache.
@@ -337,6 +339,114 @@ function showAccount(){
   window.addEventListener('pageshow',e=>{if(e.persisted)leave()})
 }
 const pageSize=100
+function instant(parent,label,value,missing='Unavailable'){
+  const line=document.createElement('small')
+  line.textContent=label+' '
+  if(value){
+    const time=document.createElement('time')
+    time.dateTime=value
+    time.textContent=new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'long'})+' ('+value+')'
+    line.append(time)
+  }else line.append(missing)
+  parent.append(line)
+}
+function setupApps(){
+  const dialog=$('apps'), content=$('app-content'), list=$('app-list')
+  const status=$('app-status'), warning=$('app-error'), more=$('more-app-activity')
+  let activity=false, cursor=null, generation=0
+  const current=request=>request===generation&&dialog.open&&!leaving
+  function connectionRow({ID,Client,Grants,CreatedAt,ExpiresAt,LastUsedAt}){
+    const row=document.createElement('li')
+    row.className='row'
+    const info=document.createElement('div')
+    const name=document.createElement('strong'), id=document.createElement('small')
+    name.textContent=Client
+    id.textContent='Connection '+ID
+    const access=document.createElement('small')
+    const read=Grants.includes('plans:read'), run=Grants.includes('projections:run')
+    access.textContent=read&&run?'Read plans, run projections and estimate benefits':
+      read?'Read plans':run?'Estimate benefits':'Permissions unavailable'
+    info.append(name,id,access)
+    instant(info,'Approved',CreatedAt)
+    instant(info,'Expires',ExpiresAt)
+    instant(info,'Last recorded use',LastUsedAt,'None')
+    const disconnect=document.createElement('button')
+    disconnect.textContent='Disconnect'
+    disconnect.className='danger'
+    disconnect.onclick=()=>{
+      if(confirm(`Disconnect ${Client} (${ID})? The app will need your approval to reconnect.`))load({disconnectID:ID})
+    }
+    row.append(info,disconnect)
+    return row
+  }
+  function activityRow({ID,Tool,At,Outcome}){
+    const row=document.createElement('li')
+    const title=document.createElement('strong'), id=document.createElement('small')
+    const outcome={success:'Success',denied:'Denied',failed:'Failed'}
+    title.textContent=(Tool||'Unknown tool')+' · '+outcome[Outcome]
+    id.textContent='Connection '+ID
+    row.append(title,id)
+    instant(row,'',At)
+    return row
+  }
+  async function load({append=false,disconnectID}={}){
+    const request=++generation
+    content.inert=true
+    status.textContent=disconnectID?'Disconnecting…':'Loading…'
+    warning.textContent=''
+    try{
+      if(disconnectID){
+        try{await api('mcp-connections/'+encodeURIComponent(disconnectID),'DELETE')}
+        catch(e){if(e.status!==404)throw e}
+        if(!current(request))return
+      }
+      const path=activity?'mcp-activity'+(append?'?cursor='+encodeURIComponent(cursor):''):'mcp-connections'
+      const page=await api(path)
+      if(!current(request))return
+      const rows=activity?page.Items.map(activityRow):page.map(connectionRow)
+      if(append)list.append(...rows)
+      else list.replaceChildren(...rows)
+      cursor=activity?page.NextCursor:null
+      more.hidden=!cursor
+      status.textContent=list.childElementCount?'':activity?'No recent activity':'No connected apps'
+    }catch{
+      if(!current(request))return
+      status.textContent=''
+      warning.textContent=disconnectID?'Unable to confirm disconnection. Refresh before trying again.':
+        'Unable to load this page. Refresh to check the latest information.'
+    }finally{
+      if(current(request))content.inert=false
+    }
+  }
+  function show(history){
+    activity=history
+    cursor=null
+    more.hidden=true
+    $('app-help').hidden=history
+    $('app-activity-help').hidden=!history
+    $('show-apps').setAttribute('aria-pressed',String(!history))
+    $('show-app-activity').setAttribute('aria-pressed',String(history))
+    list.setAttribute('aria-label',history?'App activity':'Your connections')
+    list.replaceChildren()
+    load()
+  }
+  $('show-apps').onclick=()=>show(false)
+  $('show-app-activity').onclick=()=>show(true)
+  $('refresh-apps').onclick=()=>load()
+  more.onclick=()=>load({append:true})
+  $('manage-apps').hidden=false
+  $('manage-apps').onclick=()=>{
+    $('manage').open=false
+    dialog.showModal()
+    show(false)
+  }
+  $('close-apps').onclick=()=>dialog.close()
+  dialog.onclose=()=>{
+    generation++
+    list.replaceChildren()
+  }
+  return ()=>{if(dialog.open&&!content.inert)load()}
+}
 function setupKeys(){
   const dialog=$('keys'), form=$('key-form'), list=$('key-list')
   const content=$('key-content')
@@ -412,17 +522,6 @@ function setupKeys(){
         dialog.inert=false
       }
     }
-  }
-  function instant(parent,label,value,missing='Unavailable'){
-    const line=document.createElement('small')
-    line.textContent=label+' '
-    if(value){
-      const time=document.createElement('time')
-      time.dateTime=value
-      time.textContent=new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'long'})+' ('+value+')'
-      line.append(time)
-    }else line.append(missing)
-    parent.append(line)
   }
   function keyRow({ID,Name,Masked,CreatedAt,ExpiresAt,LastUsedAt,Status,InvalidLastUse,Grants,InvalidPermissions}){
     const row=document.createElement('li')

@@ -3,6 +3,8 @@ import Ajv from 'ajv/dist/2020.js'
 import addFormats from 'ajv-formats'
 import { test, expect, signIn } from './auth-fixtures.mjs'
 
+test.use({ connectedApp: true })
+
 test('a hosted client can use every documented operation and decode its responses', async ({ page, request, url }) => {
   // The isolated request fixture never shares the browser's session cookies.
   const raw = await request.get(url + '/openapi.json')
@@ -41,7 +43,17 @@ test('a hosted client can use every documented operation and decode its response
 
   await page.goto(url)
   await signIn(page, 'alice')
-  session['X-Finplan-View'] = (await call('getSession')).View
+  const info = await call('getSession')
+  expect(info.MCP).toBe(true)
+  session['X-Finplan-View'] = info.View
+  const [app] = await call('listMcpConnections')
+  expect(app.Grants).toEqual(['plans:read', 'projections:run'])
+  expect(await call('listMcpActivity')).toEqual({
+    Items: [{ ID: app.ID, At: app.LastUsedAt, Tool: 'list_plans', Outcome: 'success' }], NextCursor: null
+  })
+  await call('disconnectMcp', { id: app.ID, status: 204 })
+  await call('disconnectMcp', { id: app.ID, status: 404 })
+  expect(await call('listMcpConnections')).toEqual([])
   const issuance = operations.get('createApiKey').op
   const validRequest = ajv.compile(issuance.requestBody.content['application/json'].schema)
   const validResponse = ajv.compile(issuance.responses[200].content['application/json'].schema)

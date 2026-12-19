@@ -9,6 +9,7 @@ test('switching accounts clears other tabs and isolates plans and preferences', 
   }
   await page.goto(url)
   await signIn(page, 'alice')
+  await expect(page.locator('#manage-apps')).toHaveAttribute('hidden', '')
   await page.locator('[data-action="new"]').click()
   await page.locator('#name').fill('Alice private')
   await page.locator('#submit').click()

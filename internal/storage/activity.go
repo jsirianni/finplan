@@ -143,8 +143,8 @@ func (s *Store) record(ctx context.Context, op Operation, status int, fn func(*s
 	})
 }
 
-// CleanupAPIKeys is one bounded global sweep. No business transaction or
-// quota decision depends on its success.
+// CleanupAPIKeys is one bounded global sweep of key and MCP records.
+// No business transaction or quota decision depends on its success.
 func (s *Store) CleanupAPIKeys(ctx context.Context) error {
 	lock := ""
 	if s.postgres {
@@ -168,6 +168,12 @@ func (s *Store) CleanupAPIKeys(ctx context.Context) error {
 		{`WITH victims AS MATERIALIZED (
  SELECT id FROM api_keys WHERE ` + scrub + ` ORDER BY ends_at,id LIMIT 64` + lock + `)
  ` + retireVerifier + ` WHERE ` + scrub + ` AND id IN (SELECT id FROM victims)`, now},
+		{`WITH victims AS MATERIALIZED (
+ SELECT owner_id,seq FROM mcp_activity WHERE at_ms<=$1 ORDER BY at_ms,owner_id,seq LIMIT 64` + lock + `)
+ DELETE FROM mcp_activity WHERE at_ms<=$1 AND (owner_id,seq) IN (SELECT owner_id,seq FROM victims)`, now - retentionMS},
+		{`WITH victims AS MATERIALIZED (
+ SELECT id FROM mcp_grants WHERE ends_at<=$1 ORDER BY ends_at,id LIMIT 64` + lock + `)
+ DELETE FROM mcp_grants WHERE ends_at<=$1 AND id IN (SELECT id FROM victims)`, now},
 	} {
 		if _, err := s.db.ExecContext(ctx, batch.query, batch.cutoff); err != nil {
 			return err

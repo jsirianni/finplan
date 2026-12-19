@@ -125,6 +125,31 @@ func hostedStartupEnv(t *testing.T) {
 	t.Setenv("FINPLAN_SERVER_PUBLIC_URL", "https://plans.example")
 }
 
+func TestHostedMCPStartup(t *testing.T) {
+	ctx := oidc.ClientContext(t.Context(), &http.Client{Transport: discovery(true)})
+	hostedStartupEnv(t)
+	t.Setenv("FINPLAN_MCP_ENABLED", "true")
+	t.Setenv("FINPLAN_MCP_CLIENTS", `[{"id":"test","secret":"synthetic_1234567890123456789012345678","redirect_uri":"https://app.example/cb"}]`)
+	cfg, err := testConfig(t, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := storage.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler, err := hosted(ctx, cfg.Auth, db, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest("GET", "https://plans.example/.well-known/oauth-authorization-server", nil))
+	if w.Code != 200 {
+		t.Fatal("missing authorization server metadata")
+	}
+}
+
 func TestHostedStartup(t *testing.T) {
 	hostedStartupEnv(t)
 	t.Setenv("FINPLAN_AUTH_MODE", "invalid")

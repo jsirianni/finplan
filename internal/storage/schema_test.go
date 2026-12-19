@@ -17,7 +17,7 @@ func TestFreshSchema(t *testing.T) {
 		db := open()
 		// Exercise the current schema independently of the write path. Insert
 		// children in reverse order to check ordering by position on reopen.
-		runSQL(t, db.db, `INSERT INTO users VALUES ('alice-id','fixture','issuer','alice',FALSE,2,0);
+		runSQL(t, db.db, `INSERT INTO users (id,provider,issuer,subject,auth_version) VALUES ('alice-id','fixture','issuer','alice',2);
             INSERT INTO plans VALUES ('alice-id','travel','Travel',9,2024,95,TRUE,TRUE,'NC',225,350,1200,6000001,5000002,4000003);
             INSERT INTO people VALUES ('travel',1,32,52,65,300,7500000,50000,240000), ('travel',0,34,54,67,210,8200000,75000,360000);
             INSERT INTO assets VALUES ('travel',1,'Home','property',30000000,2026,200), ('travel',0,'Savings','cash',8000001,2024,125);
@@ -59,6 +59,18 @@ func verifyConstraints(t *testing.T, db *sql.DB) {
 		{"empty grants", `INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code,ends_at,end_kind) VALUES ('bad','local','Bad',0,'digest',0,900000,'expiry')`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
 		{"unknown grant", `INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code,ends_at,end_kind) VALUES ('bad','local','Bad',0,'digest',64,900000,'expiry')`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
 		{"missing grants", `INSERT INTO api_keys (id,owner_id,name,created_at,verifier,ends_at,end_kind) VALUES ('bad','local','Bad',0,'digest',900000,'expiry')`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
+		{"MCP write scope", `INSERT INTO mcp_grants
+			(id,owner_id,auth_version,client_id,resource,grant_code,created_at,ends_at,issued_at,access_ends,generation)
+			VALUES ('id','alice-id',2,'app','https://example.test/mcp',4,0,3600000,0,900000,0)`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
+		{"MCP overlong access", `INSERT INTO mcp_grants
+			(id,owner_id,auth_version,client_id,resource,grant_code,created_at,ends_at,issued_at,access_ends,generation)
+			VALUES ('id','alice-id',2,'app','https://example.test/mcp',3,0,3600000,0,900001,0)`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
+		{"MCP refresh owner", `INSERT INTO mcp_refresh (verifier,grant_id,generation)
+			VALUES ('digest','missing',0)`, sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY, "23503"},
+		{"MCP unregistered tool", `INSERT INTO mcp_activity (owner_id,seq,grant_id,at_ms,tool,outcome)
+			VALUES ('alice-id',1,'id',0,'delete_plan','denied')`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
+		{"MCP unmapped success", `INSERT INTO mcp_activity (owner_id,seq,grant_id,at_ms,tool,outcome)
+			VALUES ('alice-id',1,'id',0,'','success')`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
 	} {
 		_, err := db.ExecContext(t.Context(), probe.statement)
 		if err == nil {

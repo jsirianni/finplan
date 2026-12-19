@@ -49,6 +49,12 @@ One IPv4 address or IPv6 /64 may hold up to 32 pending sign-ins. New attempts ov
 
 Browser sessions first GET `/api/v1/session` and send the returned public `View` value in `X-Finplan-View` on subsequent API calls. This lets the server reject requests from a stale page after account changes. The session cookie authenticates the request. Use the server's `RemainingMS` for expiry timers and recheck the session when a tab becomes visible. Include the exact public Origin on writes, including POST `/api/v1/logout`. Missing credentials or a stale view return 401. A foreign plan ID gives the same 404 as an unknown ID.
 
+## Connected apps
+
+An operator can [enable MCP](MCP.md) for registered apps on a hosted HTTPS server. This adds public OAuth discovery and allows a cross-site GET to `/oauth/authorize`. Overwrite `X-Finplan-Client-IP` at the proxy for that route and `/oauth/consent` as for `/auth/login`. Consent requires a signed-in owner and a same-origin form submission.
+
+Review the requested scopes and duration before approving. In **… → Connected apps**, check permissions, expiration and **Activity**, or choose **Disconnect** to revoke a connection. Browser sign-out leaves approved connections active. Each app uses its own owner-bound OAuth tokens for [four read-only tools](MCP-TOOLS.md). Keep REST keys, Google credentials and browser cookies out of MCP requests.
+
 ## Hosted collection limits
 
 Set `FINPLAN_LIMITS_MAX_PLANS` (default 50 including Baseline) and `FINPLAN_LIMITS_MAX_API_KEYS` (default 10 active keys) to integers from 1 through 1000. Restart to apply changes. Local plans have no creation quota. Browser and bearer writes share each hosted owner's quota. Plan creation, duplication and key issuance return HTTP 409 with a JSON `error` at the limit. Delete plans or revoke keys to get below the limit before retrying. Lowering a limit leaves existing data and credentials intact.
@@ -133,7 +139,7 @@ Verify the exact Google subject against your identity records. You can inspect t
 finplan owner suspend "$GOOGLE_SUBJECT"
 ```
 
-Suspension preserves plans and preferences. It revokes all keys and invalidates sessions in one transaction. New logins are denied. Running servers check access on each authenticated request. Work already authorized may finish, and key creation checks access again in its transaction.
+Suspension preserves plans and preferences. It revokes all keys and MCP connections and invalidates sessions in one transaction. New logins are denied. Running servers check access on each authenticated request. Work already authorized may finish. Key issuance, MCP code exchange and refresh check access again in their transactions. Restoration requires fresh credentials and consent.
 
 To restore access, run `finplan owner enable "$GOOGLE_SUBJECT"` and confirm Google permits sign-in. The owner must sign in again and create replacement keys. Unknown subjects fail without creating an account. Reapply suspensions after restoring an older backup.
 

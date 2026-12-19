@@ -13,6 +13,7 @@ import (
 
 // Auth contains validated Google settings. A nil origin selects local mode.
 type Auth struct {
+	MCP              []MCPClient
 	LoginProxy       netip.Addr
 	Origin           *url.URL
 	ClientID, Secret string

@@ -25,6 +25,13 @@ func (s *Store) CheckAccess(ctx context.Context) error {
 	return accessResult(s.db.QueryRowContext(ctx, "SELECT TRUE FROM users WHERE id=$1 AND NOT suspended AND auth_version=$2", s.owner, s.authVersion).Scan(&active))
 }
 
+// Serialize credential issuance with suspension, including across processes.
+func (s *Store) lockActiveOwner(ctx context.Context, tx *sql.Tx) error {
+	var id string
+	return accessResult(tx.QueryRowContext(ctx, `UPDATE users SET auth_version=auth_version
+            WHERE id=$1 AND NOT suspended AND auth_version=$2 RETURNING id`, s.owner, s.authVersion).Scan(&id))
+}
+
 // SetSuspended disables or enables an existing external owner. Re-enabling
 // never restores keys or the generation recorded by earlier sessions.
 func (s *Store) SetSuspended(ctx context.Context, provider, issuer, subject string, suspend bool) error {
@@ -47,5 +54,9 @@ func (s *Store) setSuspended(ctx context.Context, tx *sql.Tx, provider, issuer, 
 	if err != nil || !suspend {
 		return err
 	}
-	return s.closeKeys(ctx, tx, owner, "", true)
+	if err := s.closeKeys(ctx, tx, owner, "", true); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "DELETE FROM mcp_grants WHERE owner_id=$1", owner)
+	return err
 }

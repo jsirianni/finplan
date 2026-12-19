@@ -41,7 +41,25 @@ func TestAuthBrowserServer(t *testing.T) {
 	// The other hostname exercises Chrome's real cross-site callback behavior.
 	var offset atomic.Int64
 	clock := db.WithKeyClock(func() time.Time { return time.Now().Add(time.Duration(offset.Load())) })
-	app.Config.Handler = Hosted(clock, origin, time.Minute, fixture{strings.Replace(provider.URL, "127.0.0.1", "localhost", 1)})
+	login := fixture{strings.Replace(provider.URL, "127.0.0.1", "localhost", 1)}
+	var redirect string
+	if os.Getenv("FINPLAN_TEST_MCP") == "1" {
+		// A separate loopback origin receives the actual navigation from a
+		// consent form. Never serve or log the callback parameters.
+		callback := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/callback" || r.Referer() != "" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(w, `<link rel="icon" href="data:,"><h1>Callback received</h1>`)
+		}))
+		defer callback.Close()
+		redirect = strings.Replace(callback.URL, "127.0.0.1", "localhost", 1) + "/callback"
+		app.Config.Handler, _ = connectedAppFixture(t, clock, origin, time.Minute, login, redirect)
+	} else {
+		app.Config.Handler = Hosted(clock, origin, time.Minute, login)
+	}
 	app.StartTLS()
 	defer app.Close()
 	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: app.Certificate().Raw})
@@ -49,6 +67,9 @@ func TestAuthBrowserServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	fmt.Println(app.URL)
+	if redirect != "" {
+		fmt.Println(redirect)
+	}
 	input := bufio.NewScanner(os.Stdin)
 	for input.Scan() {
 		if input.Text() == "advance" {
