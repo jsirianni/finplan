@@ -141,6 +141,7 @@ func TestActivityBounds(t *testing.T) {
 			}
 			rows, err := db.db.QueryContext(ctx, prefix+history, owner.owner, db.millis()-retentionMS, db.millis(), db.millis(), 3, 0, "")
 			check(t, err)
+			defer func() { check(t, rows.Close()) }()
 			for rows.Next() {
 				var detail string
 				var a, b, c int
@@ -152,7 +153,6 @@ func TestActivityBounds(t *testing.T) {
 				t.Log(detail)
 			}
 			check(t, rows.Err())
-			check(t, rows.Close())
 		}
 		page, cursor, err := owner.APIKeyActivityPage(ctx, "")
 		check(t, err)
