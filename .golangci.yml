@@ -6,6 +6,7 @@ linters:
     - gosec
     - govet
     - revive
+    - nilerr
     - durationcheck
     - errorlint
     - rowserrcheck
