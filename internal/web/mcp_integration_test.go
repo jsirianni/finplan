@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -230,7 +231,7 @@ func TestMCPSpendingWorkflow(t *testing.T) {
 	if resp.StatusCode != 401 {
 		t.Fatal("disconnected token accepted")
 	}
-	if _, err := h.store.RefreshMCP(ctx, exampleApp.ID, token.RefreshToken, srv.URL+mcpPath); err != storage.ErrAccessRevoked {
+	if _, err := h.store.RefreshMCP(ctx, exampleApp.ID, token.RefreshToken, srv.URL+mcpPath); !errors.Is(err, storage.ErrAccessRevoked) {
 		t.Fatal("disconnected refresh accepted")
 	}
 	events, _, err := owner.MCPHistory(ctx, "")

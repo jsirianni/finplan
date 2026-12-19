@@ -2,6 +2,7 @@ package storage
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -91,7 +92,7 @@ func TestRejectKeyBeforeCommit(t *testing.T) {
 	}
 	defer testutil.Close(t, db)
 	_, secret, err := db.CreateAPIKey(t.Context(), "Pending", PlansRead, 3600, func() error { return ErrInvalid })
-	if err != ErrInvalid || secret != "" {
+	if !errors.Is(err, ErrInvalid) || secret != "" {
 		t.Fatal("issued a rejected key")
 	}
 	if keys, err := db.APIKeys(t.Context()); err != nil || len(keys) != 0 {

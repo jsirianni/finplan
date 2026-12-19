@@ -272,7 +272,7 @@ func (s *Store) create(ctx context.Context, op Operation, p finance.Plan, name s
 
 func validate(p finance.Plan) error {
 	if err := p.Validate(); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalid, err)
+		return fmt.Errorf("%w: %s", ErrInvalid, err.Error())
 	}
 	return nil
 }

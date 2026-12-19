@@ -2,6 +2,7 @@ package finance
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 )
@@ -31,13 +32,13 @@ func cancelAt(t *testing.T, checkpoint int32) context.Context {
 func TestProjectCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := ProjectContext(ctx, Plan{}); err != context.Canceled {
+	if _, err := ProjectContext(ctx, Plan{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected cancellation before validation, got %v", err)
 	}
 	// Eight years, with one initial check before the annual and discount loops.
 	for _, checkpoint := range []int32{4, 12} {
 		out, err := ProjectContext(cancelAt(t, checkpoint), example(8))
-		if err != context.Canceled || out.Rows != nil {
+		if !errors.Is(err, context.Canceled) || out.Rows != nil {
 			t.Fatalf("checkpoint %d returned %d rows and %v", checkpoint, len(out.Rows), err)
 		}
 	}
@@ -49,10 +50,10 @@ func TestTodayCancellation(t *testing.T) {
 	out := project(t, p)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := out.TodayContext(ctx, 300); err != context.Canceled || out.Rows[1].Assets != 10_000 {
+	if err := out.TodayContext(ctx, 300); !errors.Is(err, context.Canceled) || out.Rows[1].Assets != 10_000 {
 		t.Fatalf("expected cancellation before conversion, got %v", err)
 	}
-	if err := out.TodayContext(cancelAt(t, 4), 300); err != context.Canceled {
+	if err := out.TodayContext(cancelAt(t, 4), 300); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected cancellation during conversion, got %v", err)
 	}
 	if out.Rows[1].Assets >= 10_000 || out.Rows[8].Assets != 10_000 {
