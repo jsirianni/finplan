@@ -43,7 +43,7 @@ func (c grantCase) methods() []string {
 }
 
 func (c grantCase) allowed(grants []string) bool {
-	for _, name := range strings.Fields(c.required) {
+	for name := range strings.FieldsSeq(c.required) {
 		if !slices.Contains(grants, name) {
 			return false
 		}
@@ -109,7 +109,7 @@ func TestBearerPolicyInventory(t *testing.T) {
 			}
 			tested[key] = true
 		}
-		for _, name := range strings.Fields(c.required) {
+		for name := range strings.FieldsSeq(c.required) {
 			if !slices.Contains(allGrantNames, name) {
 				t.Fatalf("unknown test grant %q", name)
 			}

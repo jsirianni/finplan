@@ -28,6 +28,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Check for pending Go fixes
+        run: |
+          go fix ./...
+          git diff --exit-code
       - run: make check
       - run: make test-race
       - name: Fuzz annual cash conservation

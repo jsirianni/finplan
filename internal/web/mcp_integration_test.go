@@ -317,7 +317,7 @@ func TestMCPGrantTable(t *testing.T) {
 	if len(independent) != len(mcpPolicy) {
 		t.Fatal("update matrix for every registered tool")
 	}
-	for i := 0; i < 64; i++ {
+	for i := range 64 {
 		for name, mask := range independent {
 			if canCallMCP(storage.GrantSet(i), name) != (i&mask == mask) {
 				t.Fatalf("unexpected authorization for %d, %s", i, name)

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -51,8 +52,8 @@ func TestSettingsSources(t *testing.T) {
 			env := "FINPLAN_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
 			content := "'00123'"
 			parts := strings.Split(path, ".")
-			for i := len(parts) - 1; i >= 0; i-- {
-				content = "{" + parts[i] + ": " + content + "}"
+			for _, part := range slices.Backward(parts) {
+				content = "{" + part + ": " + content + "}"
 			}
 			file := fileFor(t, content)
 			check := func(want string, args ...string) {

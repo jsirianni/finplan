@@ -83,7 +83,7 @@ func TestStateAssumptions(t *testing.T) {
 	}
 	count := 0
 	for rate, states := range groups {
-		for _, s := range strings.Fields(states) {
+		for s := range strings.FieldsSeq(states) {
 			count++
 			if !ValidState(s) || EstimateTaxes(10000, s, false, 1).State != rate {
 				t.Errorf("incorrect state rate %s", s)
