@@ -73,6 +73,8 @@ go build -trimpath -o finplan.exe ./cmd/finplan
 
 Run `go test -count=1 ./...` with no service for SQLite alone. For both backends, set [FINPLAN_TEST_POSTGRES_URL](DATABASE.md#integration-tests) to a disposable database. Then run `.\scripts\check.ps1` for vet, uncached tests and strict statement coverage of every application package.
 
+Finplan uses the standard `testing` package. Keep `testifylint` disabled while no tests use Testify assertions. If a change introduces `testify/assert` or `testify/require`, enable `testifylint` in the shared golangci-lint configuration in that change. Review the findings and confirm that a deliberately reversed expected and actual value, such as `assert.Equal(t, got, 42)`, fails both local and CI checks before correcting it.
+
 The PostgreSQL CI job summarizes coverage by package and lists every missed source range in the job log. Both CI and the local check require statement records for every application package in the binary and fail on any unexecuted statement. The test-only `internal/pgtest` helper is outside the binary. The CI profile stays on the runner.
 
 Coverage depends on the host. Linux CI uses the race detector and builds Unix SQLite ownership and link checks in `permissions_unix.go`. Windows builds `permissions_other.go` and the PowerShell check disables cgo. Run the following on Linux to check coverage and see the CI summary.
