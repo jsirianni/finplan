@@ -15,7 +15,7 @@ check-api: generate-api
 
 check: lint
 
-lint:
+lint: verify-modules
 	@files="$$(gofmt -l .)" || exit 1; \
 		if [ -n "$$files" ]; then echo "Run gofmt on:"; echo "$$files"; exit 1; fi
 	go mod tidy -diff
@@ -44,3 +44,8 @@ browser: browser-setup
 browser-smoke: browser-setup
 	cd browser && npx playwright install $(PLAYWRIGHT_FLAGS) firefox webkit
 	cd browser && npm test -- --config=smoke.config.mjs
+
+.PHONY: verify-modules
+verify-modules:
+	go mod download
+	go mod verify
