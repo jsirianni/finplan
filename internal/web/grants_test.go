@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"finplan/internal/finance"
 	"finplan/internal/storage"
@@ -274,6 +275,8 @@ func (c grantCase) success(t *testing.T, w *httptest.ResponseRecorder, before, a
 
 func TestBearerGrantMatrix(t *testing.T) {
 	h := testServer(t)
+	now := time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC)
+	h.store = h.store.WithKeyClock(func() time.Time { return now })
 	anon := client{t: t, handler: boundary(h.serve)}
 	allowed, denied := 0, 0
 	for mask := range 64 {
@@ -286,7 +289,22 @@ func TestBearerGrantMatrix(t *testing.T) {
 		c := anon.login(fmt.Sprintf("owner%d", mask))
 		owner := h.sessions[c.cookie.Value].owner
 		handler := c.handler
-		var secret string
+		var key issuedKey
+		want := []storage.KeyEvent{}
+		checkActivity := func(step string) {
+			t.Helper()
+			got, next, err := owner.APIKeyActivityPage(t.Context(), "")
+			if err != nil || next != nil || len(got) != len(want) {
+				t.Fatalf("mask %d after %s: got %d events, want %d on one page, err %v", mask, step, len(got), len(want), err)
+			}
+			for i := range want {
+				if !reflect.DeepEqual(got[i], want[i]) {
+					actual, _ := json.Marshal(got[i])
+					expected, _ := json.Marshal(want[i])
+					t.Fatalf("mask %d after %s: event %d got %s, want %s", mask, step, i, actual, expected)
+				}
+			}
+		}
 		if mask == 0 {
 			// An empty credential cannot be issued. Exercise the same route
 			// wrappers directly to verify default denial on all 14 methods.
@@ -294,8 +312,9 @@ func TestBearerGrantMatrix(t *testing.T) {
 			dataRoutes(bearerRoutes{mux, 0}, owner)
 			handler = boundary(mux.ServeHTTP)
 		} else {
-			key := issueWith(t, c, "Test", grants)
-			secret = key.Secret
+			key = issueWith(t, c, "Test", grants)
+			want = append(want, storage.KeyEvent{At: now, KeyID: key.ID, Type: "issued", Outcome: "success"})
+			checkActivity("issuance")
 			var keys []listedKey
 			c.api("GET", "api-keys", nil, 200, &keys)
 			if !reflect.DeepEqual(keys, []listedKey{key.listedKey}) {
@@ -314,15 +333,15 @@ func TestBearerGrantMatrix(t *testing.T) {
 			t.Fatal(err)
 		}
 		seen := map[string]bool{}
-		var want []string
+		checkActivity("fixture setup")
 		for _, tc := range grantCases {
 			for _, method := range tc.methods() {
 				before := snapshotOwner(t, owner)
 				p := before.plans[id]
-				r := tc.request(method, secret, p)
-				status := 403
+				r := tc.request(method, key.Secret, p)
+				status, outcome := 403, "denied"
 				if tc.allowed(grants) {
-					status = 200
+					status, outcome = 200, "success"
 					if tc.id == "deletePlan" {
 						status = 204
 					}
@@ -330,9 +349,18 @@ func TestBearerGrantMatrix(t *testing.T) {
 				} else {
 					denied++
 				}
+				// GET and HEAD share an operation ID. Check each request at a
+				// distinct instant so a duplicate cannot hide a missed event.
+				now = now.Add(time.Millisecond)
 				w := checkBearer(t, handler, r, status, nil)
-				want = append(want, fmt.Sprintf("%s %d", tc.id, status))
 				caseID := method + " " + tc.id
+				if mask != 0 {
+					op := storage.Operation(tc.id)
+					want = slices.Insert(want, 0, storage.KeyEvent{
+						At: now, KeyID: key.ID, Type: "operation", OperationID: &op, Status: &status, Outcome: outcome,
+					})
+				}
+				checkActivity(caseID)
 				if r.Pattern != tc.pattern || r.Method != method || seen[caseID] {
 					t.Fatalf("unexpected or repeated route for %s", caseID)
 				}
@@ -344,17 +372,6 @@ func TestBearerGrantMatrix(t *testing.T) {
 					}
 				} else {
 					tc.success(t, w, before, after, p)
-				}
-			}
-		}
-		events, _, err := owner.APIKeyActivityPage(t.Context(), "")
-		if err != nil || mask == 0 && len(events) != 0 || mask != 0 && len(events) != 15 {
-			t.Fatalf("mask %d events %d: %v", mask, len(events), err)
-		}
-		if mask != 0 {
-			for i, event := range events[:14] {
-				if event.OperationID == nil || event.Status == nil || fmt.Sprintf("%s %d", *event.OperationID, *event.Status) != want[13-i] {
-					t.Fatalf("mask %d wrong event %d", mask, i)
 				}
 			}
 		}

@@ -424,6 +424,62 @@ func TestLostAcknowledgement(t *testing.T) {
 	assertCount(t, db.db, "SELECT count(*) FROM api_key_activity WHERE status=200", 1)
 }
 
+// Hold an external writer until the optional audit times out. Synchronize
+// on the driver's sequence UPDATE so the unrelated browser read really
+// queues behind the audit on SQLite's single connection.
+func TestSQLiteOptionalRecordingContention(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	path := filepath.Join(t.TempDir(), "contention.db")
+	db := mustOpen(t, path)
+	owner, err := db.ForIdentity(ctx, "test", "issuer", "alice")
+	check(t, err)
+	_, secret := issueKey(t, owner, 900)
+	unrelated, err := db.ForIdentity(ctx, "test", "issuer", "bob")
+	check(t, err)
+	bearer := admit(t, db, secret)
+	dsn, err := sqliteFile(path)
+	check(t, err)
+	update := make(chan struct{})
+	pool := sql.OpenDB(competingConnector{db.db.Driver(), func(context.Context) (driver.Conn, error) {
+		return db.db.Driver().Open(dsn)
+	}, update})
+	defer pool.Close()
+	pool.SetMaxOpenConns(1)
+	bearer.db, unrelated.db = pool, pool
+	check(t, pool.PingContext(ctx))
+
+	tx, err := db.db.BeginTx(ctx, nil)
+	check(t, err)
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, "UPDATE users SET activity_seq=activity_seq WHERE id=$1", owner.owner)
+	check(t, err)
+	budget, stop := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer stop()
+	done := make(chan error, 1)
+	go func() { done <- bearer.RecordAPIKeyUse(budget, ListPlans, 200) }()
+	select {
+	case <-update:
+	case err := <-done:
+		t.Fatalf("audit ended before sequence update: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	start := time.Now()
+	check(t, unrelated.CheckAccess(ctx))
+	_, err = unrelated.List(ctx)
+	check(t, err)
+	stats := pool.Stats()
+	t.Logf("access and list during blocked audit: %s, waits %d, pool wait %s", time.Since(start), stats.WaitCount, stats.WaitDuration)
+	if stats.WaitCount == 0 {
+		t.Fatal("read did not overlap the audit")
+	}
+	expect(t, <-done, ErrActivityUnavailable)
+	check(t, tx.Rollback())
+	assertCount(t, db.db, "SELECT count(*) FROM api_key_activity", 0)
+	assertCount(t, db.db, "SELECT count(*) FROM users WHERE activity_seq<>0", 0)
+}
+
 func TestCleanupContention(t *testing.T) {
 	withDatabases(t, func(t *testing.T, open func() *Store) {
 		db, other := open(), open()
