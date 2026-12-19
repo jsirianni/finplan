@@ -1,0 +1,527 @@
+{
+  "GET /api/v1/plans/{id}/revisions": {
+    "tags": [
+      "Plans"
+    ],
+    "operationId": "listRevisions",
+    "summary": "List saved revisions",
+    "description": "Local owner or protected browser session only. Newest first. Pass NextBefore as the exclusive before cursor until null. Each plan retains the latest 32 revisions, including current.",
+    "parameters": [
+      {
+        "name": "id",
+        "schema": {
+          "type": "string",
+          "description": "Plan ID from listPlans.",
+          "minLength": 1
+        },
+        "example": "plan-example",
+        "required": true,
+        "in": "path"
+      },
+      {
+        "name": "before",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "format": "int64"
+        },
+        "example": 8
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "List saved revisions",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "Items",
+                "NextBefore"
+              ],
+              "properties": {
+                "Items": {
+                  "type": "array",
+                  "maxItems": 10,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "Revision",
+                      "At",
+                      "Source",
+                      "KeyID",
+                      "RestoredFrom"
+                    ],
+                    "properties": {
+                      "Revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "format": "int64"
+                      },
+                      "At": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "Source": {
+                        "enum": [
+                          "baseline",
+                          "apiKey",
+                          "browser",
+                          "restore"
+                        ]
+                      },
+                      "KeyID": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "RestoredFrom": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1,
+                        "format": "int64"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "NextBefore": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "format": "int64"
+                }
+              },
+              "additionalProperties": false
+            },
+            "example": {
+              "Items": [
+                {
+                  "Revision": 7,
+                  "At": "2027-01-01T00:00:00Z",
+                  "Source": "browser",
+                  "KeyID": null,
+                  "RestoredFrom": null
+                }
+              ],
+              "NextBefore": null
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "404": {
+        "$ref": "#/components/responses/PlanNotFound"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
+      }
+    }
+  },
+  "GET /api/v1/plans/{id}/revisions/{revision}": {
+    "tags": [
+      "Plans"
+    ],
+    "operationId": "getRevision",
+    "summary": "Preview a saved revision",
+    "description": "Local owner or protected browser session only. Compare ordered inputs by position with Current from the same snapshot. The plan name is retained during restore.",
+    "parameters": [
+      {
+        "name": "id",
+        "schema": {
+          "type": "string",
+          "description": "Plan ID from listPlans.",
+          "minLength": 1
+        },
+        "example": "plan-example",
+        "required": true,
+        "in": "path"
+      },
+      {
+        "name": "revision",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "format": "int64"
+        },
+        "example": 7
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "Preview a saved revision",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "Metadata",
+                "Historical",
+                "Current"
+              ],
+              "properties": {
+                "Metadata": {
+                  "type": "object",
+                  "required": [
+                    "Revision",
+                    "At",
+                    "Source",
+                    "KeyID",
+                    "RestoredFrom"
+                  ],
+                  "properties": {
+                    "Revision": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "format": "int64"
+                    },
+                    "At": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "Source": {
+                      "enum": [
+                        "baseline",
+                        "apiKey",
+                        "browser",
+                        "restore"
+                      ]
+                    },
+                    "KeyID": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "RestoredFrom": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 1,
+                      "format": "int64"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "Historical": {
+                  "$ref": "#/components/schemas/Plan"
+                },
+                "Current": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              },
+              "additionalProperties": false
+            },
+            "example": {
+              "Metadata": {
+                "Revision": 7,
+                "At": "2027-01-01T00:00:00Z",
+                "Source": "browser",
+                "KeyID": null,
+                "RestoredFrom": null
+              },
+              "Historical": {
+                "ID": "plan-example",
+                "Name": "Coast scenario",
+                "Revision": 7,
+                "Year": 2027,
+                "LifeAge": 90,
+                "FIEnabled": true,
+                "Gross": false,
+                "State": "",
+                "Inflation": 300,
+                "WithdrawalRate": 400,
+                "DebtRate": 1500,
+                "Spending": 4800000,
+                "FISpending": 4100000,
+                "RetirementSpending": 3500000,
+                "People": [
+                  {
+                    "Age": 40,
+                    "FIAge": 55,
+                    "RetirementAge": 67,
+                    "Growth": 300,
+                    "Income": 8200000,
+                    "FIIncome": 0,
+                    "RetirementIncome": 2500000
+                  }
+                ],
+                "Assets": [
+                  {
+                    "Name": "General investments",
+                    "Type": "equity",
+                    "Amount": 12000000,
+                    "Start": 2027,
+                    "Return": 800
+                  },
+                  {
+                    "Name": "Example cash",
+                    "Type": "cash",
+                    "Amount": 10000,
+                    "Start": 2027,
+                    "Return": 0
+                  }
+                ],
+                "Liabilities": [
+                  {
+                    "Name": "Car loan",
+                    "Type": "loan",
+                    "Amount": 800000,
+                    "Start": 2027,
+                    "Duration": 3,
+                    "Rate": 500
+                  }
+                ]
+              },
+              "Current": {
+                "ID": "plan-example",
+                "Name": "Coast scenario",
+                "Revision": 8,
+                "Year": 2027,
+                "LifeAge": 90,
+                "FIEnabled": true,
+                "Gross": false,
+                "State": "",
+                "Inflation": 300,
+                "WithdrawalRate": 400,
+                "DebtRate": 1500,
+                "Spending": 4800000,
+                "FISpending": 4100000,
+                "RetirementSpending": 4000000,
+                "People": [
+                  {
+                    "Age": 40,
+                    "FIAge": 55,
+                    "RetirementAge": 67,
+                    "Growth": 300,
+                    "Income": 8200000,
+                    "FIIncome": 0,
+                    "RetirementIncome": 2500000
+                  }
+                ],
+                "Assets": [
+                  {
+                    "Name": "General investments",
+                    "Type": "equity",
+                    "Amount": 12000000,
+                    "Start": 2027,
+                    "Return": 800
+                  },
+                  {
+                    "Name": "Example cash",
+                    "Type": "cash",
+                    "Amount": 10000,
+                    "Start": 2027,
+                    "Return": 0
+                  }
+                ],
+                "Liabilities": [
+                  {
+                    "Name": "Car loan",
+                    "Type": "loan",
+                    "Amount": 800000,
+                    "Start": 2027,
+                    "Duration": 3,
+                    "Rate": 500
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "404": {
+        "$ref": "#/components/responses/PlanNotFound"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
+      }
+    }
+  },
+  "POST /api/v1/plans/{id}/revisions/{revision}/restore": {
+    "tags": [
+      "Plans"
+    ],
+    "operationId": "restoreRevision",
+    "summary": "Restore saved inputs as a new revision",
+    "description": "Local owner or protected browser session only. Confirm after preview. Supply the current Revision in the request body. If stale, preview again. The path identifies the earlier version.",
+    "parameters": [
+      {
+        "name": "id",
+        "schema": {
+          "type": "string",
+          "description": "Plan ID from listPlans.",
+          "minLength": 1
+        },
+        "example": "plan-example",
+        "required": true,
+        "in": "path"
+      },
+      {
+        "name": "revision",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "format": "int64"
+        },
+        "example": 7
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "Restore saved inputs as a new revision",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Plan"
+            },
+            "example": {
+              "ID": "plan-example",
+              "Name": "Coast scenario",
+              "Revision": 9,
+              "Year": 2027,
+              "LifeAge": 90,
+              "FIEnabled": true,
+              "Gross": false,
+              "State": "",
+              "Inflation": 300,
+              "WithdrawalRate": 400,
+              "DebtRate": 1500,
+              "Spending": 4800000,
+              "FISpending": 4100000,
+              "RetirementSpending": 3500000,
+              "People": [
+                {
+                  "Age": 40,
+                  "FIAge": 55,
+                  "RetirementAge": 67,
+                  "Growth": 300,
+                  "Income": 8200000,
+                  "FIIncome": 0,
+                  "RetirementIncome": 2500000
+                }
+              ],
+              "Assets": [
+                {
+                  "Name": "General investments",
+                  "Type": "equity",
+                  "Amount": 12000000,
+                  "Start": 2027,
+                  "Return": 800
+                },
+                {
+                  "Name": "Example cash",
+                  "Type": "cash",
+                  "Amount": 10000,
+                  "Start": 2027,
+                  "Return": 0
+                }
+              ],
+              "Liabilities": [
+                {
+                  "Name": "Car loan",
+                  "Type": "loan",
+                  "Amount": 800000,
+                  "Start": 2027,
+                  "Duration": 3,
+                  "Rate": 500
+                }
+              ]
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "404": {
+        "$ref": "#/components/responses/PlanNotFound"
+      },
+      "409": {
+        "$ref": "#/components/responses/Conflict"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "503": {
+        "$ref": "#/components/responses/ProjectionBusy"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
+      }
+    },
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "required": [
+              "Revision"
+            ],
+            "properties": {
+              "Revision": {
+                "type": "integer",
+                "minimum": 1,
+                "format": "int64"
+              }
+            },
+            "additionalProperties": false
+          },
+          "example": {
+            "Revision": 8
+          }
+        }
+      }
+    }
+  }
+}
