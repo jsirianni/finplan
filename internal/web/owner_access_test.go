@@ -24,6 +24,7 @@ func TestHostedOwnerSuspension(t *testing.T) {
 }
 
 func testHostedOwnerSuspension(t *testing.T, open func(string) (*storage.Store, error), source string) {
+	t.Helper()
 	u, _ := url.Parse(origin)
 	start := func() (*storage.Store, client) {
 		t.Helper()

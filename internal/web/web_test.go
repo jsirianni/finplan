@@ -28,6 +28,7 @@ func TestPlans(t *testing.T) {
 }
 
 func testPlans(t *testing.T, db *storage.Store, err error) {
+	t.Helper()
 	if err != nil {
 		t.Fatal(err)
 	}

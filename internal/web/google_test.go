@@ -188,6 +188,7 @@ func (b stalledKeyReader) Read([]byte) (int, error) {
 }
 
 func testKeyRefresh(t *testing.T, token, keys, verifier string, outage bool) {
+	t.Helper()
 	const timeout = 250 * time.Millisecond
 	tr := &refreshTransport{token: token, stop: t.Context().Done()}
 	client := &http.Client{Transport: tr}

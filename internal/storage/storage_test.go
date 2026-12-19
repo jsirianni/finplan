@@ -96,6 +96,7 @@ func TestPersistenceAndIndependence(t *testing.T) {
 }
 
 func testPersistenceAndIndependence(t *testing.T, openStore func() *Store) {
+	t.Helper()
 	s := openStore()
 	first := prefs(t, s)
 	base := load(t, s, first.Selected)
@@ -249,6 +250,7 @@ func TestConcurrentSave(t *testing.T) {
 }
 
 func testConcurrentSave(t *testing.T, openStore func() *Store) {
+	t.Helper()
 	s := openStore()
 	other := openStore()
 	original := load(t, s, prefs(t, s).Selected)

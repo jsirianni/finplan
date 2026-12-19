@@ -48,6 +48,7 @@ type client struct {
 }
 
 func testServer(t *testing.T) *hosted {
+	t.Helper()
 	db, err := storage.Open(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -297,6 +298,7 @@ func TestSignInAdmissionBySource(t *testing.T) {
 }
 
 func testSignInQuota(t *testing.T, a, same, neighbor string) {
+	t.Helper()
 	h := testServer(t)
 	now := time.Now()
 	h.now = func() time.Time { return now }

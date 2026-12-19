@@ -100,6 +100,7 @@ func TestConcurrentIssueAndSuspend(t *testing.T) {
 }
 
 func testIssueAndSuspend(t *testing.T, issuer *Store, open func() *Store, issueFirst bool, connect func(context.Context) (driver.Conn, error)) {
+	t.Helper()
 	admin := open()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
