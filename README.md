@@ -2,7 +2,7 @@
 
 A financial independence planner with local and Google sign-in modes. Create standalone scenarios for one person or a couple, project annual balances in USD, and compare assumptions by switching between named plans. A single binary includes the UI, tax assumptions, migrations and both SQLite and PostgreSQL drivers. The default local mode works offline. See [Sign-in and plan ownership](AUTHENTICATION.md) for Google setup and deployment. [API keys](AUTHENTICATION.md#api-keys) let trusted tools work with your plans over HTTPS.
 
-Hosted operators can enable [read-only MCP access](MCP.md). With your approval, a connected app can [compare a baseline with a temporary $5,000 spending increase](MCP-TOOLS.md#compare-two-runs-with-run_projection) without changing the saved plan. Local mode stays offline.
+Hosted operators can enable [read-only MCP access](MCP.md). With your approval, a connected app can [compare a baseline with a temporary $5,000 spending increase](MCP-TOOLS.md#compare_scenarios) without changing the saved plan. Local mode stays offline.
 
 Read [Initial goals and design decisions](DECISIONS.md) for the reasons behind named plans, annual accounting, local storage and the scope of the first release.
 
