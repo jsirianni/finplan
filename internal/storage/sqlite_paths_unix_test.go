@@ -35,7 +35,8 @@ func assertSQLiteRefused(t *testing.T, dir string) {
 					return err
 				}
 			}
-			result[path] = entry{info.Mode(), uint64(stat.Uid), uint64(stat.Gid), uint64(stat.Nlink), string(data)}
+			links := uint64(stat.Nlink) //nolint:unconvert // Nlink is uint32 on linux/arm64 and uint64 on linux/amd64.
+			result[path] = entry{info.Mode(), uint64(stat.Uid), uint64(stat.Gid), links, string(data)}
 			return nil
 		}))
 		return result
