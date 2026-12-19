@@ -337,12 +337,40 @@ func TestPlanPair(t *testing.T) {
 		if !reflect.DeepEqual(right, b) {
 			t.Fatal("aliased pair")
 		}
-		for _, pair := range [][2]string{{"missing", a.ID}, {a.ID, "missing"}} {
+		other, err := s.ForIdentity(ctx, "test", "issuer", "alice")
+		check(t, err)
+		foreign := prefs(t, other).Selected
+		for _, pair := range [][2]string{{"missing", a.ID}, {a.ID, "missing"}, {foreign, a.ID}, {a.ID, foreign}} {
 			left, right, err = s.GetPair(ctx, pair[0], pair[1])
 			expect(t, err, ErrNotFound)
 			if left.ID != "" || right.ID != "" {
 				t.Fatal("partial pair on error")
 			}
 		}
+		// Race saves from a second pool against two reads of the same plan.
+		// Both copies must observe the same revision and ordered collections.
+		writer := open()
+		done := make(chan error, 1)
+		go func() {
+			p, err := writer.Get(ctx, b.ID)
+			for range 16 {
+				if err != nil {
+					break
+				}
+				p.Assets[0].Amount++
+				p.People[0].Income++
+				p.Liabilities[0].Rate++
+				p, err = writer.Save(ctx, p)
+			}
+			done <- err
+		}()
+		for range 16 {
+			left, right, err = s.GetPair(ctx, b.ID, b.ID)
+			check(t, err)
+			if !reflect.DeepEqual(left, right) {
+				t.Fatal("pair spans different commits")
+			}
+		}
+		check(t, <-done)
 	})
 }

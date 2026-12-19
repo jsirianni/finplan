@@ -55,7 +55,7 @@ func (s *Store) revisionSource(restoredFrom int64) Revision {
 
 // The parent insert or revision-checked update already owns the plan row.
 // Keep its normalized children, complete snapshot and pruning in that transaction.
-func writeInputs(ctx context.Context, tx *sql.Tx, p finance.Plan, source Revision) error {
+func writeInputs(ctx context.Context, tx *sql.Tx, p finance.Plan, meta Revision) error {
 	payload, err := json.Marshal(p)
 	if err != nil || len(payload) > MaxPlanBytes {
 		return fmt.Errorf("%w: the complete saved plan must fit in 1 MiB", ErrInvalid)
@@ -66,7 +66,7 @@ func writeInputs(ctx context.Context, tx *sql.Tx, p finance.Plan, source Revisio
 	_, err = tx.ExecContext(ctx, `INSERT INTO plan_revisions
         (plan_id,revision,at_ms,source,key_id,restored_from,snapshot)
         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-		p.ID, p.Revision, time.Now().UnixMilli(), source.Source, source.KeyID, source.RestoredFrom, string(payload))
+		p.ID, p.Revision, time.Now().UnixMilli(), meta.Source, meta.KeyID, meta.RestoredFrom, string(payload))
 	if err == nil && p.Revision > RevisionLimit {
 		_, err = tx.ExecContext(ctx, "DELETE FROM plan_revisions WHERE plan_id=$1 AND revision<=$2", p.ID, p.Revision-RevisionLimit)
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"reflect"
 	"strings"
@@ -489,7 +490,7 @@ func TestCompareCancellation(t *testing.T) {
 		c := &comparisonCheckpoints{ctx, checkpoint, cancel}
 		got, err := comparePlans(c, store, in)
 		cancel()
-		if err != context.Canceled || !reflect.DeepEqual(got, comparison{}) {
+		if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(got, comparison{}) {
 			t.Fatal("returned a canceled or partial comparison")
 		}
 	}
