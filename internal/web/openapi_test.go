@@ -47,8 +47,7 @@ func TestOpenAPIDocument(t *testing.T) {
 	}
 	readSource(t, "openapi/reference.json", &doc)
 	doc.Paths = make(map[string]map[string]operation)
-	var ops map[string]operation
-	readSource(t, "openapi/operations.json", &ops)
+	ops := operationSources(t)
 
 	// Logout is handled by the hosted middleware before session dispatch.
 	browser := routeSet{logoutRoute: true}
@@ -76,6 +75,9 @@ func TestOpenAPIDocument(t *testing.T) {
 			session["View"] = []string{}
 		}
 		op.Security = append(op.Security, session)
+		if op.ID == "compareScenarios" {
+			compareSchemas(t, &op)
+		}
 		if op.ID == "projectPlan" || op.ID == "estimateBenefit" {
 			calculationExample(t, method, path, op)
 		}
@@ -109,6 +111,22 @@ func TestOpenAPIDocument(t *testing.T) {
 	if err != nil || !bytes.Equal(committed, out.Bytes()) {
 		t.Fatal("OpenAPI is stale. Run make generate-api and commit internal/web/static/openapi.json.")
 	}
+}
+
+func operationSources(t *testing.T) map[string]operation {
+	t.Helper()
+	ops := map[string]operation{}
+	for _, file := range []string{"operations", "edits", "revisions", "compare"} {
+		var part map[string]operation
+		readSource(t, "openapi/"+file+".json", &part)
+		for key, op := range part {
+			if _, ok := ops[key]; ok {
+				t.Fatal("duplicate operation", key)
+			}
+			ops[key] = op
+		}
+	}
+	return ops
 }
 
 func readSource(t *testing.T, path string, dst any) {

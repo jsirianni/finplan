@@ -105,7 +105,7 @@ Open http://127.0.0.1:9090/. Save a plan, stop the container and run the same co
 
 ## Projection capacity
 
-Each server admits four concurrent previews and plan replacements in total, including request reading, calculation and response encoding. Excess requests receive HTTP 503 with `Retry-After: 1` before any save. Wait at least one second and back off on repeated failures. Plan reads, session requests and other operations do not use these slots.
+Each server shares four slots across projections, full replacements, targeted edits, restores and comparisons over REST and MCP. A comparison runs both projections sequentially in one slot under one deadline. The slot covers the entire operation, including request reading, calculation and response encoding. Excess requests receive HTTP 503 with `Retry-After: 1` before any save. Wait at least one second and back off on repeated failures. Plan reads, session requests and other operations do not use these slots.
 
 Run `go test ./internal/web -run '^$' -bench BenchmarkFullPlanPreview -benchmem` to measure a 103-row inflation-adjusted preview with 256 assets and 256 liabilities.
 

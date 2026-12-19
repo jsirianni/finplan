@@ -120,6 +120,12 @@ func testTargetedEdits(t *testing.T, db *storage.Store, err error) {
 	edit("PATCH", "/liabilities/0", fields{"Liability": fields{"Rate": 0, "Duration": 4}}, fields{"Position": 0, "Liability": p.Liabilities[0]})
 	p.People[0].Income, p.People[0].Growth = 0, 0
 	edit("PATCH", "/people/0/income", fields{"Income": 0, "Growth": 0}, fields{"Position": 0, "Person": p.People[0]})
+	p.People[1].FIIncome, p.People[1].RetirementIncome = 50000, 140000
+	edit("PATCH", "/people/1/income", fields{"FIIncome": 50000, "RetirementIncome": 140000}, fields{"Position": 1, "Person": p.People[1]})
+	p.Assets[1].Name, p.Assets[1].Type, p.Assets[1].Start = "Fund", "bonds", 2028
+	edit("PATCH", "/assets/1", fields{"Asset": fields{"Name": "Fund", "Type": "bonds", "Start": 2028}}, fields{"Position": 1, "Asset": p.Assets[1]})
+	p.Liabilities[1].Type, p.Liabilities[1].Name, p.Liabilities[1].Start, p.Liabilities[1].Amount = "mortgage", "Home", 2030, 80000
+	edit("PATCH", "/liabilities/1", fields{"Liability": fields{"Type": "mortgage", "Name": "Home", "Start": 2030, "Amount": 80000}}, fields{"Position": 1, "Liability": p.Liabilities[1]})
 	p.Spending = 0
 	edit("PATCH", "/spending", fields{"Spending": 0}, fields{"Spending": 0, "FISpending": p.FISpending, "RetirementSpending": p.RetirementSpending})
 	a, l = p.Assets[0], p.Liabilities[0]
@@ -422,4 +428,56 @@ func TestEditAdmissionAndRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	call(edit.Secret, 200)
+}
+
+// Each source example starts from the same documented getPlan response.
+func TestEditExamples(t *testing.T) {
+	db, err := storage.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer testutil.Close(t, db)
+	app := New(db, 8080)
+	ctx := t.Context()
+	example := func(raw json.RawMessage) json.RawMessage {
+		t.Helper()
+		var value struct {
+			Content map[string]struct{ Example json.RawMessage }
+		}
+		if err := json.Unmarshal(raw, &value); err != nil {
+			t.Fatal(err)
+		}
+		return value.Content["application/json"].Example
+	}
+	var ops, edits map[string]operation
+	readSource(t, "openapi/operations.json", &ops)
+	readSource(t, "openapi/edits.json", &edits)
+	var start finance.Plan
+	if err := json.Unmarshal(example(ops["GET /api/v1/plans/{id}"].Responses["200"]), &start); err != nil {
+		t.Fatal(err)
+	}
+	for pattern, op := range edits {
+		t.Run(op.ID, func(t *testing.T) {
+			p, err := db.Create(ctx, start.Name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for p.Revision < start.Revision {
+				input := start
+				input.ID, input.Revision = p.ID, p.Revision
+				p, err = db.Save(ctx, input)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			method, path, _ := strings.Cut(pattern, " ")
+			path = strings.NewReplacer("{id}", p.ID, "{position}", "0").Replace(strings.TrimPrefix(path, base))
+			w := httptest.NewRecorder()
+			app.ServeHTTP(w, projectionRequest(ctx, method, path, example(op.RequestBody)))
+			var got, want any
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || json.Unmarshal(example(op.Responses["200"]), &want) != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("edit example returned %d %s, want %+v", w.Code, w.Body, want)
+			}
+		})
+	}
 }
