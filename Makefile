@@ -24,8 +24,9 @@ lint:
 security:
 	$(GOLANGCI_LINT) run --enable-only=gosec ./...
 
+RACE_RUNNER ?= go test
 test-race:
-	CGO_ENABLED=1 go test -race -count=1 -shuffle=on ./...
+	CGO_ENABLED=1 $(RACE_RUNNER) -race -count=1 -shuffle=on ./...
 
 build:
 	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -o dist/finplan-linux-$(ARCH) ./cmd/finplan

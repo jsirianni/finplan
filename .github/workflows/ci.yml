@@ -33,7 +33,16 @@ jobs:
           go fix ./...
           git diff --exit-code
       - run: make check
-      - run: make test-race
+      - name: Run shuffled race tests
+        run: make test-race
+        env:
+          RACE_RUNNER: go run gotest.tools/gotestsum@v1.13.0 --format standard-quiet --junitfile race.xml --
+      - name: Upload race test results
+        if: ${{ !cancelled() && hashFiles('race.xml') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-race-junit
+          path: race.xml
       - name: Fuzz annual cash conservation
         timeout-minutes: 3
         run: |

@@ -105,6 +105,10 @@ make browser               # build a native binary, install Playwright and test 
 
 On a fresh Ubuntu runner use `make browser PLAYWRIGHT_FLAGS=--with-deps` to install Chromium's system dependencies. The Makefile pins golangci-lint v2 and runs it through Go. Both `make check` and `make lint` use the explicit list in [the lint configuration](.golangci.yml), including Revive, gosec and vet. Run `make security` for gosec alone. Findings include the file and line and fail the Go checks job. Playwright and its dependencies are locked in `browser/package-lock.json`. The browser tests start a separate server on a free loopback port with a temporary database for each test. The browser suite also validates the embedded specification and its examples, loads the offline reference and tests the asset workflow. Go tests compare registered routes and authentication requirements with the specification. PostgreSQL CI runs the full application coverage check above with the race detector.
 
+The Go checks job uses gotestsum for a failure summary and uploads the
+`go-race-junit` artifact even when tests fail. The separate PostgreSQL job
+keeps the verbose migration checks and coverage report.
+
 To replay a race job failure, find the package on the `FAIL` line and its
 `-test.shuffle <seed>` line in the same output block. For example, run
 `CGO_ENABLED=1 go test -race -count=1 -shuffle=12345 ./internal/web`
