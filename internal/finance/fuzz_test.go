@@ -41,15 +41,20 @@ func FuzzPlanValidation(f *testing.F) {
 		person.Age, person.FIAge, person.RetirementAge = age, fi, retirement
 		person.FIIncome = income
 
-		// Disabling FI must ignore its fields while retaining the other age checks.
+		// Disabling FI relaxes the FI age constraint, but saved amounts must remain valid.
 		validAges := 18 <= age && age < life && life <= 120 && 18 <= retirement && retirement <= 120
-		validFI := 18 <= fi && fi < retirement && 0 <= income && income <= MaxMoney
-		if err := p.Validate(); (err == nil) != (validAges && validFI) {
+		amountInRange := 0 <= income && income <= MaxMoney
+		validFIAge := 18 <= fi && fi < retirement
+		if err := p.Validate(); (err == nil) != (validAges && amountInRange && validFIAge) {
 			t.Fatalf("unexpected validation result with FI enabled: %v", err)
 		}
 		p.FIEnabled = false
-		if err := p.Validate(); (err == nil) != validAges {
+		if err := p.Validate(); (err == nil) != (validAges && amountInRange) {
 			t.Fatalf("unexpected validation result with FI disabled: %v", err)
+		}
+		person.FIIncome, p.FISpending = 0, income
+		if err := p.Validate(); (err == nil) != (validAges && amountInRange) {
+			t.Fatalf("unexpected FI spending validation result with FI disabled: %v", err)
 		}
 	})
 }

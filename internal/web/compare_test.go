@@ -215,6 +215,7 @@ func testCompareScenarios(t *testing.T, db *storage.Store) {
 	first, second := savedScenario{p.ID, p.Revision}, savedScenario{q.ID, q.Revision}
 	cs := toolSession(t, db)
 	state := func() any {
+		ctx := t.Context()
 		owner := snapshotOwner(t, db)
 		history := map[string][]storage.RevisionDetail{}
 		for _, plan := range owner.list {

@@ -268,11 +268,11 @@ func TestRevisionByteLimit(t *testing.T) {
 
 func TestRestoreRaces(t *testing.T) {
 	withDatabases(t, func(t *testing.T, open func() *Store) {
-		ctx := t.Context()
 		first, second := open(), open()
 		_, secret := issueKey(t, second, 3600)
 		for _, race := range []string{"save", "edit", "restore"} {
 			t.Run(race, func(t *testing.T) {
+				ctx := t.Context()
 				base, err := first.Create(ctx, race)
 				check(t, err)
 				changed := base

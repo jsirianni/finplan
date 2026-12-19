@@ -78,7 +78,7 @@ func testTargetedEdits(t *testing.T, db *storage.Store, err error) {
 	edit := func(method, suffix string, request, result fields) {
 		t.Helper()
 		request["Revision"] = p.Revision
-		req := bearerRequest(t.Context(), method, base+path+suffix, key.Secret, request)
+		req := bearerRequest(ctx, method, base+path+suffix, key.Secret, request)
 		var got map[string]json.RawMessage
 		checkBearer(t, c.handler, req, 200, &got)
 		p.Revision++
@@ -95,7 +95,7 @@ func testTargetedEdits(t *testing.T, db *storage.Store, err error) {
 			t.Fatal("expected one attributable revision per edit", err)
 		}
 		// Replay with the original revision, even after removal changed the indices.
-		checkBearer(t, c.handler, bearerRequest(t.Context(), method, base+path+suffix, key.Secret, request), 409, nil)
+		checkBearer(t, c.handler, bearerRequest(ctx, method, base+path+suffix, key.Secret, request), 409, nil)
 		check()
 	}
 
