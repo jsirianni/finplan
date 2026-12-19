@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"finplan/internal/finance"
-	"finplan/internal/testutil"
 )
 
 func TestHostedBehindTLSProxy(t *testing.T) {
@@ -69,20 +68,24 @@ func TestHostedBehindTLSProxy(t *testing.T) {
 		}
 		return r
 	}
-	send := func(c *http.Client, r *http.Request, want int, result any) *http.Response {
+	send := func(c *http.Client, r *http.Request, want int, result any) http.Header {
 		t.Helper()
 		resp, err := c.Do(r)
 		if err != nil {
 			t.Fatal("request failed", r.URL.Path)
 		}
-		defer testutil.Close(t, resp.Body)
+		defer func() {
+			if err := resp.Body.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
 		if resp.StatusCode != want {
 			t.Fatalf("%s %s returned %d, want %d", r.Method, r.URL.Path, resp.StatusCode, want)
 		}
 		if result != nil && json.NewDecoder(resp.Body).Decode(result) != nil {
 			t.Fatal("invalid JSON", r.URL.Path)
 		}
-		return resp
+		return resp.Header
 	}
 
 	// The same Host and loopback peer are insufficient without the proxy's header.
@@ -93,14 +96,15 @@ func TestHostedBehindTLSProxy(t *testing.T) {
 	login.Header.Add(source, "192.0.2.1")
 	login.Header.Add(source, "192.0.2.2")
 	redirect := send(browser, login, 302, nil)
-	location, err := redirect.Location()
+	location, err := url.Parse(redirect.Get("Location"))
 	if err != nil || location.Scheme != "https" || location.Host != "id.example" || location.Path != "/login" || location.Query().Get("state") == "" {
 		t.Fatal("invalid provider redirect")
 	}
 	callback := request("GET", edge.URL+Callback+"?code=alice&state="+url.QueryEscape(location.Query().Get("state")), "")
 	callback.Header.Set("Sec-Fetch-Site", "cross-site")
 	callback.Header.Set("Origin", "https://id.example")
-	cookies := send(browser, callback, 200, nil).Cookies()
+	headers := send(browser, callback, 200, nil)
+	cookies := (&http.Response{Header: headers}).Cookies()
 	if len(cookies) != 1 || cookies[0].Name != "__Host-finplan-session" || !cookies[0].Secure ||
 		!cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteLaxMode || cookies[0].Path != "/" || cookies[0].Domain != "" {
 		t.Fatal("invalid secure session cookie")

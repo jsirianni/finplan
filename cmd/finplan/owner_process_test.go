@@ -98,7 +98,11 @@ func TestOwnerCLIWithLiveServer(t *testing.T) {
 		if err != nil {
 			t.Fatal("request failed", method, path)
 		}
-		defer testutil.Close(t, resp.Body)
+		defer func() {
+			if err := resp.Body.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
 		if resp.StatusCode != status {
 			t.Fatalf("%s %s returned %d, want %d", method, path, resp.StatusCode, status)
 		}
