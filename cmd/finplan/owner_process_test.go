@@ -128,7 +128,7 @@ func TestOwnerCLIWithLiveServer(t *testing.T) {
 	issue := func(c caller) caller {
 		t.Helper()
 		var key struct{ Secret string }
-		request(c, "POST", api+"api-keys", map[string]string{"Name": "CLI test"}, &key, 200)
+		request(c, "POST", api+"api-keys", map[string]any{"Name": "CLI test", "Grants": []string{"plans:read"}}, &key, 200)
 		if key.Secret == "" {
 			t.Fatal("no key issued")
 		}

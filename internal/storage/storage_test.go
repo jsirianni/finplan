@@ -395,3 +395,15 @@ func TestFullPlanRollback(t *testing.T) {
 		expectPlan(t, s, p)
 	})
 }
+
+func TestSQLitePathTraversal(t *testing.T) {
+	for _, path := range []string{"../plans.db", "safe/../plans.db", ".."} {
+		_, err := Open(path)
+		expect(t, err, ErrInvalid)
+	}
+	path := filepath.Join(t.TempDir(), "plans.db")
+	want := []string{path, path + "-journal", path + "-wal", path + "-shm", path + ".migrate.lock"}
+	if !reflect.DeepEqual(SQLiteFiles(path), want) {
+		t.Fatal("incomplete reserved file set")
+	}
+}

@@ -187,10 +187,17 @@ func (b stalledKeyReader) Read([]byte) (int, error) {
 func testKeyRefresh(t *testing.T, token, keys, verifier string, outage bool) {
 	const timeout = 250 * time.Millisecond
 	tr := &refreshTransport{token: token, stop: t.Context().Done()}
-	ctx := oidc.ClientContext(t.Context(), &http.Client{Transport: tr})
+	client := &http.Client{Transport: tr}
+	providerTimeout := timeout
+	if outage {
+		// An operator-supplied shorter client deadline must still win.
+		client.Timeout = timeout
+		providerTimeout = 2 * timeout
+	}
+	ctx := oidc.ClientContext(t.Context(), client)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	p, err := newGoogle(ctx, "client", "private", origin+Callback, timeout)
+	p, err := newGoogle(ctx, "client", "private", origin+Callback, providerTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}

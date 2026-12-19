@@ -38,6 +38,7 @@ func TestHostedPaginationOverHTTP(t *testing.T) {
 	type publicKey struct {
 		ID, Name, Masked string
 		CreatedAt        time.Time
+		Grants           []string
 	}
 	keys := make([]publicKey, 0, count)
 	var bearer string
@@ -49,12 +50,13 @@ func TestHostedPaginationOverHTTP(t *testing.T) {
 			}
 			plans = append(plans, storage.Summary{ID: p.ID, Name: p.Name, Revision: p.Revision})
 		}
-		meta, secret, err := owner.CreateAPIKey(ctx, "Same", func() error { return nil })
+		meta, secret, err := owner.CreateAPIKey(ctx, "Same", storage.PlansRead|storage.PlansDelete|storage.PreferencesWrite, func() error { return nil })
 		if err != nil {
 			t.Fatal(err)
 		}
 		keys = append(keys, publicKey{
 			ID: meta.ID, Name: "Same", CreatedAt: meta.CreatedAt,
+			Grants: []string{"plans:read", "plans:delete", "preferences:write"},
 			Masked: "fp_" + meta.ID[:min(8, len(meta.ID))] + "…",
 		})
 		bearer = secret

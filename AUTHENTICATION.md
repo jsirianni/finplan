@@ -59,17 +59,44 @@ The plan and key lists return up to 100 items. Request `?offset=100`, then `?off
 
 Use keys only with Google sign-in and an HTTPS `FINPLAN_SERVER_PUBLIC_URL`. The proxy must accept API traffic exclusively over TLS, preserve Host and Authorization, and keep the backend listener private. The configured origin determines transport policy. Finplan ignores forwarded headers. Exclude credentials and response bodies from proxy traces and logs.
 
-1. Sign in, open **… → API keys** and enter a name for one trusted tool. Select **Create key**. Each key has **full access to all your financial data**, including future plans, edits, deletions and preferences. There are no scopes or per-plan grants.
-2. Copy the secret into a secret manager before dismissing it. Finplan displays it once. Inject it into the tool's environment. Keep it out of URLs, command arguments, shell history, source files, prompts and logs. If you lose the key, revoke it and create a replacement.
-3. Select **Revoke** next to the matching name, masked prefix and creation date to block its next request. Other keys remain active. Keys survive sign-out and restart. Revoke an exposed key immediately. For routine rotation, create and test its replacement before revoking the old one.
+1. Sign in, open **… → API keys** and name the tool. **Analyze** starts with **Read plans** and **Run projections and estimate benefits**. Review what the key can do before selecting **Create key**. Permissions apply to every current and future plan you own. Each change requires an explicit choice.
+2. Copy the secret into a secret manager before dismissing it. Finplan displays it once and stores only its SHA-256 verifier alongside the metadata. Inject the secret into the tool's environment. Keep it out of URLs, command arguments, shell history, source files, prompts and logs.
+3. Review the grants, name, masked prefix and creation date in the same menu. Select **Revoke** to block the next request. Other keys remain active. Keys survive sign-out and restart. Revoke a lost or exposed key immediately. To rotate a key or change its permissions, create and test a replacement, switch the tool and revoke the old one. Suspending an owner revokes all their keys.
 
-Send one `Authorization: Bearer <api-key>` header on [v1 data requests](README.md#rest-api) for plans, preferences, projections and benefits. Omit browser cookies and `X-Finplan-View`. No Origin is required. Invalid, revoked or mixed credentials return 401. A valid key cannot start a login, access browser sessions or manage keys (403). Another owner's plan or key ID looks missing (404).
+### Choosing permissions
 
-Only a signed-in HTTPS browser session with the normal view and origin checks can use `/api/v1/api-keys`. GET lists `ID`, `Name`, `Masked` and `CreatedAt` (UTC). POST JSON `{"Name":"Import"}` with a 1–80 character name returns the metadata plus `Secret`. DELETE `/api/v1/api-keys/{id}` revokes the key. Use the public ID for deletion.
+Send one `Authorization: Bearer <api-key>` header on [v1 data requests](README.md#rest-api). Omit cookies and `X-Finplan-View`. Bearer requests do not require Origin. All grants in each row are required together. Routes below are relative to `/api/v1/`. HEAD follows GET.
+
+| Operation | Required grants | Effect |
+| --- | --- | --- |
+| GET `plans`, GET `plans/{id}` | `plans:read` | List names, IDs and revisions or read all saved inputs. |
+| POST `project`, GET `benefit` | `projections:run` | Calculate from submitted inputs only. |
+| PUT `plans/{id}` | `plans:write` | Replace all inputs at the supplied revision. Validation returns no projection and leaves selection unchanged. |
+| POST `plans` | `plans:write` + `preferences:write` | Create and select a new default plan. |
+| POST `plans/{id}/duplicate` | `plans:read` + `plans:write` + `preferences:write` | Read the source, return a copy and select it. |
+| DELETE `plans/{id}` | `plans:delete` + `preferences:write` | Permanently remove a plan. Deleting the active plan selects a fallback. Both grants apply even to inactive plans. |
+| GET `preferences` | `preferences:read` | Read the selected ID, theme and real terms setting. |
+| PUT `preferences` | `preferences:write` | Replace all three settings, including selection. |
+
+For a what-if analysis, use Analyze to list plans, fetch one by ID, change a copy in memory and POST it to `project?real=true`. Discard the copy afterward. A save would return 403. No grant implies another. In particular, saving can erase child inputs but cannot delete a plan. Allowing a tool to create, copy or delete plans also lets it change your display settings.
+
+An untrusted host or origin gets 403. Invalid, revoked, damaged or mixed credentials get 401. A valid key without all required permissions gets a generic 403 before input validation, calculation or resource lookup. Keys cannot start a login, use a browser session or manage keys. With sufficient rights, a well-formed request targeting another owner's plan gets the same 404 as a missing plan.
+
+### Managing keys over HTTPS
+
+Only a signed-in browser with the usual session, view and origin checks can use `/api/v1/api-keys`. POST a single UTF-8 JSON object with content type `application/json` and no query string. For example, this request grants Analyze access.
+
+```json
+{"Name":"Scenario review","Grants":["plans:read","projections:run"]}
+```
+
+Include exactly `Name` and `Grants` once each. Names must have 1–80 characters after trimming and no control characters. Supply one to six distinct grant strings exactly as shown above. Omitted or null fields, duplicate members or grants, unknown fields or grants, wrong case, extra whitespace in a grant, malformed JSON and wrong types return 400. An empty `Grants` array also returns 400. Rejected requests issue no secret and use no quota slot.
+
+GET returns up to 100 keys per page, newest first. Increase `offset` by 100 until a page has fewer than 100 items. Each entry contains `ID`, `Name`, `Masked`, `CreatedAt` (UTC) and `Grants` in canonical order. Only the POST response also contains `Secret`. A damaged key has `InvalidPermissions: true` and empty grants. Revoke it using DELETE `/api/v1/api-keys/{id}` with its public ID.
 
 ### Add an asset from Node.js
 
-From the repository root with Node 24 or later, inject `FINPLAN_API_KEY` from your secret manager for this shell. Set `FINPLAN_SERVER_PUBLIC_URL` to the exact HTTPS origin. Leave `FINPLAN_PLAN_ID` unset for the first run. The [example](scripts/add-asset.mjs) lists plan IDs and names. Choose a disposable plan for the second run, which adds a real $100 cash asset named **Example cash**.
+Use just `plans:read` and `plans:write` for this example. From the repository root with Node 24 or later, inject `FINPLAN_API_KEY` from your secret manager for this shell. Set `FINPLAN_SERVER_PUBLIC_URL` to the exact HTTPS origin. Leave `FINPLAN_PLAN_ID` unset for the first run. The [example](scripts/add-asset.mjs) lists plan IDs and names. Choose a disposable plan for the second run, which adds a real $100 cash asset named **Example cash**.
 
 ```sh
 export FINPLAN_SERVER_PUBLIC_URL=https://plans.example.com
@@ -98,7 +125,7 @@ To restore access, run `finplan owner enable "$GOOGLE_SUBJECT"` and confirm Goog
 
 ## Development data
 
-Databases created before the [Goose migration cutover](DATABASE.md#initialization-and-upgrades) require a fresh SQLite file or an empty PostgreSQL schema. Keep any backup separate. Finplan does not import old plans, accounts or keys. Local mode has its own separate owner in the same database.
+When switching to scoped keys, [start with a fresh SQLite file or empty PostgreSQL schema](DATABASE.md#initialization-and-upgrades). Earlier development databases can already have Goose version 1 without the grants column. Goose will skip the edited initial schema. Sign in, issue a new key with explicit grants for each tool and replace the secret in its secret manager. Finplan does not import old plans, accounts or keys. Local mode has its own separate owner in the same database.
 
 The database stores a stable internal user ID for each provider, issuer and subject combination. Email is used only as a display label. Every new user receives an independent Baseline, selected plan, theme and dollar display mode.
 

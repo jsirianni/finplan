@@ -47,12 +47,12 @@ func TestConcurrentOwnerLimits(t *testing.T) {
 		authorize := func() error { return nil }
 		issue := func(owner *Store) func() (string, error) {
 			return func() (string, error) {
-				_, secret, err := owner.CreateAPIKey(ctx, "Integration", authorize)
+				_, secret, err := owner.CreateAPIKey(ctx, "Integration", PlansRead|PlansWrite|PreferencesWrite, authorize)
 				return secret, err
 			}
 		}
 		secret := raceForSlot(t, ErrKeyLimit, issue(alice), issue(again))
-		bearer, err := other.ForAPIKey(ctx, secret)
+		bearer, _, err := other.ForAPIKey(ctx, secret)
 		check(t, err)
 		baseline := prefs(t, alice).Selected
 		winner := raceForSlot(t, ErrPlanLimit, func() (string, error) {
@@ -103,7 +103,7 @@ func TestLoweredOwnerLimits(t *testing.T) {
 		for range 2 {
 			_, err = owner.Create(ctx, "Existing")
 			check(t, err)
-			_, _, err = owner.CreateAPIKey(ctx, "Existing", authorize)
+			_, _, err = owner.CreateAPIKey(ctx, "Existing", PlansRead, authorize)
 			check(t, err)
 		}
 		owner, err = db.WithLimits(Limits{Plans: 2, Keys: 1}).ForIdentity(ctx, "test", "issuer", "alice")
@@ -118,14 +118,28 @@ func TestLoweredOwnerLimits(t *testing.T) {
 		for i := range 2 {
 			_, err = owner.Create(ctx, "Blocked")
 			expect(t, err, ErrPlanLimit)
-			_, _, err = owner.CreateAPIKey(ctx, "Blocked", authorize)
+			_, _, err = owner.CreateAPIKey(ctx, "Blocked", PlansRead, authorize)
 			expect(t, err, ErrKeyLimit)
 			check(t, owner.Delete(ctx, plans[i].ID))
 			check(t, owner.RevokeAPIKey(ctx, keys[i].ID))
 		}
 		_, err = owner.Create(ctx, "Available again")
 		check(t, err)
-		_, _, err = owner.CreateAPIKey(ctx, "Available again", authorize)
+		_, _, err = owner.CreateAPIKey(ctx, "Available again", PlansRead, authorize)
 		check(t, err)
 	})
+}
+
+func TestUnavailablePlanQuota(t *testing.T) {
+	db := mustOpen(t, ":memory:")
+	alice, err := db.ForIdentity(t.Context(), "test", "issuer", "alice")
+	check(t, err)
+	before := prefs(t, alice)
+	runSQL(t, db.db, "ALTER TABLE plans RENAME TO unavailable")
+	if _, err := alice.Create(t.Context(), "Blocked"); err == nil || err == ErrPlanLimit {
+		t.Fatal("missing plan quota query failure")
+	}
+	if prefs(t, alice) != before {
+		t.Fatal("changed selection on quota failure")
+	}
 }

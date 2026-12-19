@@ -18,7 +18,7 @@ The database path defaults to `%APPDATA%\finplan\finplan.db` on Windows and `$XD
 
 For an external PostgreSQL server, see [Database setup and integration testing](DATABASE.md). Set `FINPLAN_DATABASE_DRIVER=postgres` and `FINPLAN_DATABASE_URL` together. In the release image, also clear the inherited SQLite path with `-e FINPLAN_DATABASE_PATH=`. SQLite remains the default.
 
-**Breaking change for development databases.** This version starts a new [Goose migration history](DATABASE.md#initialization-and-upgrades). Keep a backup and select a new SQLite path or empty PostgreSQL schema if your database predates Goose. There is no import from the previous schema.
+**Development database reset.** Scoped keys require a [fresh SQLite file or empty PostgreSQL schema](DATABASE.md#initialization-and-upgrades). An earlier development database may already be at Goose version 1 without the grants column. Goose skips that version on restart. Sign in and issue new [API keys](AUTHENTICATION.md#api-keys) with explicit permissions.
 
 **Privacy.** SQLite stores inputs unencrypted. Use a private folder on a trusted computer. The server defaults to IPv4 loopback and checks host and origin. Local mode has no login, so other local processes and users on the computer could access the data while it runs. See [environment configuration and safe container deployment](CONFIGURATION.md) before changing the listener or using a proxy.
 
@@ -37,7 +37,7 @@ For [rotating file logs](CONFIGURATION.md#server-logging), set `logging.output` 
 
 With Finplan running, open the [Swagger UI reference](http://127.0.0.1:8080/docs/) or fetch the [OpenAPI 3.1 document](http://127.0.0.1:8080/openapi.json). Use the running server origin followed by `/docs/` or `/openapi.json` if the port or host differs. Paste the address directly into the browser if a cross-site link returns 403. Both are public in local and hosted modes. Fetch them without credentials. The read-only reference loads the same JSON and all assets from the binary, including when offline.
 
-For automation on a hosted HTTPS deployment, create a [personal API key](AUTHENTICATION.md#api-keys). Follow the [Node.js walkthrough](AUTHENTICATION.md#add-an-asset-from-nodejs) to run [the example client](scripts/add-asset.mjs) against a disposable plan. It discovers the operations by ID, fetches the current plan, appends a $100 cash asset, saves the complete snapshot and checks that all other inputs survived. On HTTP 409, review the latest revision and reapply only changes that are still needed.
+For automation on a hosted HTTPS deployment, create a [scoped API key](AUTHENTICATION.md#api-keys). The default **Analyze** preset reads plans and runs calculations without editing saved data. For the asset example, select only `plans:read` and `plans:write`. Follow the [Node.js walkthrough](AUTHENTICATION.md#add-an-asset-from-nodejs) to run [the example client](scripts/add-asset.mjs) against a disposable plan. It discovers the operations by ID, fetches the current plan, appends a $100 cash asset, saves the complete snapshot and checks that all other inputs survived. On HTTP 409, review the latest revision and reapply only changes that are still needed.
 
 ### Updating the API reference
 

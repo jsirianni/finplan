@@ -1,0 +1,96 @@
+package web
+
+import (
+	"net/http"
+	"time"
+
+	"finplan/internal/storage"
+)
+
+// The wire order is stable even when the caller supplied a different order.
+var grantNames = []struct {
+	name string
+	bit  storage.GrantSet
+}{
+	{"plans:read", storage.PlansRead},
+	{"projections:run", storage.ProjectionsRun},
+	{"plans:write", storage.PlansWrite},
+	{"plans:delete", storage.PlansDelete},
+	{"preferences:read", storage.PreferencesRead},
+	{"preferences:write", storage.PreferencesWrite},
+}
+
+func parseGrants(names []string) (storage.GrantSet, error) {
+	if len(names) == 0 || len(names) > len(grantNames) {
+		return 0, storage.ErrInvalid
+	}
+	var grants storage.GrantSet
+	for _, name := range names {
+		var bit storage.GrantSet
+		for _, grant := range grantNames {
+			if grant.name == name {
+				bit = grant.bit
+				break
+			}
+		}
+		if bit == 0 || grants&bit != 0 {
+			return 0, storage.ErrInvalid
+		}
+		grants |= bit
+	}
+	return grants, nil
+}
+
+type keyMetadata struct {
+	ID, Name, Masked   string
+	CreatedAt          time.Time
+	Grants             []string
+	InvalidPermissions bool `json:",omitempty"`
+}
+
+func publicKey(key storage.APIKey) keyMetadata {
+	names := []string{}
+	for _, grant := range grantNames {
+		if key.Grants&grant.bit != 0 {
+			names = append(names, grant.name)
+		}
+	}
+	return keyMetadata{key.ID, key.Name, key.Masked, key.CreatedAt, names, key.InvalidPermissions}
+}
+
+// Match registrations, not request paths. Create and duplicate select the
+// new plan. Delete may select a fallback. Checking selection first would
+// disclose state and race concurrent changes.
+var bearerPolicy = map[string]storage.GrantSet{
+	"GET " + base + "plans":                 storage.PlansRead,
+	"GET " + base + "plans/{id}":            storage.PlansRead,
+	"POST " + base + "plans":                storage.PlansWrite | storage.PreferencesWrite,
+	"POST " + base + "plans/{id}/duplicate": storage.PlansRead | storage.PlansWrite | storage.PreferencesWrite,
+	"PUT " + base + "plans/{id}":            storage.PlansWrite,
+	"DELETE " + base + "plans/{id}":         storage.PlansDelete | storage.PreferencesWrite,
+	"GET " + base + "preferences":           storage.PreferencesRead,
+	"PUT " + base + "preferences":           storage.PreferencesWrite,
+	"GET " + base + "benefit":               storage.ProjectionsRun,
+	"POST " + base + "project":              storage.ProjectionsRun,
+}
+
+type bearerRoutes struct {
+	mux    routeRegistrar
+	grants storage.GrantSet
+}
+
+// Wrap the entire handler, including body decoding and projection admission.
+// ServeMux also sends HEAD requests through the corresponding GET wrapper.
+func (b bearerRoutes) HandleFunc(pattern string, next func(http.ResponseWriter, *http.Request)) {
+	b.mux.HandleFunc(pattern, authorizeKey(b.grants, bearerPolicy[pattern], next))
+}
+
+func authorizeKey(have, need storage.GrantSet, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !need.Valid() || !have.Valid() || have&need != need {
+			http.Error(w, "insufficient API key permissions", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
+}

@@ -65,7 +65,7 @@ The database connection does not change HTTP access. Both drivers support [local
 
 ## Initialization and upgrades
 
-**Pre-GA cutover.** This release replaces the previous migration history. For a pre-Goose installation, stop Finplan, preserve the old database and choose a new SQLite file with `--database-path` or an empty PostgreSQL schema with `search_path`. Finplan never converts or clears old tables. Conflicting tables prevent startup. To inspect old data, use the previous binary with a separate copy. Switching drivers does not transfer data.
+**Pre-GA development.** Start with a fresh SQLite file or empty PostgreSQL schema for scoped API keys. For a disposable SQLite database, stop the server and choose a new filename with `--database-path`. For PostgreSQL, create an empty schema owned by the test role and point `search_path` at it. Earlier builds may have already applied Goose version 1 without the grants column. Goose skips applied versions. Sign in and issue new keys with explicit grants. Finplan never clears existing data automatically.
 
 The server and owner commands use the same embedded Goose migrations. Goose records applied versions in `goose_db_version` in the selected database or schema. No external migration command is required. Finplan takes a lock before reading the version and holds it through migrations and local owner initialization, even when no changes are pending. A waiting instance checks the version after acquiring the lock. Finplan refuses a newer schema and never falls back to another database driver.
 
@@ -78,13 +78,13 @@ Each forward migration commits independently. Finplan then creates the local own
 
 Back up the database before upgrading. If a migration fails, its changes roll back and previously committed versions remain. Fix the conflict or permissions and restart. If initial owner creation fails, restart after correcting the cause to retry that transaction. Startup stops before serving requests on either failure.
 
-For rollback, stop all instances and restore the pre-upgrade backup with the matching binary. Finplan does not run down migrations. Review [owner suspensions](AUTHENTICATION.md#suspend-or-restore-a-hosted-owner) and revoked API keys before reopening access. A backup can restore access that was revoked later. Both drivers store only a SHA-256 verifier of each random key, its ID, owner, name and creation time.
+For rollback, stop all instances and restore the pre-upgrade backup with the matching binary. Finplan does not run down migrations. Review [owner suspensions](AUTHENTICATION.md#suspend-or-restore-a-hosted-owner) and revoked API keys before reopening access. A backup can restore access that was revoked later. Both drivers store only a SHA-256 verifier of each random key, its ID, owner, name, creation time and an integer grant mask in `api_keys.grant_code`. The six permission bits are stored directly. Analyze has mask 3. The database requires an integer from 1 through 63. Authentication rejects invalid masks and the owner can still revoke a damaged key.
 
 ### Adding a migration
 
-Add the next sequential SQL file in `internal/storage/migrations`, for example `00002_add_feature.sql`. Start it with `-- +goose Up` and terminate each statement with a semicolon. Use transactional SQL supported by both SQLite and PostgreSQL. The binary embeds these files at build time. Keep dynamic application defaults out of historical migrations.
+After the `v1.0.0` release, add the next sequential SQL file in `internal/storage/migrations`, for example `00002_add_feature.sql`. Start it with `-- +goose Up` and terminate each statement with a semicolon. Use transactional SQL supported by both SQLite and PostgreSQL. The binary embeds these files at build time. Keep dynamic application defaults out of historical migrations.
 
-Test a fresh installation and an upgrade from a populated prior version on both engines. Verify data, constraints and idempotent restarts. Use the test-only migration filesystem to exercise failures and retries. Follow the [compatibility policy](AGENTS.md) for any break. From GA onward, preserve all released migrations unchanged.
+For every post-GA schema change, test a fresh installation and an upgrade from a populated prior version on both engines. Verify data, constraints and idempotent restarts. Use the test-only migration filesystem to exercise failures and retries. Preserve all released migrations unchanged under the [compatibility policy](AGENTS.md).
 
 ## Integration tests
 

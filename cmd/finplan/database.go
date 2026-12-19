@@ -27,11 +27,16 @@ func openPostgres(raw string) (*storage.Store, string, error) {
 
 func openSQLite(path string) (*storage.Store, string, error) {
 	store, err := storage.Open(path)
-	if errors.Is(err, storage.ErrSQLitePermissions) {
-		return nil, "", storage.ErrSQLitePermissions
-	}
 	if err != nil {
-		return nil, "", errors.New("cannot open SQLite database, check FINPLAN_DATABASE_PATH, schema version and permissions")
+		return nil, "", sqliteOpenError(err)
 	}
 	return store, "SQLite", nil
+}
+
+// Report actionable permissions advice without exposing paths from the driver.
+func sqliteOpenError(err error) error {
+	if errors.Is(err, storage.ErrSQLitePermissions) {
+		return storage.ErrSQLitePermissions
+	}
+	return errors.New("cannot open SQLite database, check FINPLAN_DATABASE_PATH, schema version and permissions")
 }

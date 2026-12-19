@@ -105,10 +105,24 @@
     <h2 id="keys-title">API keys</h2>
     <button id="close-keys" class="icon" aria-label="Close API keys"><span data-icon="close"></span></button>
   </div>
-  <p>Each key grants <strong>full access to your financial data</strong>, including permission to edit and delete plans. Use a separate key for each trusted tool.</p>
-  <form id="key-form" class="row">
-    <label>Key name<input id="key-name" required maxlength="80" placeholder="Spreadsheet import" autocomplete="off"></label>
-    <button class="primary">Create key</button>
+  <p>Use a separate key for each tool. Permissions apply to all your current and future plans.</p>
+  <form id="key-form">
+    <label>Key name<input id="key-name" required maxlength="80" placeholder="Scenario review" autocomplete="off"></label>
+    <fieldset>
+      <legend>Permissions</legend>
+      <label><input type="checkbox" name="grant" value="plans:read" checked>Read plans</label>
+      <label><input type="checkbox" name="grant" value="projections:run" checked>Run projections and estimate benefits</label>
+      <label><input type="checkbox" name="grant" value="preferences:read">Read preferences</label>
+      <strong>Allow changes</strong>
+      <label><input type="checkbox" name="grant" value="plans:write">Write plans</label>
+      <label><input type="checkbox" name="grant" value="plans:delete">Delete plans permanently</label>
+      <label><input type="checkbox" name="grant" value="preferences:write">Change selection, theme and real terms</label>
+    </fieldset>
+    <div id="key-access" aria-live="polite"></div>
+    <div class="row">
+      <button type="button" id="key-analyze">Reset to Analyze</button>
+      <button id="create-key" class="primary" disabled>Create key</button>
+    </div>
   </form>
   <div id="disclosure" hidden>
     <strong>Save this key now</strong>

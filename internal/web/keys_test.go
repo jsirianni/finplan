@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -15,15 +16,32 @@ import (
 	"finplan/internal/storage"
 )
 
+var allGrantNames = []string{"plans:read", "projections:run", "plans:write", "plans:delete", "preferences:read", "preferences:write"}
+
+type listedKey struct {
+	ID, Name, Masked   string
+	CreatedAt          time.Time
+	Grants             []string
+	InvalidPermissions bool
+}
+
 type issuedKey struct {
-	storage.APIKey
+	listedKey
 	Secret string
 }
 
 func issue(t *testing.T, c client, name string) issuedKey {
 	t.Helper()
+	return issueWith(t, c, name, allGrantNames)
+}
+
+func issueWith(t *testing.T, c client, name string, grants []string) issuedKey {
+	t.Helper()
 	var key issuedKey
-	c.api("POST", "api-keys", map[string]string{"Name": name}, 200, &key)
+	c.api("POST", "api-keys", map[string]any{"Name": name, "Grants": grants}, 200, &key)
+	if key.Grants == nil || !slices.Equal(key.Grants, grants) || key.InvalidPermissions {
+		t.Fatal("incorrect grants on issued key")
+	}
 	if key.Name != name || key.ID == "" || key.CreatedAt.IsZero() || len(key.Secret) < 43 || key.Secret == key.Masked {
 		t.Fatal("invalid key creation response")
 	}
@@ -40,7 +58,7 @@ func bearerRequest(method, path, secret string, payload any) *http.Request {
 	return r
 }
 
-func checkBearer(t *testing.T, handler http.Handler, r *http.Request, status int, result any) {
+func checkBearer(t *testing.T, handler http.Handler, r *http.Request, status int, result any) *httptest.ResponseRecorder {
 	t.Helper()
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, r)
@@ -55,6 +73,7 @@ func checkBearer(t *testing.T, handler http.Handler, r *http.Request, status int
 			t.Fatal(err)
 		}
 	}
+	return w
 }
 
 func TestAPIKeyAccess(t *testing.T) {
@@ -65,13 +84,14 @@ func TestAPIKeyAccess(t *testing.T) {
 	second := issue(t, alice, "Agent")
 	other := issue(t, bob, "Other")
 	list := alice.request("GET", base+"api-keys", nil, 200)
-	var metadata []storage.APIKey
+	var metadata []listedKey
 	if json.Unmarshal(list.Body.Bytes(), &metadata) != nil || len(metadata) != 2 ||
 		strings.Contains(list.Body.String(), "Secret") || strings.Contains(list.Body.String(), first.Secret) ||
 		strings.Contains(list.Body.String(), second.Secret) || strings.Contains(list.Body.String(), other.ID) {
 		t.Fatal("key listing exposed private data or hid a key")
 	}
-	if !slices.Contains(metadata, first.APIKey) || !slices.Contains(metadata, second.APIKey) {
+	if !slices.ContainsFunc(metadata, func(m listedKey) bool { return reflect.DeepEqual(m, first.listedKey) }) ||
+		!slices.ContainsFunc(metadata, func(m listedKey) bool { return reflect.DeepEqual(m, second.listedKey) }) {
 		t.Fatal("wrong metadata")
 	}
 	foreign := bob.request("DELETE", base+"api-keys/"+first.ID, nil, 404)
@@ -135,7 +155,7 @@ func TestAPIKeyBoundaries(t *testing.T) {
 	anon.request("GET", path, nil, 401)
 	anon.request("POST", path, nil, 401)
 	for _, name := range []string{" ", strings.Repeat("x", 81), "bad\nname"} {
-		alice.api("POST", "api-keys", map[string]string{"Name": name}, 400, nil)
+		alice.api("POST", "api-keys", map[string]any{"Name": name, "Grants": allGrantNames}, 400, nil)
 	}
 	key := issue(t, alice, "Trusted")
 	stale := alice
@@ -223,7 +243,7 @@ func TestPendingKeyCreation(t *testing.T) {
 					now = now.Add(h.ttl - time.Minute)
 				}
 			})
-			r := httptest.NewRequest("POST", origin+base+"api-keys", pendingKeyBody{strings.NewReader(`{"Name":"Pending"}`), interrupt})
+			r := httptest.NewRequest("POST", origin+base+"api-keys", pendingKeyBody{strings.NewReader(`{"Name":"Pending","Grants":["plans:read"]}`), interrupt})
 			r.AddCookie(alice.cookie)
 			r.Header.Set("Origin", origin)
 			r.Header.Set("X-Finplan-View", alice.view)
@@ -234,9 +254,9 @@ func TestPendingKeyCreation(t *testing.T) {
 				t.Fatal("expected rejection without a secret", w.Code)
 			}
 			alice.api("GET", "session", nil, 401, nil)
-			var keys []storage.APIKey
+			var keys []listedKey
 			other.api("GET", "api-keys", nil, 200, &keys)
-			if len(keys) != 1 || keys[0] != existing.APIKey {
+			if len(keys) != 1 || !reflect.DeepEqual(keys[0], existing.listedKey) {
 				t.Fatal(keys)
 			}
 			checkBearer(t, anon.handler, bearerRequest("GET", base+"plans", existing.Secret, nil), 200, nil)

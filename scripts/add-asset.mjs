@@ -1,3 +1,4 @@
+// Use plans:read to list, fetch and verify, plus plans:write to save.
 // Node 24+. Set FINPLAN_SERVER_PUBLIC_URL and FINPLAN_API_KEY. Leave FINPLAN_PLAN_ID
 // unset to list choices, then choose a disposable plan for this example.
 import { isDeepStrictEqual } from 'node:util'
