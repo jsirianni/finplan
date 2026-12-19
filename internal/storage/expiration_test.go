@@ -22,6 +22,7 @@ func TestObservedExpiration(t *testing.T) {
 		}
 		for _, source := range []string{"lookup", "cleanup"} {
 			t.Run(source, func(t *testing.T) {
+				ctx := t.Context()
 				db := open()
 				key, secret := issueKey(t, login(at(db, start), source), 900)
 				early := key.ExpiresAt.Add(-time.Millisecond)

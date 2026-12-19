@@ -31,7 +31,7 @@ func TestInitialRolloverFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := config.Config{Logging: config.Logging{Output: "file", Path: path, MaxSizeMB: 1}}
-	err := withServerLogs(c, newLogs(io.Discard, io.Discard), func(runtimeLogs) error {
+	err := withServerLogs(t.Context(), c, newLogs(io.Discard, io.Discard), func(runtimeLogs) error {
 		t.Fatal("server started without a writable log")
 		return nil
 	})

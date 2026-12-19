@@ -4,6 +4,7 @@ linters:
   default: none
   enable:
     - noctx
+    - contextcheck
     - gosec
     - govet
     - revive

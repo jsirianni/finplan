@@ -15,7 +15,7 @@ import (
 	"gopkg.in/natefinch/lumberjack.v2"
 )
 
-func withServerLogs(c config.Config, console runtimeLogs, start func(runtimeLogs) error) error {
+func withServerLogs(ctx context.Context, c config.Config, console runtimeLogs, start func(runtimeLogs) error) error {
 	if c.Logging.Output == "stdio" {
 		console.out.Info("starting")
 		return start(console)
@@ -30,7 +30,7 @@ func withServerLogs(c config.Config, console runtimeLogs, start func(runtimeLogs
 	// Call the handler directly for the first event. Lumberjack can still
 	// fail here, for instance when an existing log requires immediate rotation.
 	record := slog.NewRecord(time.Now(), slog.LevelInfo, "starting", 0)
-	if err := logs.out.Handler().Handle(context.Background(), record); err != nil {
+	if err := logs.out.Handler().Handle(ctx, record); err != nil {
 		return errors.New("cannot write first server log record")
 	}
 	return start(logs)

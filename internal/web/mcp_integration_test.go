@@ -161,6 +161,7 @@ func TestMCPSpendingWorkflow(t *testing.T) {
 	client := oauth2.NewClient(ctx, oauth2.StaticTokenSource(token))
 	for _, version := range []string{"2026-07-28", "2025-11-25"} {
 		t.Run(version, func(t *testing.T) {
+			ctx := t.Context()
 			cl := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 			session, err := cl.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: srv.URL + mcpPath, HTTPClient: client, DisableStandaloneSSE: true, MaxRetries: -1}, &mcp.ClientSessionOptions{ProtocolVersion: version})
 			if err != nil {

@@ -146,7 +146,8 @@ func (h *hosted) dispatch(w http.ResponseWriter, r *http.Request, next http.Hand
 	if d, ok := r.Context().Deadline(); ok && r.Context().Err() == nil && d.Before(deadline) {
 		deadline = d
 	}
-	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	// Record completed operations even if the client disconnected.
+	ctx, cancel := context.WithDeadline(context.WithoutCancel(r.Context()), deadline)
 	defer cancel()
 	if key != nil && response.matched && !response.settled {
 		m.failure(key.RecordAPIKeyUse(ctx, response.op, response.status))

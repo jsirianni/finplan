@@ -100,7 +100,7 @@ func mcpAuthorize(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		// The legacy SDK session can outlive the HTTP request. Use the original
 		// context for storage and calculations on both protocol revisions.
-		result, err := next(state.ctx, method, req)
+		result, err := next(state.ctx, method, req) //nolint:contextcheck // state.ctx carries the original HTTP request cancellation.
 		if err == nil {
 			out := result.(*mcp.CallToolResult)
 			if !out.IsError {
@@ -166,10 +166,12 @@ func (h *hosted) handleMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
 	r.Header.Del("Authorization")
-	state := &mcpRequest{ctx: withMCPOwner(r.Context(), owner), grant: grant}
-	h.dispatchMCP(w, r.WithContext(context.WithValue(state.ctx, mcpRequestKey{}, state)), state)
+	requestCtx := withMCPOwner(r.Context(), owner)
+	state := &mcpRequest{ctx: requestCtx, grant: grant}
+	h.dispatchMCP(w, r.WithContext(context.WithValue(requestCtx, mcpRequestKey{}, state)), state)
 	if state.outcome != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		// Keep the bounded audit write alive after client disconnect.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 500*time.Millisecond)
 		defer cancel()
 		h.maintenance.failure(owner.RecordMCPUse(ctx, grant.ID, state.tool, state.outcome))
 		h.sweepActivity(ctx)

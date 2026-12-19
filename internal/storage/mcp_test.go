@@ -12,17 +12,27 @@ const testResource = "https://plans.example.test/mcp"
 
 func mcpOwner(t *testing.T, db *Store, subject string) *Store {
 	t.Helper()
-	owner, err := db.ForIdentity(t.Context(), "test", "issuer", subject)
+	return mcpOwnerContext(t.Context(), t, db, subject)
+}
+
+func mcpOwnerContext(ctx context.Context, t *testing.T, db *Store, subject string) *Store {
+	t.Helper()
+	owner, err := db.ForIdentity(ctx, "test", "issuer", subject)
 	check(t, err)
 	return owner
 }
 
 func connectMCP(t *testing.T, owner *Store, client string, scopes GrantSet) MCPTokens {
 	t.Helper()
+	return connectMCPContext(t.Context(), t, owner, client, scopes)
+}
+
+func connectMCPContext(ctx context.Context, t *testing.T, owner *Store, client string, scopes GrantSet) MCPTokens {
+	t.Helper()
 	now := time.UnixMilli(owner.millis())
-	expectedVersion, err := owner.MCPConsentVersion(t.Context(), client)
+	expectedVersion, err := owner.MCPConsentVersion(ctx, client)
 	check(t, err)
-	tokens, err := owner.GrantMCP(t.Context(), client, scopes, now, now.Add(time.Hour), testResource, expectedVersion)
+	tokens, err := owner.GrantMCP(ctx, client, scopes, now, now.Add(time.Hour), testResource, expectedVersion)
 	check(t, err)
 	if tokens.Access == "" || tokens.Refresh == "" || tokens.Access == tokens.Refresh || tokens.Grants != scopes {
 		t.Fatal("missing or incorrect tokens")
@@ -42,9 +52,14 @@ func admitMCP(t *testing.T, db *Store, access string) (*Store, MCPGrant) {
 
 func rejectMCP(t *testing.T, db *Store, tokens MCPTokens, client string) {
 	t.Helper()
-	s, _, err := db.AuthenticateMCP(t.Context(), tokens.Access, testResource)
+	rejectMCPContext(t.Context(), t, db, tokens, client)
+}
+
+func rejectMCPContext(ctx context.Context, t *testing.T, db *Store, tokens MCPTokens, client string) {
+	t.Helper()
+	s, _, err := db.AuthenticateMCP(ctx, tokens.Access, testResource)
 	expect(t, err, ErrAccessRevoked)
-	refreshed, err := db.RefreshMCP(t.Context(), client, tokens.Refresh, testResource)
+	refreshed, err := db.RefreshMCP(ctx, client, tokens.Refresh, testResource)
 	expect(t, err, ErrAccessRevoked)
 	if s != nil || refreshed != (MCPTokens{}) {
 		t.Fatal("invalid credential authorized")
