@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -378,10 +379,10 @@ func TestMCPToolDeadline(t *testing.T) {
 	owner, _ := mcpToken(t, h, "alice", analysisGrants)
 	ctx, cancel := context.WithDeadline(t.Context(), time.Unix(0, 1))
 	defer cancel()
-	if _, err := runMCPProjection(ctx, owner, mcpProjectionInput{PlanID: "unused", Revision: 1}); err != context.DeadlineExceeded {
+	if _, err := runMCPProjection(ctx, owner, mcpProjectionInput{PlanID: "unused", Revision: 1}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("deadline lost")
 	}
-	if _, err := finance.ProjectContext(ctx, finance.Default(2030)); err != context.DeadlineExceeded {
+	if _, err := finance.ProjectContext(ctx, finance.Default(2030)); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("calculation ignored deadline")
 	}
 }

@@ -144,7 +144,7 @@ func dataRoutes(mux routeRegistrar, store PlanStore) {
 			return nil, fmt.Errorf("%w: plan ID mismatch", storage.ErrInvalid)
 		}
 		if _, err := finance.ProjectContext(r.Context(), p); err != nil {
-			return nil, fmt.Errorf("%w: %v", storage.ErrInvalid, err)
+			return nil, fmt.Errorf("%w: %s", storage.ErrInvalid, err.Error())
 		}
 		return store.Save(r.Context(), p)
 	})))
@@ -244,7 +244,7 @@ func body[T any](fn func(*http.Request, T) (any, error)) http.HandlerFunc {
 func project(r *http.Request, p finance.Plan) (any, error) {
 	out, err := calculateProjection(r.Context(), p, r.URL.Query().Get("real") == "true")
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", storage.ErrInvalid, err)
+		return nil, fmt.Errorf("%w: %s", storage.ErrInvalid, err.Error())
 	}
 	return out, nil
 }

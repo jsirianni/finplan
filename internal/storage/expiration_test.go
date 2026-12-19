@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -87,7 +88,7 @@ func TestFailedExpiryRetirement(t *testing.T) {
 		runSQL(t, db.db, "ALTER TABLE api_keys ADD COLUMN block_retirement INTEGER CHECK (verifier IS NOT NULL)")
 		expired := db.WithKeyClock(func() time.Time { return key.ExpiresAt })
 		_, _, err := expired.ForAPIKey(ctx, "unknown")
-		if err != ErrAPIKeyNotFound {
+		if !errors.Is(err, ErrAPIKeyNotFound) {
 			t.Fatal("unexpected lookup error for unknown key")
 		}
 		scoped, grants, err := expired.ForAPIKey(ctx, secret)

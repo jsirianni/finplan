@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -163,10 +164,10 @@ func TestOwnerCommand(t *testing.T) {
 	if command("suspend", "unknown") == nil || command("remove", "subject") == nil {
 		t.Fatal("invalid operation")
 	}
-	if command("suspend", "subject") != nil || owner.CheckAccess(ctx) != storage.ErrAccessRevoked {
+	if command("suspend", "subject") != nil || !errors.Is(owner.CheckAccess(ctx), storage.ErrAccessRevoked) {
 		t.Fatal("suspension failed")
 	}
-	if command("enable", "subject") != nil || owner.CheckAccess(ctx) != storage.ErrAccessRevoked {
+	if command("enable", "subject") != nil || !errors.Is(owner.CheckAccess(ctx), storage.ErrAccessRevoked) {
 		t.Fatal("old session restored")
 	}
 	if _, err = db.ForIdentity(ctx, "google", "https://accounts.google.com", "subject"); err != nil {
@@ -193,7 +194,7 @@ func TestOwnerSourcesAndFailures(t *testing.T) {
 	command := func(ctx context.Context, args ...string) error {
 		return run(ctx, args, io.Discard, io.Discard, nil)
 	}
-	if err := command(t.Context(), "--config", file, "owner", "suspend", "subject"); err != nil || owner.CheckAccess(t.Context()) != storage.ErrAccessRevoked {
+	if err := command(t.Context(), "--config", file, "owner", "suspend", "subject"); err != nil || !errors.Is(owner.CheckAccess(t.Context()), storage.ErrAccessRevoked) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{
@@ -225,7 +226,7 @@ func TestInvalidSQLiteFile(t *testing.T) {
 
 func TestSQLiteOpenErrorRedaction(t *testing.T) {
 	err := fmt.Errorf("private/database.db: %w", storage.ErrSQLitePermissions)
-	if sqliteOpenError(err) != storage.ErrSQLitePermissions {
+	if !errors.Is(sqliteOpenError(err), storage.ErrSQLitePermissions) {
 		t.Fatal("expected safe permission advice without path")
 	}
 	if strings.Contains(sqliteOpenError(io.ErrUnexpectedEOF).Error(), io.ErrUnexpectedEOF.Error()) {

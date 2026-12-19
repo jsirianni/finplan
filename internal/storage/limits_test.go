@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"errors"
 	"slices"
 	"testing"
 )
@@ -29,7 +30,7 @@ func raceForSlot(t *testing.T, limit error, first, second func() (string, error)
 	}
 	check(t, winner.err)
 	expect(t, loser.err, limit)
-	if winner.value == "" || (limit == ErrKeyLimit && loser.value != "") {
+	if winner.value == "" || (errors.Is(limit, ErrKeyLimit) && loser.value != "") {
 		t.Fatal("missing successful result or disclosed rejected key")
 	}
 	return winner.value
@@ -136,7 +137,7 @@ func TestUnavailablePlanQuota(t *testing.T) {
 	check(t, err)
 	before := prefs(t, alice)
 	runSQL(t, db.db, "ALTER TABLE plans RENAME TO unavailable")
-	if _, err := alice.Create(t.Context(), "Blocked"); err == nil || err == ErrPlanLimit {
+	if _, err := alice.Create(t.Context(), "Blocked"); err == nil || errors.Is(err, ErrPlanLimit) {
 		t.Fatal("missing plan quota query failure")
 	}
 	if prefs(t, alice) != before {

@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -127,11 +128,11 @@ func TestGoogle(t *testing.T) {
 			if err != nil || id != (Identity{"google", googleIssuer, "42", "alice@example.test"}) {
 				t.Fatal(id, err)
 			}
-		} else if err != errLogin {
+		} else if !errors.Is(err, errLogin) {
 			t.Fatal(code, err)
 		}
 	}
-	if _, err := provider.Verify(context.Background(), "ok", "once", "wrong"); err != errLogin {
+	if _, err := provider.Verify(context.Background(), "ok", "once", "wrong"); !errors.Is(err, errLogin) {
 		t.Fatal("PKCE mismatch", err)
 	}
 	if _, err := Google(oidc.ClientContext(context.Background(), &http.Client{Transport: discovery("bad\"")}), "client", "private", ""); err == nil {
@@ -211,7 +212,7 @@ func testKeyRefresh(t *testing.T, token, keys, verifier string, outage bool) {
 		// go-oidc can wake the verifier before clearing its shared refresh.
 		// Let the background goroutine finish before the next sign-in.
 		synctest.Wait()
-		if err != errLogin || id != (Identity{}) {
+		if !errors.Is(err, errLogin) || id != (Identity{}) {
 			t.Fatal("expected a sanitized sign-in failure and empty identity")
 		}
 		if elapsed := time.Since(start); elapsed != timeout || ctx.Err() != nil {
