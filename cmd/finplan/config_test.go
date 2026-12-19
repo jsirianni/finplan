@@ -119,7 +119,7 @@ func testMappedPort(t *testing.T, combined bool) {
 	proxy.Config.Handler = httputil.NewSingleHostReverseProxy(target)
 	proxy.Start()
 	client := &http.Client{Timeout: 5 * time.Second}
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if i == 1 {
 			ln, err = net.Listen("tcp4", target.Host)
 			if err != nil {

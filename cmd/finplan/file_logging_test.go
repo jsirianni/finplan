@@ -101,7 +101,7 @@ func TestFileConcurrency(t *testing.T) {
 	var diag bytes.Buffer
 	err := withServerLogs(c, newLogs(io.Discard, &diag), func(l runtimeLogs) error {
 		var wg sync.WaitGroup
-		for i := 0; i < 64; i++ {
+		for i := range 64 {
 			wg.Go(func() {
 				l.out.Info("event", "id", i)
 				_, _ = serverDiagnostics{l.err}.Write([]byte("SECRET"))
@@ -117,7 +117,7 @@ func TestFileConcurrency(t *testing.T) {
 	if err != nil || bytes.Count(data, []byte("\n")) != 129 || bytes.Contains(data, []byte("SECRET")) {
 		t.Fatal(err, string(data))
 	}
-	for _, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {
+	for line := range bytes.SplitSeq(bytes.TrimSpace(data), []byte("\n")) {
 		if !json.Valid(line) {
 			t.Fatal(string(line))
 		}
