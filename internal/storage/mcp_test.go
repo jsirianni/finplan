@@ -20,9 +20,9 @@ func mcpOwner(t *testing.T, db *Store, subject string) *Store {
 func connectMCP(t *testing.T, owner *Store, client string, scopes GrantSet) MCPTokens {
 	t.Helper()
 	now := time.UnixMilli(owner.millis())
-	expectedID, err := owner.MCPConnectionID(t.Context(), client)
+	expectedVersion, err := owner.MCPConsentVersion(t.Context(), client)
 	check(t, err)
-	tokens, err := owner.GrantMCP(t.Context(), client, scopes, now, now.Add(time.Hour), testResource, expectedID)
+	tokens, err := owner.GrantMCP(t.Context(), client, scopes, now, now.Add(time.Hour), testResource, expectedVersion)
 	check(t, err)
 	if tokens.Access == "" || tokens.Refresh == "" || tokens.Access == tokens.Refresh || tokens.Grants != scopes {
 		t.Fatal("missing or incorrect tokens")
@@ -154,7 +154,9 @@ func TestMCPExpirationAndRotation(t *testing.T) {
 		for _, seconds := range []int{900, 3600, 86400, 604800, 2592000, 7776000} {
 			end := start.Add(time.Duration(seconds) * time.Second)
 			now = start.Add(time.Minute)
-			tokens, err := alice.GrantMCP(ctx, "app", PlansRead, start, end, testResource, "")
+			version, err := alice.MCPConsentVersion(ctx, "app")
+			check(t, err)
+			tokens, err := alice.GrantMCP(ctx, "app", PlansRead, start, end, testResource, version)
 			check(t, err)
 			if tokens.Expires.UnixMilli() != min(now.Add(15*time.Minute).UnixMilli(), end.UnixMilli()) {
 				t.Fatal("lifetime did not start at approval")
@@ -220,11 +222,16 @@ func TestMCPRegistrations(t *testing.T) {
 		expect(t, db.ReconcileMCP(ctx, nil, testResource), ErrInvalid)
 		expect(t, db.ReconcileMCP(ctx, []string{"bad name"}, testResource), ErrInvalid)
 		check(t, db.ReconcileMCP(ctx, []string{"app", "third"}, testResource))
+		assertCount(t, db.db, "SELECT count(*) FROM mcp_consent_versions", 1)
 		admitMCP(t, db, current.Access)
 		check(t, db.ReconcileMCP(ctx, []string{"app", "other"}, testResource))
 		rejectMCP(t, db, other, "other")
 		check(t, db.ReconcileMCP(ctx, []string{"app"}, "https://new.example.test/mcp"))
+		assertCount(t, db.db, "SELECT count(*) FROM mcp_consent_versions", 0)
 		rejectMCP(t, db, current, "app")
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		expect(t, db.ReconcileMCP(canceled, []string{"app"}, testResource), context.Canceled)
 	})
 }
 
@@ -260,10 +267,34 @@ func TestMCPPendingExchange(t *testing.T) {
 				t.Fatal("stale approval disclosed tokens")
 			}
 		}
-		first := connectMCP(t, alice, "app", PlansRead)
-		id, err := alice.MCPConnectionID(ctx, "app")
+		// A has consumed its code but has not inserted its grant. B sees
+		// the same state even on another pool. Neither version may be
+		// redeemed after A commits and the owner disconnects.
+		versionA, err := alice.MCPConsentVersion(ctx, "app")
 		check(t, err)
-		foreignID, err := bob.MCPConnectionID(ctx, "app")
+		other := mcpOwner(t, open().WithKeyClock(func() time.Time { return now }), "alice")
+		versionB, err := other.MCPConsentVersion(ctx, "app")
+		check(t, err)
+		if versionA != versionB {
+			t.Fatal("simultaneous approvals saw different initial states")
+		}
+		a, err := alice.GrantMCP(ctx, "app", PlansRead, now, now.Add(time.Hour), testResource, versionA)
+		check(t, err)
+		_, issued := admitMCP(t, db, a.Access)
+		check(t, other.DisconnectMCP(ctx, issued.ID))
+		deny(versionB)
+		rejectMCP(t, db, a, "app")
+		assertCount(t, db.db, "SELECT count(*) FROM mcp_grants", 0)
+		inactive, err := alice.MCPConsentVersion(ctx, "app")
+		check(t, err)
+		if inactive == versionB || inactive == issued.ID {
+			t.Fatal("disconnect reused a previous consent version")
+		}
+
+		first := connectMCP(t, alice, "app", PlansRead)
+		id, err := alice.MCPConsentVersion(ctx, "app")
+		check(t, err)
+		foreignID, err := bob.MCPConsentVersion(ctx, "app")
 		check(t, err)
 		if id == "" || foreignID != "" {
 			t.Fatal("connection lookup crossed owners")
@@ -275,18 +306,19 @@ func TestMCPPendingExchange(t *testing.T) {
 		_, current := admitMCP(t, db, second.Access)
 		check(t, alice.DisconnectMCP(ctx, current.ID))
 		deny(current.ID)
+		deny(inactive)
 
 		// A consent that saw a live grant cannot renew it after the
 		// deadline. Fresh approval works before physical cleanup.
 		connectMCP(t, alice, "app", PlansRead)
-		id, err = alice.MCPConnectionID(ctx, "app")
+		id, err = alice.MCPConsentVersion(ctx, "app")
 		check(t, err)
 		now = now.Add(time.Hour)
 		deny(id)
-		expired, err := alice.MCPConnectionID(ctx, "app")
+		expired, err := alice.MCPConsentVersion(ctx, "app")
 		check(t, err)
-		if expired != "" {
-			t.Fatal("expired connection returned at consent")
+		if expired == id || expired == inactive {
+			t.Fatal("expired connection reused a prior consent version")
 		}
 		connectMCP(t, alice, "app", PlansRead)
 	})

@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
@@ -11,7 +12,10 @@ import (
 	"time"
 
 	"finplan/internal/config"
+	"finplan/internal/pgtest"
+	"finplan/internal/storage"
 
+	oauth "github.com/go-oauth2/oauth2/v4"
 	"golang.org/x/oauth2"
 )
 
@@ -104,7 +108,8 @@ func TestMCPRegistrationAndConsent(t *testing.T) {
 	for _, tc := range []struct{ key, value, fail string }{
 		{"redirect_uri", exampleApp.RedirectURI + "/other", ""}, {"client_id", "unregistered", ""}, {"client_secret", "canary", ""}, {"access_token", "canary", ""},
 		{"resource", origin, "invalid_target"}, {"scope", "plans:write", "invalid_scope"}, {"scope", "plans:read plans:read", "invalid_scope"},
-		{"response_type", "token", "invalid_request"}, {"code_challenge_method", "plain", "invalid_request"}, {"code_challenge", strings.Repeat("!", 43), "invalid_request"},
+		{"response_type", "token", "unsupported_response_type"}, {"response_type", "", "invalid_request"},
+		{"code_challenge_method", "plain", "invalid_request"}, {"code_challenge", strings.Repeat("!", 43), "invalid_request"},
 	} {
 		v := authValues(origin, verifier)
 		v.Set(tc.key, tc.value)
@@ -115,7 +120,7 @@ func TestMCPRegistrationAndConsent(t *testing.T) {
 			}
 		} else {
 			loc, e := w.Result().Location()
-			if e != nil || w.Code != 303 || loc.Query().Get("error") != tc.fail || loc.Query().Get("iss") != origin || loc.Query().Has("code") {
+			if e != nil || w.Code != 303 || loc.Query().Get("error") != tc.fail || loc.Query().Get("iss") != origin || loc.Query().Get("state") != v.Get("state") || loc.Query().Has("code") {
 				t.Fatal("incorrect authorization error", tc.key)
 			}
 		}
@@ -213,6 +218,96 @@ func TestMCPRegistrationAndConsent(t *testing.T) {
 	requireOAuthStatus(t, authorize(v), 429, "")
 }
 
+func TestMCPDelayedConsentResponse(t *testing.T) {
+	h := mcpHost(t)
+	c := client{t: t, handler: boundary(h.serve)}.login("sam")
+	u, _ := url.Parse(origin + consentPath)
+	jar, _ := cookiejar.New(nil)
+	start := func() *http.Cookie {
+		t.Helper()
+		w := oauthRequest(h, "GET", authorizePath, authValues(origin, oauth2.GenerateVerifier()), jar.Cookies(u)...)
+		requireOAuthStatus(t, w, 200, "")
+		jar.SetCookies(u, w.Result().Cookies())
+		return jar.Cookies(u)[0]
+	}
+	first := start()
+	page := oauthRequest(h, "GET", consentPath, nil, first, c.cookie)
+	form := consentValues(t, page.Body.String())
+	delayed := oauthRequest(h, "POST", consentPath, form, first, c.cookie)
+	requireOAuthStatus(t, delayed, 303, "")
+	second := start()
+	jar.SetCookies(u, delayed.Result().Cookies())
+	if cookies := jar.Cookies(u); len(cookies) != 1 || cookies[0].Value != second.Value {
+		t.Fatal("late response cleared the newer consent cookie")
+	}
+	requireOAuthStatus(t, oauthRequest(h, "POST", consentPath, form, first, c.cookie), 400, "")
+	page = oauthRequest(h, "GET", consentPath, nil, second, c.cookie)
+	response := oauthRequest(h, "POST", consentPath, consentValues(t, page.Body.String()), second, c.cookie)
+	if loc, err := response.Result().Location(); err != nil || loc.Query().Get("code") == "" {
+		t.Fatal("newer consent failed")
+	}
+}
+
+func TestMCPOverlappingConsent(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			h := testServer(t)
+			if backend == "postgres" {
+				db, err := storage.OpenPostgres(pgtest.URL(t))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer db.Close()
+				h.store = db
+			}
+			ctx := t.Context()
+			if err := h.enableMCP(ctx, []config.MCPClient{exampleApp}); err != nil {
+				t.Fatal(err)
+			}
+			c := client{t: t, handler: boundary(h.serve)}.login("sam")
+			approve := func(verifier string) string {
+				t.Helper()
+				w := oauthRequest(h, "GET", authorizePath, authValues(origin, verifier))
+				cookie := w.Result().Cookies()[0]
+				page := oauthRequest(h, "GET", consentPath, nil, cookie, c.cookie)
+				w = oauthRequest(h, "POST", consentPath, consentValues(t, page.Body.String()), cookie, c.cookie)
+				loc, err := w.Result().Location()
+				if err != nil || loc.Query().Get("code") == "" {
+					t.Fatal("expected authorization code")
+				}
+				return loc.Query().Get("code")
+			}
+			// Pause exchange A exactly after consuming the code. Approve B
+			// while the first transaction has yet to create its connection.
+			va, vb := oauth2.GenerateVerifier(), oauth2.GenerateVerifier()
+			a, ok := h.consumeCode(exampleApp, &oauth.TokenGenerateRequest{
+				Code: approve(va), CodeVerifier: va, RedirectURI: exampleApp.RedirectURI,
+			})
+			if !ok {
+				t.Fatal("could not claim the first code")
+			}
+			b := approve(vb)
+			_, err := a.owner.GrantMCP(ctx, a.client, a.grants, a.approved, a.expires, h.mcp.resource, a.expectedVersion)
+			if err != nil {
+				t.Fatal("first exchange failed")
+			}
+			grants, err := a.owner.MCPGrants(ctx)
+			if err != nil || len(grants) != 1 {
+				t.Fatal("first connection missing")
+			}
+			c.request("DELETE", base+"mcp-connections/"+grants[0].ID, nil, 204)
+			w := oauthRequest(h, "POST", tokenPath, url.Values{
+				"client_id": {exampleApp.ID}, "client_secret": {exampleApp.Secret}, "grant_type": {"authorization_code"},
+				"code": {b}, "code_verifier": {vb}, "resource": {h.mcp.resource},
+			})
+			requireOAuthStatus(t, w, 400, "invalid_grant")
+			if grants, err = a.owner.MCPGrants(ctx); err != nil || len(grants) != 0 {
+				t.Fatal("stale consent restored access after disconnect")
+			}
+		})
+	}
+}
+
 func TestMCPCodeExchange(t *testing.T) {
 	h := mcpHost(t)
 	owner, err := h.store.ForIdentity(t.Context(), "fixture", "test", "sam")
@@ -234,7 +329,8 @@ func TestMCPCodeExchange(t *testing.T) {
 		{"code", "missing", "invalid_grant", 400}, {"code_verifier", oauth2.GenerateVerifier(), "invalid_grant", 400},
 		{"code_verifier", "", "invalid_request", 400}, {"client_secret", "wrong", "invalid_client", 401},
 		{"resource", origin + "/api/v1", "invalid_target", 400}, {"redirect_uri", "https://example.invalid", "invalid_grant", 400},
-		{"grant_type", "client_credentials", "invalid_request", 400},
+		{"grant_type", "client_credentials", "unsupported_grant_type", 400}, {"grant_type", "unknown", "unsupported_grant_type", 400},
+		{"grant_type", "", "invalid_request", 400},
 	} {
 		h.mcp.codes["synthetic_code"] = grant
 		v := values()
@@ -246,6 +342,18 @@ func TestMCPCodeExchange(t *testing.T) {
 				t.Fatal("sensitive error")
 			}
 		}
+	}
+	basic := values()
+	basic.Del("client_id")
+	basic.Del("client_secret")
+	req := httptest.NewRequest("POST", origin+tokenPath, strings.NewReader(basic.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Authorization", "Basic malformed_canary")
+	w := httptest.NewRecorder()
+	boundary(h.serve).ServeHTTP(w, req)
+	requireOAuthStatus(t, w, 401, "invalid_client")
+	if w.Header().Get("WWW-Authenticate") != `Basic realm="Finplan"` || strings.Contains(w.Body.String(), "malformed_canary") {
+		t.Fatal("missing or unsafe client challenge")
 	}
 	old := grant
 	old.approved = now.Add(-time.Minute)

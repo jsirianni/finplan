@@ -16,7 +16,7 @@ Signing out of the browser leaves approved connections active. Suspending an own
 
 ## Initialize a development database
 
-This pre-GA change edits `internal/storage/migrations/00001_initial.sql` in place for grants, refresh verifiers and activity. It affects every installation, even with MCP disabled. An older database already marked Goose version 1 lacks these changes. There is no conversion, backfill or automatic reset.
+This pre-GA change edits `internal/storage/migrations/00001_initial.sql` in place for consent versions, grants, refresh verifiers and activity. It affects every installation, even with MCP disabled. An older database already marked Goose version 1 lacks these changes. There is no conversion, backfill or automatic reset.
 
 Stop the server and preserve the old database and sidecars privately. For a disposable SQLite installation select a new filename with `--database-path`. For PostgreSQL create a fresh empty database or an empty schema owned by the application role and configure the URL's `search_path`. See [database setup](DATABASE.md). Start Finplan to initialize it, restart with the same settings to verify persistence, then sign in, recreate test plans, reissue REST keys and reconnect clients. Keep the previous database separate.
 
@@ -65,9 +65,11 @@ Finplan uses the [official Go SDK v1.9.1](https://github.com/modelcontextprotoco
 
 Google authenticates the owner using verified provider, issuer and subject. Email is a display label. Finplan issues opaque credentials and persists only token verifiers. Each request must match the configured resource including issuer origin, a registered client, live deadlines, the approved scopes and the owner's active access generation. Finplan checks each tool against its fixed permission requirements before reading data or reserving projection capacity. Tool annotations and `_meta.securitySchemes` describe permissions to the client.
 
+An approval records the connection version for that owner and client. Token exchange checks it under the owner lock. Finplan retains the last connection ID after disconnect so an earlier approval cannot restore access, even if the app had no active connection when approved. A restart discards pending approvals and clears inactive version records when MCP starts.
+
 ### Requests and limits
 
-Use `POST /mcp`, `Content-Type: application/json` and `Accept: application/json, text/event-stream`. Send one JSON-RPC object per request. The SDK serves stateless JSON responses with no persistent MCP session or standalone event stream. Origin, when present, must match the public origin. There is no cross-origin browser API.
+Use `POST /mcp`, `Content-Type: application/json` and `Accept: application/json, text/event-stream`. Send one JSON-RPC object per request. Use a string or a signed 64-bit integer for the ID. Omit it for notifications. The SDK serves stateless JSON responses with no persistent MCP session or standalone event stream. Origin, when present, must match the public origin. There is no cross-origin browser API.
 
 | [MCP revision](https://modelcontextprotocol.io/specification/latest/basic/versioning) | How to connect |
 | --- | --- |
@@ -87,7 +89,9 @@ The SDK handles missing headers during legacy negotiation. Clients must read `st
 | --- | --- |
 | No discovery or consent | Confirm the feature is enabled, check the proxy paths, HTTPS origin and trusted source header, then compare the registered callback byte for byte. |
 | `401` or `invalid_grant` | Verify issuer, resource, client and token type. Refresh once if eligible, otherwise reconnect. After suspension, obtain fresh consent. |
-| `403 insufficient_scope` | Check `WWW-Authenticate` and request the missing scopes with owner consent. A foreign Origin or Host also gives 403. |
+| `403 insufficient_scope` | Check `WWW-Authenticate` and reconnect with the required scopes and owner consent. Finplan uses the MCP HTTP challenge. Clients that require a tool-level `_meta["mcp/www_authenticate"]` result may need manual reconnection. A foreign Origin or Host also gives 403. |
+| `401 invalid_client`, `unsupported_grant_type` or `unsupported_response_type` | Verify the client authentication method and credentials. Use the code flow and only the advertised grant types. |
+| `503` during authentication | Keep the token and retry with backoff once storage is available. |
 | `400`, `405`, `413` or `415` | Check the version, matching headers, POST method, JSON object, media types and size. Inspect `isError` for tool-specific guidance. |
 | `429`, `503` or `504` | Let pending sign-ins expire, retry busy projections after `Retry-After: 1` with backoff, or discard a timed-out result and retry the same revision. |
 

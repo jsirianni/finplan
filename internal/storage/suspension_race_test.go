@@ -219,14 +219,14 @@ func testIssueAndSuspend(t *testing.T, issuer *Store, open func() *Store, issueF
 		t.Run(flow, func(t *testing.T) {
 			owner := mcpOwner(t, issuer, flow)
 			first := connectMCP(t, owner, "app", PlansRead)
-			expectedID, err := owner.MCPConnectionID(ctx, "app")
+			expectedVersion, err := owner.MCPConsentVersion(ctx, "app")
 			check(t, err)
 			now := time.Now()
 			issueTokens := func(s *Store) (MCPTokens, error) {
 				if flow == "refresh" {
 					return s.RefreshMCP(ctx, "app", first.Refresh, testResource)
 				}
-				return s.GrantMCP(ctx, "app", PlansRead, now, now.Add(time.Hour), testResource, expectedID)
+				return s.GrantMCP(ctx, "app", PlansRead, now, now.Add(time.Hour), testResource, expectedVersion)
 			}
 			if issueFirst {
 				observed := false

@@ -127,9 +127,9 @@ func TestMCPRollback(t *testing.T) {
 	owner := mcpOwner(t, db, "alice")
 	ctx := t.Context()
 	first := connectMCP(t, owner, "app", PlansRead)
-	expectedID, err := owner.MCPConnectionID(ctx, "app")
+	expectedVersion, err := owner.MCPConsentVersion(ctx, "app")
 	check(t, err)
-	for _, stage := range []string{"DELETE ON mcp_grants", "INSERT ON mcp_grants", "INSERT ON mcp_refresh", "UPDATE ON mcp_grants"} {
+	for _, stage := range []string{"DELETE ON mcp_grants", "INSERT ON mcp_consent_versions", "INSERT ON mcp_grants", "INSERT ON mcp_refresh", "UPDATE ON mcp_grants"} {
 		runSQL(t, db.db, "CREATE TRIGGER fail BEFORE "+stage+" BEGIN SELECT RAISE(ABORT,'denied'); END")
 		var tokens MCPTokens
 		var err error
@@ -137,7 +137,7 @@ func TestMCPRollback(t *testing.T) {
 			tokens, err = db.RefreshMCP(ctx, "app", first.Refresh, testResource)
 		} else {
 			now := time.Now()
-			tokens, err = owner.GrantMCP(ctx, "app", ProjectionsRun, now, now.Add(time.Hour), testResource, expectedID)
+			tokens, err = owner.GrantMCP(ctx, "app", ProjectionsRun, now, now.Add(time.Hour), testResource, expectedVersion)
 		}
 		if err == nil || tokens != (MCPTokens{}) {
 			t.Fatal("failed transaction issued credentials")
@@ -156,4 +156,9 @@ func TestMCPRollback(t *testing.T) {
 	}
 	admitMCP(t, db, first.Access)
 	admit(t, db, rest)
+	runSQL(t, db.db, "DROP TABLE mcp_consent_versions")
+	now := time.Now()
+	if tokens, err := owner.GrantMCP(ctx, "app", PlansRead, now, now.Add(time.Hour), testResource, expectedVersion); err == nil || tokens != (MCPTokens{}) {
+		t.Fatal("issued credentials without checking the consent version")
+	}
 }

@@ -111,6 +111,15 @@ CREATE TABLE api_key_activity (
 CREATE INDEX api_key_activity_by_time ON api_key_activity(owner_id,at_ms,seq);
 CREATE INDEX api_key_activity_by_age ON api_key_activity(at_ms,owner_id,seq);
 
+-- Remember the last issuance even when there is no live grant. Otherwise
+-- an approval made before a connect/disconnect cycle could restore access.
+CREATE TABLE mcp_consent_versions (
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE CHECK (owner_id <> 'local'),
+    client_id TEXT NOT NULL CHECK (length(client_id) BETWEEN 1 AND 128),
+    last_id TEXT NOT NULL CHECK (length(last_id) > 0),
+    PRIMARY KEY (owner_id,client_id)
+);
+
 -- One current connection per owner and registered client. Deleting a
 -- connection invalidates both token types, including all spent verifiers.
 CREATE TABLE mcp_grants (

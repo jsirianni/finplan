@@ -60,7 +60,13 @@ func (s *Store) ReconcileMCP(ctx context.Context, clients []string, resource str
 		query.WriteString(strconv.Itoa(len(args)))
 	}
 	query.WriteByte(')')
-	_, err := s.db.ExecContext(ctx, query.String(), args...)
+	if _, err := s.db.ExecContext(ctx, query.String(), args...); err != nil {
+		return err
+	}
+	// Startup has no outstanding codes. Discard obsolete versions so changing
+	// the registration list never accumulates more than one row per live grant.
+	_, err := s.db.ExecContext(ctx, `DELETE FROM mcp_consent_versions WHERE NOT EXISTS
+ (SELECT 1 FROM mcp_grants WHERE id=mcp_consent_versions.last_id)`)
 	return err
 }
 
@@ -70,19 +76,23 @@ func (s *Store) SameOwner(other *Store) bool {
 	return s != nil && other != nil && s.db != nil && s.db == other.db && s.owner != "" && s.owner == other.owner
 }
 
-// MCPConnectionID identifies the current connection at consent. An empty ID
-// means no active connection exists for this owner and client.
-func (s *Store) MCPConnectionID(ctx context.Context, client string) (string, error) {
-	var id string
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT id FROM mcp_grants
- WHERE owner_id=$1 AND client_id=$2 AND auth_version=$3 AND ends_at>$4),'')`, s.owner, client, s.authVersion, s.millis()).Scan(&id)
-	return id, err
+// Live and inactive versions are distinct even when the same grant expired
+// or was disconnected. Both reads use a single consistent SQL snapshot.
+const mcpConsentVersion = `SELECT COALESCE(
+ (SELECT id FROM mcp_grants WHERE owner_id=$1 AND client_id=$2 AND auth_version=$3 AND ends_at>$4),
+ (SELECT 'inactive:' || last_id FROM mcp_consent_versions WHERE owner_id=$1 AND client_id=$2), '')`
+
+// MCPConsentVersion identifies the owner/client state seen at approval.
+func (s *Store) MCPConsentVersion(ctx context.Context, client string) (string, error) {
+	var version string
+	err := s.db.QueryRowContext(ctx, mcpConsentVersion, s.owner, client, s.authVersion, s.millis()).Scan(&version)
+	return version, err
 }
 
 // GrantMCP exchanges a verified approval for one connection. Only replace
 // the grant seen at consent, so pending codes cannot undo a disconnect or
-// overwrite a newer connection. A stale exchange rolls back the deletion.
-func (s *Store) GrantMCP(ctx context.Context, client string, grants GrantSet, approved, expires time.Time, resource, expectedID string) (MCPTokens, error) {
+// overwrite a newer connection, even if both approvals saw no live grant.
+func (s *Store) GrantMCP(ctx context.Context, client string, grants GrantSet, approved, expires time.Time, resource, expectedVersion string) (MCPTokens, error) {
 	start, end := approved.UnixMilli(), expires.UnixMilli()
 	if s.owner == "local" || !validKeyID(client) || resource == "" || !mcpPermissions(grants) || !mcpLifetime(start, end) {
 		return MCPTokens{}, ErrInvalid
@@ -97,17 +107,22 @@ func (s *Store) GrantMCP(ctx context.Context, client string, grants GrantSet, ap
 		if err := issuanceTime(now, start, end, ErrAccessRevoked); err != nil {
 			return err
 		}
-		var previous string
-		err := tx.QueryRowContext(ctx, `DELETE FROM mcp_grants WHERE owner_id=$1 AND client_id=$2
- RETURNING CASE WHEN ends_at>$3 THEN id ELSE '' END`, s.owner, client, now).Scan(&previous)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		var version string
+		if err := tx.QueryRowContext(ctx, mcpConsentVersion, s.owner, client, s.authVersion, now).Scan(&version); err != nil {
 			return err
 		}
-		if previous != expectedID {
+		if version != expectedVersion {
 			return ErrAccessRevoked
 		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM mcp_grants WHERE owner_id=$1 AND client_id=$2`, s.owner, client); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO mcp_consent_versions (owner_id,client_id,last_id) VALUES ($1,$2,$3)
+ ON CONFLICT (owner_id,client_id) DO UPDATE SET last_id=excluded.last_id`, s.owner, client, id); err != nil {
+			return err
+		}
 		tokens = newMCPTokens(grants, now, end)
-		_, err = tx.ExecContext(ctx, `INSERT INTO mcp_grants
+		_, err := tx.ExecContext(ctx, `INSERT INTO mcp_grants
  (id,owner_id,auth_version,client_id,resource,grant_code,created_at,ends_at,issued_at,access_ends,access_verifier,generation)
  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,0)`, id, s.owner, s.authVersion, client, resource, int64(grants),
 			start, end, now, tokens.Expires.UnixMilli(), verifier(tokens.Access))

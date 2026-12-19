@@ -22,6 +22,7 @@ import (
 	"finplan/internal/storage"
 
 	oauth "github.com/go-oauth2/oauth2/v4"
+	oautherrors "github.com/go-oauth2/oauth2/v4/errors"
 	"github.com/go-oauth2/oauth2/v4/models"
 	"github.com/go-oauth2/oauth2/v4/server"
 )
@@ -61,7 +62,7 @@ type consentRequest struct {
 }
 type approval struct {
 	owner             *storage.Store
-	expectedID        string
+	expectedVersion   string
 	client, challenge string
 	grants            storage.GrantSet
 	approved, expires time.Time
@@ -201,7 +202,12 @@ func (h *hosted) authorizeClient(w http.ResponseWriter, r *http.Request) {
 	}
 	a, err := m.oauth.ValidationAuthorizeRequest(r)
 	if err != nil || !pkceChallenge.MatchString(a.CodeChallenge) || len(a.State) > 2048 {
-		m.redirect(w, &server.AuthorizeRequest{ClientID: c.ID, ResponseType: oauth.Code, RedirectURI: c.RedirectURI, State: r.Form.Get("state")}, "error", "invalid_request")
+		code := "invalid_request"
+		// The library reports a disabled response type as unauthorized_client.
+		if r.Form.Get("response_type") != "" && (errors.Is(err, oautherrors.ErrUnsupportedResponseType) || errors.Is(err, oautherrors.ErrUnauthorizedClient)) {
+			code = "unsupported_response_type"
+		}
+		m.redirect(w, &server.AuthorizeRequest{ClientID: c.ID, ResponseType: oauth.Code, RedirectURI: c.RedirectURI, State: r.Form.Get("state")}, "error", code)
 		return
 	}
 	if r.Form.Get("resource") != m.resource {
@@ -279,9 +285,8 @@ func (h *hosted) consent(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid consent", 403)
 		return
 	}
-	// A code may only replace the grant present at approval. In particular,
-	// disconnecting or replacing that grant invalidates an outstanding code.
-	expectedID, err := current.owner.MCPConnectionID(r.Context(), f.auth.ClientID)
+	// Bind the code to this version even if there is no active connection.
+	expectedVersion, err := current.owner.MCPConsentVersion(r.Context(), f.auth.ClientID)
 	if err != nil {
 		http.Error(w, "access unavailable", 503)
 		return
@@ -296,7 +301,7 @@ func (h *hosted) consent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	delete(h.mcp.requests, key)
-	h.setCookie(w, "consent", "", -time.Second)
+	// Let the cookie expire. A late 303 must not clear a newer tab's cookie.
 	// A 303 after this form may navigate to the registered client.
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
 	var grants storage.GrantSet
@@ -321,9 +326,22 @@ func (h *hosted) consent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := rand.Text()
-	h.mcp.codes[code] = approval{owner: current.owner, expectedID: expectedID, client: f.auth.ClientID, grants: grants, challenge: f.auth.CodeChallenge, approved: now, expires: now.Add(time.Duration(seconds) * time.Second)}
+	h.mcp.codes[code] = approval{owner: current.owner, expectedVersion: expectedVersion, client: f.auth.ClientID, grants: grants, challenge: f.auth.CodeChallenge, approved: now, expires: now.Add(time.Duration(seconds) * time.Second)}
 	h.mu.Unlock()
 	h.mcp.redirect(w, f.auth, "code", code)
+}
+
+// Claim a code exactly once. Never hold the browser mutex during SQL work.
+func (h *hosted) consumeCode(c config.MCPClient, t *oauth.TokenGenerateRequest) (approval, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	grant, found := h.mcp.codes[t.Code]
+	if !found || grant.client != c.ID || t.RedirectURI != c.RedirectURI || !h.now().Before(grant.approved.Add(time.Minute)) ||
+		!pkceVerifier.MatchString(t.CodeVerifier) || !oauth.CodeChallengeS256.Validate(grant.challenge, t.CodeVerifier) {
+		return approval{}, false
+	}
+	delete(h.mcp.codes, t.Code)
+	return grant, true
 }
 
 func (h *hosted) issueToken(w http.ResponseWriter, r *http.Request) {
@@ -338,6 +356,11 @@ func (h *hosted) issueToken(w http.ResponseWriter, r *http.Request) {
 		fail("invalid_target")
 		return
 	}
+	// Reject unsupported flows before validation specific to those flows.
+	if gt := oauth.GrantType(r.Form.Get("grant_type")); gt != "" && !m.oauth.CheckGrantType(gt) {
+		fail("unsupported_grant_type")
+		return
+	}
 	// OAuth 2.1 permits omitting redirect_uri during exchange. The library
 	// expects it, and there is exactly one registered URI per client.
 	if r.Form.Get("grant_type") == "authorization_code" && !r.Form.Has("redirect_uri") {
@@ -345,29 +368,31 @@ func (h *hosted) issueToken(w http.ResponseWriter, r *http.Request) {
 		r.Form.Set("redirect_uri", m.clients[id].RedirectURI)
 	}
 	gt, t, err := m.oauth.ValidationTokenRequest(r)
-	if err != nil || !m.oauth.CheckGrantType(gt) {
+	invalidClient := func() {
+		w.Header().Set("WWW-Authenticate", `Basic realm="Finplan"`)
+		mcpJSON(w, 401, map[string]string{"error": "invalid_client"})
+	}
+	if errors.Is(err, oautherrors.ErrInvalidClient) {
+		invalidClient()
+		return
+	}
+	if err != nil {
 		fail("invalid_request")
 		return
 	}
 	c, ok := m.clients[t.ClientID]
 	if !ok || subtle.ConstantTimeCompare([]byte(t.ClientSecret), []byte(c.Secret)) != 1 {
-		w.Header().Set("WWW-Authenticate", `Basic realm="Finplan"`)
-		mcpJSON(w, 401, map[string]string{"error": "invalid_client"})
+		invalidClient()
 		return
 	}
 	var tokens storage.MCPTokens
 	if gt == oauth.AuthorizationCode {
-		h.mu.Lock()
-		grant, found := m.codes[t.Code]
-		if !found || grant.client != c.ID || t.RedirectURI != c.RedirectURI || !h.now().Before(grant.approved.Add(time.Minute)) ||
-			!pkceVerifier.MatchString(t.CodeVerifier) || !oauth.CodeChallengeS256.Validate(grant.challenge, t.CodeVerifier) {
-			h.mu.Unlock()
+		grant, ok := h.consumeCode(c, t)
+		if !ok {
 			fail("invalid_grant")
 			return
 		}
-		delete(m.codes, t.Code)
-		h.mu.Unlock()
-		tokens, err = grant.owner.GrantMCP(r.Context(), c.ID, grant.grants, grant.approved, grant.expires, m.resource, grant.expectedID)
+		tokens, err = grant.owner.GrantMCP(r.Context(), c.ID, grant.grants, grant.approved, grant.expires, m.resource, grant.expectedVersion)
 	} else {
 		if t.Scope != "" {
 			fail("invalid_scope")
