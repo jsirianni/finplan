@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"finplan/internal/config"
-	"finplan/internal/testutil"
 	"github.com/spf13/pflag"
 )
 
@@ -150,7 +149,9 @@ func testMappedPort(t *testing.T, combined bool) {
 			t.Fatal(err)
 		}
 		data, err := io.ReadAll(resp.Body)
-		testutil.Close(t, resp.Body)
+		if err := resp.Body.Close(); err != nil {
+			t.Error(err)
+		}
 		cancel()
 		if stopErr := <-done; stopErr != nil || err != nil || resp.StatusCode != 200 || !strings.Contains(string(data), "Persistent test") {
 			t.Fatal(stopErr, err, resp.StatusCode, string(data))

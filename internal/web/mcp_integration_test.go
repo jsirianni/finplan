@@ -85,7 +85,11 @@ func authorizeMCPLoopback(t *testing.T, srv *httptest.Server, choose func(url.Va
 		if e != nil {
 			t.Fatal("loopback request failed")
 		}
-		defer testutil.Close(t, resp.Body)
+		defer func() {
+			if err := resp.Body.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
 		if resp.StatusCode != want {
 			t.Fatalf("browser status %d, want %d", resp.StatusCode, want)
 		}
@@ -220,7 +224,9 @@ func TestMCPSpendingWorkflow(t *testing.T) {
 	if e != nil {
 		t.Fatal("loopback after disconnect")
 	}
-	testutil.Close(t, resp.Body)
+	if err := resp.Body.Close(); err != nil {
+		t.Error(err)
+	}
 	if resp.StatusCode != 401 {
 		t.Fatal("disconnected token accepted")
 	}
@@ -285,7 +291,9 @@ func TestMCPNarrowedConsent(t *testing.T) {
 				t.Fatal("loopback tool call failed")
 			}
 			body, err := io.ReadAll(resp.Body)
-			testutil.Close(t, resp.Body)
+			if err := resp.Body.Close(); err != nil {
+				t.Error(err)
+			}
 			if err != nil || resp.StatusCode != tc.want || tc.want == 200 && !bytes.Contains(body, []byte(`"amount_cents"`)) ||
 				tc.want == 403 && !strings.Contains(resp.Header.Get("WWW-Authenticate"), "insufficient_scope") {
 				t.Fatalf("incorrect narrowed access for %s", tc.tool)
@@ -301,7 +309,11 @@ func TestMCPNarrowedConsent(t *testing.T) {
 	if err != nil {
 		t.Fatal("loopback refresh failed")
 	}
-	defer testutil.Close(t, resp.Body)
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	var next struct {
 		oauth2.Token
 		Scope string

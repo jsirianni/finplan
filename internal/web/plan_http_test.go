@@ -53,7 +53,11 @@ func TestPlanWritesOverHTTP(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer testutil.Close(t, resp.Body)
+		defer func() {
+			if err := resp.Body.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
 		if resp.StatusCode != 200 {
 			t.Fatal(url, resp.Status)
 		}
@@ -91,7 +95,11 @@ func TestPlanWritesOverHTTP(t *testing.T) {
 			t.Error(err)
 			return result{}
 		}
-		defer testutil.Close(t, resp.Body)
+		defer func() {
+			if err := resp.Body.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
 		data, err := io.ReadAll(resp.Body)
 		if err != nil || resp.Header.Get("Content-Type") != "application/json" {
 			t.Errorf("expected JSON response, got %q, read error %v", resp.Header.Get("Content-Type"), err)

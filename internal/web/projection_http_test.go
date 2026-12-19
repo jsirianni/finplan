@@ -92,7 +92,11 @@ func TestProjectionCapacityOverHTTP(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		defer testutil.Close(t, resp.Body)
+		defer func() {
+			if err := resp.Body.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
 		if resp.StatusCode != status || resp.Header.Get("Content-Type") != "application/json" {
 			t.Errorf("%s %s: got %s (%s), want %d JSON", method, path, resp.Status, resp.Header.Get("Content-Type"), status)
 			return
