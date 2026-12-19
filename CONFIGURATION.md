@@ -37,12 +37,16 @@ For example, `FINPLAN_SERVER_PORT=9090 finplan --config config.yaml --server-por
 | `auth.google.client_secret` | `--auth-google-client-secret` | `FINPLAN_AUTH_GOOGLE_CLIENT_SECRET` |
 | `auth.session_ttl` | `--auth-session-ttl` | `FINPLAN_AUTH_SESSION_TTL` |
 | `auth.login_proxy` | `--auth-login-proxy` | `FINPLAN_AUTH_LOGIN_PROXY` |
+| `mcp.enabled` | `--mcp-enabled` | `FINPLAN_MCP_ENABLED` |
+| `mcp.clients` | `--mcp-clients` | `FINPLAN_MCP_CLIENTS` |
 | `limits.max_plans` | `--limits-max-plans` | `FINPLAN_LIMITS_MAX_PLANS` |
 | `limits.max_api_keys` | `--limits-max-api-keys` | `FINPLAN_LIMITS_MAX_API_KEYS` |
 
 The hosted key limit counts active keys and damaged keys with uncertain deadlines. Expiration frees a slot immediately. Session lifetime is independent of the fixed lifetime selected at issuance. Activity retention and cleanup use fixed bounds.
 
 See [authentication and quotas](AUTHENTICATION.md) for Google sign-in, session lifetime, limits and origin requirements. See [database setup](DATABASE.md) for PostgreSQL settings and the release image override.
+
+[MCP](MCP.md) defaults to disabled. Set `mcp.enabled` to `true` only with Google sign-in, an HTTPS public origin and a secret JSON string in `mcp.clients` listing the allowed clients. See [the configuration example and proxy requirements](MCP.md#configure-the-server). Use `false` and restart to disable it.
 
 ## Listener and SQLite defaults
 
@@ -107,4 +111,4 @@ Run `go test ./internal/web -run '^$' -bench BenchmarkFullPlanPreview -benchmem`
 
 ## Reverse proxy
 
-For a protected proxy at `https://plans.example.org`, set `FINPLAN_SERVER_PUBLIC_URL=https://plans.example.org`. Terminate TLS at the proxy and configure [Google sign-in](AUTHENTICATION.md) for separate user accounts. In local mode the proxy must enforce access and all clients share one account. Preserve the browser Host (including a nonstandard port) and Origin, serve at the root path and restrict upstream traffic to the proxy. Forwarded headers do not override validation. The upstream speaks HTTP. Requests without Origin still require the allowed Host. Cross-site browser requests are rejected.
+For a protected proxy at `https://plans.example.org`, set `FINPLAN_SERVER_PUBLIC_URL=https://plans.example.org`. Terminate TLS at the proxy and configure [Google sign-in](AUTHENTICATION.md) for separate user accounts. In local mode the proxy must enforce access and all clients share one account. Preserve the browser Host (including a nonstandard port) and Origin, serve at the root path and restrict upstream traffic to the proxy. Forwarded headers do not override validation. The upstream speaks HTTP. Requests without Origin still require the allowed Host. Cross-site browser navigation is limited to the Google callback and the optional MCP authorization entry point.

@@ -2,6 +2,8 @@
 
 A financial independence planner with local and Google sign-in modes. Create standalone scenarios for one person or a couple, project annual balances in USD, and compare assumptions by switching between named plans. A single binary includes the UI, tax assumptions, migrations and both SQLite and PostgreSQL drivers. The default local mode works offline. See [Sign-in and plan ownership](AUTHENTICATION.md) for Google setup and deployment. [API keys](AUTHENTICATION.md#api-keys) let trusted tools work with your plans over HTTPS.
 
+Hosted operators can enable [read-only MCP access](MCP.md). With your approval, a connected app can [compare a baseline with a temporary $5,000 spending increase](MCP-TOOLS.md#compare-two-runs-with-run_projection) without changing the saved plan. Local mode stays offline.
+
 Read [Initial goals and design decisions](DECISIONS.md) for the reasons behind named plans, annual accounting, local storage and the scope of the first release.
 
 ## Run
@@ -18,7 +20,7 @@ The database path defaults to `%APPDATA%\finplan\finplan.db` on Windows and `$XD
 
 For an external PostgreSQL server, see [Database setup and integration testing](DATABASE.md). Set `FINPLAN_DATABASE_DRIVER=postgres` and `FINPLAN_DATABASE_URL` together. In the release image, also clear the inherited SQLite path with `-e FINPLAN_DATABASE_PATH=`. SQLite remains the default.
 
-**Development database reset.** Expiring keys require a [fresh SQLite file or empty PostgreSQL schema](DATABASE.md#initialization-and-upgrades). An earlier development database may already be at Goose version 1 without expiration and activity fields. Goose skips that version on restart. Sign in and issue new [API keys](AUTHENTICATION.md#api-keys) with explicit permissions and a lifetime. Update issuance clients to send `LifetimeSeconds`.
+**Development database reset.** MCP connections and activity change the initial schema even with MCP disabled. Stop Finplan, preserve the previous disposable database and start with a [fresh SQLite file or empty PostgreSQL schema](MCP.md#initialize-a-development-database). Goose skips an already applied version 1. Finplan never resets or converts an existing database. Sign in and issue new [API keys](AUTHENTICATION.md#api-keys) with explicit permissions and a lifetime. Update issuance clients to send `LifetimeSeconds`.
 
 **Privacy.** SQLite stores inputs unencrypted. Use a private folder on a trusted computer. The server defaults to IPv4 loopback and checks host and origin. Local mode has no login, so other local processes and users on the computer could access the data while it runs. See [environment configuration and safe container deployment](CONFIGURATION.md) before changing the listener or using a proxy.
 
@@ -71,16 +73,17 @@ go build -trimpath -o finplan.exe ./cmd/finplan
 
 Run `go test -count=1 ./...` with no service for SQLite alone. For both backends, set [FINPLAN_TEST_POSTGRES_URL](DATABASE.md#integration-tests) to a disposable database. Then run `.\scripts\check.ps1` for vet, uncached tests and strict statement coverage of every application package.
 
-The PostgreSQL CI job summarizes missed statements by package and lists every missed source range in the job log. A zero execution count on a statement in `cmd/finplan`, `internal/config`, `internal/storage/migrate.go` or `internal/storage/postgres.go` fails CI. Other gaps are informational. The profile stays on the runner. Both checks measure the binary's packages, excluding the test-only `internal/pgtest` helper.
+The PostgreSQL CI job summarizes coverage by package and lists every missed source range in the job log. Both CI and the local check require statement records for every application package in the binary and fail on any unexecuted statement. The test-only `internal/pgtest` helper is outside the binary. The CI profile stays on the runner.
 
-The local check fails on **any** missed application statement. Coverage depends on the host. Linux CI uses the race detector and builds Unix SQLite ownership and link checks in `permissions_unix.go`. Windows builds `permissions_other.go` and the PowerShell check disables cgo. Run the following on Linux to apply the strict local policy to that platform. Use `awk -f scripts/coverage-summary.awk coverage.out` on the resulting profile to see the CI summary and apply its narrower policy.
+Coverage depends on the host. Linux CI uses the race detector and builds Unix SQLite ownership and link checks in `permissions_unix.go`. Windows builds `permissions_other.go` and the PowerShell check disables cgo. Run the following on Linux to check coverage and see the CI summary.
 
 ```sh
 export CGO_ENABLED=0
 go vet ./...
 packages=$(go list -deps -f '{{if .Module}}{{if .Module.Main}}{{.ImportPath}}{{end}}{{end}}' ./cmd/finplan)
 go test -count=1 -covermode=atomic -coverprofile=coverage.out $packages
-awk 'NR > 1 {total += $2; if ($2 > 0 && $3 == 0) {print; missed++}} END {exit (total == 0 || missed > 0)}' coverage.out
+bash scripts/test-coverage-summary.sh
+awk -v expected="$packages" -f scripts/coverage-summary.awk coverage.out
 go build -trimpath -o finplan ./cmd/finplan
 ```
 
@@ -100,7 +103,7 @@ make build ARCH=arm64      # dist/finplan-linux-arm64
 make browser               # build a native binary, install Playwright and test in Chromium
 ```
 
-On a fresh Ubuntu runner use `make browser PLAYWRIGHT_FLAGS=--with-deps` to install Chromium's system dependencies. Revive and gosec versions are pinned in the Makefile. Playwright and its dependencies are locked in `browser/package-lock.json`. The browser tests start a separate server on a free loopback port with a temporary database for each test. The browser suite also validates the embedded specification and its examples, loads the offline reference and tests the asset workflow. Go tests compare registered routes and authentication requirements with the specification. PostgreSQL CI enforces full statement coverage for the CLI, configuration, migration runner and PostgreSQL initialization code. The full application coverage check above remains available locally.
+On a fresh Ubuntu runner use `make browser PLAYWRIGHT_FLAGS=--with-deps` to install Chromium's system dependencies. Revive and gosec versions are pinned in the Makefile. Playwright and its dependencies are locked in `browser/package-lock.json`. The browser tests start a separate server on a free loopback port with a temporary database for each test. The browser suite also validates the embedded specification and its examples, loads the offline reference and tests the asset workflow. Go tests compare registered routes and authentication requirements with the specification. PostgreSQL CI runs the full application coverage check above with the race detector.
 
 ## Internal interfaces
 

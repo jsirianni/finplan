@@ -18,6 +18,50 @@ func checkSQLiteMode(t *testing.T, path string, want os.FileMode) {
 	}
 }
 
+func TestSQLiteFileFailures(t *testing.T) {
+	t.Run("unavailable working directory", func(t *testing.T) {
+		abs := func(string) (string, error) { return "", syscall.ENOENT }
+		_, err := prepareSQLiteFile("plans.db", abs, os.OpenRoot, (*os.File).Close)
+		expect(t, err, syscall.ENOENT)
+	})
+	t.Run("missing parent", func(t *testing.T) {
+		_, err := sqliteFile(filepath.Join(t.TempDir(), "missing", "plans.db"))
+		expect(t, err, os.ErrNotExist)
+	})
+	t.Run("parent removed after inspection", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "data")
+		check(t, os.Mkdir(dir, 0700))
+		openRoot := func(path string) (*os.Root, error) {
+			check(t, os.Remove(dir))
+			return os.OpenRoot(path)
+		}
+		_, err := prepareSQLiteFile(filepath.Join(dir, "plans.db"), filepath.Abs, openRoot, (*os.File).Close)
+		expect(t, err, os.ErrNotExist)
+	})
+	t.Run("invalid filename", func(t *testing.T) {
+		_, err := sqliteFile(filepath.Join(t.TempDir(), "bad\x00name"))
+		expect(t, err, syscall.EINVAL)
+	})
+	t.Run("close failed", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "plans.db")
+		closeFile := func(f *os.File) error {
+			check(t, f.Close())
+			return f.Close()
+		}
+		_, err := prepareSQLiteFile(path, filepath.Abs, os.OpenRoot, closeFile)
+		expect(t, err, os.ErrClosed)
+	})
+	t.Run("database removed before recheck", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "plans.db")
+		closeFile := func(f *os.File) error {
+			check(t, f.Close())
+			return os.Remove(path)
+		}
+		_, err := prepareSQLiteFile(path, filepath.Abs, os.OpenRoot, closeFile)
+		expect(t, err, os.ErrNotExist)
+	})
+}
+
 func TestSQLitePrivateFiles(t *testing.T) {
 	// Umask is process-wide. Keep this test serial.
 	old := syscall.Umask(0o022)

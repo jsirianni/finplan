@@ -18,7 +18,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Go tests failed' }
 
     $blocks = @(Get-Content -LiteralPath coverage.out | Select-Object -Skip 1)
-    if ($blocks.Count -eq 0) { throw 'Missing coverage records' }
+    foreach ($pkg in $packages) {
+        if (-not ($blocks -cmatch "^$([regex]::Escape($pkg))/[^/]+\.go:\S+ [1-9][0-9]* [0-9]+$")) {
+            throw "Missing coverage records for $pkg"
+        }
+    }
     $missed = @($blocks | Where-Object { $_ -match ' [1-9][0-9]* 0$' })
     if ($missed.Count -gt 0) {
         $missed | Write-Output

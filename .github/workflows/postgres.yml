@@ -44,10 +44,11 @@ jobs:
         env:
           FINPLAN_TEST_POSTGRES_URL: postgres://finplan:disposable@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/finplan_test?sslmode=disable
         run: |
+          bash scripts/test-coverage-summary.sh
           packages=$(go list -deps -f '{{if .Module}}{{if .Module.Main}}{{.ImportPath}}{{end}}{{end}}' ./cmd/finplan)
           set -o pipefail
           go test -race -count=1 -v -coverprofile=coverage.out $packages | tee "$RUNNER_TEMP/finplan-tests.log"
           grep -Fq 'PASS: TestMigrationLifecycle/postgres ' "$RUNNER_TEMP/finplan-tests.log"
           go tool cover -func=coverage.out | tail -1
           # pipefail preserves the exact block checks even while tee writes the summary.
-          awk -f scripts/coverage-summary.awk coverage.out | tee -a "$GITHUB_STEP_SUMMARY"
+          awk -v expected="$packages" -f scripts/coverage-summary.awk coverage.out | tee -a "$GITHUB_STEP_SUMMARY"

@@ -17,12 +17,20 @@ type activityItem struct {
 	Route *string
 }
 
+func activityCursor(r *http.Request) (string, error) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	cursor := q.Get("cursor")
+	if err != nil || (r.URL.RawQuery != "" && (len(q) != 1 || len(q["cursor"]) != 1 || cursor == "")) {
+		return "", storage.ErrInvalid
+	}
+	return cursor, nil
+}
+
 func activityPage(owner *storage.Store) http.HandlerFunc {
 	return endpoint(func(r *http.Request) (any, error) {
-		q, err := url.ParseQuery(r.URL.RawQuery)
-		cursor := q.Get("cursor")
-		if err != nil || (r.URL.RawQuery != "" && (len(q) != 1 || len(q["cursor"]) != 1 || cursor == "")) {
-			return nil, storage.ErrInvalid
+		cursor, err := activityCursor(r)
+		if err != nil {
+			return nil, err
 		}
 		events, next, err := owner.APIKeyActivityPage(r.Context(), cursor)
 		if err != nil {
@@ -143,6 +151,11 @@ func (h *hosted) dispatch(w http.ResponseWriter, r *http.Request, next http.Hand
 	if key != nil && response.matched && !response.settled {
 		m.failure(key.RecordAPIKeyUse(ctx, response.op, response.status))
 	}
+	h.sweepActivity(ctx)
+}
+
+func (h *hosted) sweepActivity(ctx context.Context) {
+	m := &h.maintenance
 	if !m.sweep.TryLock() {
 		return
 	}

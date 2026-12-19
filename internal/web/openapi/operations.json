@@ -913,10 +913,10 @@
     ],
     "operationId": "getSession",
     "summary": "Read the browser session",
-    "description": "After sign-in, use this endpoint without a view header. Send View as X-Finplan-View with subsequent browser API requests. A local installation returns empty strings, zero times and APIKeys false.",
+    "description": "After sign-in, use this endpoint without a view header. Send View as X-Finplan-View with subsequent browser API requests. A local installation returns empty strings, zero times and APIKeys false. MCP is omitted when disabled.",
     "responses": {
       "200": {
-        "description": "Session details and key management availability.",
+        "description": "Session details and availability of API keys and connected apps.",
         "content": {
           "application/json": {
             "schema": {
@@ -927,7 +927,8 @@
               "View": "example-view",
               "Expires": 1800000000,
               "RemainingMS": 3600000,
-              "APIKeys": true
+              "APIKeys": true,
+              "MCP": true
             }
           }
         }
@@ -952,7 +953,7 @@
     ],
     "operationId": "logout",
     "summary": "Sign out",
-    "description": "Invalidate the current hosted browser session and clear its cookies. Existing API keys remain active.",
+    "description": "Invalidate the current hosted browser session and clear its cookies. Existing API keys and connected apps remain active.",
     "responses": {
       "204": {
         "description": "Completed. No response body."
@@ -965,6 +966,178 @@
       },
       "500": {
         "$ref": "#/components/responses/Internal"
+      }
+    }
+  },
+  "GET /api/v1/mcp-connections": {
+    "tags": [
+      "Connected apps"
+    ],
+    "operationId": "listMcpConnections",
+    "summary": "List connected apps",
+    "description": "Available only to HTTPS browser sessions when MCP is enabled. Returns the owner's active connections, newest first. Omit query parameters.",
+    "responses": {
+      "200": {
+        "description": "One connection per client.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "$ref": "#/components/schemas/MCPConnection"
+              }
+            },
+            "example": [
+              {
+                "ID": "demo-connection",
+                "Client": "example-app",
+                "Grants": [
+                  "plans:read",
+                  "projections:run"
+                ],
+                "CreatedAt": "2027-01-10T17:15:00Z",
+                "ExpiresAt": "2027-02-09T17:15:00Z",
+                "LastUsedAt": "2027-01-10T17:16:00Z"
+              }
+            ]
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "DELETE /api/v1/mcp-connections/{id}": {
+    "tags": [
+      "Connected apps"
+    ],
+    "operationId": "disconnectMcp",
+    "summary": "Disconnect an app",
+    "description": "Available only to HTTPS browser sessions when MCP is enabled. Use the connection ID from listMcpConnections. Omit query parameters. Revocation blocks the next call and token renewal. Calls already authorized may finish.",
+    "parameters": [
+      {
+        "in": "path",
+        "name": "id",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "example": "demo-connection"
+      }
+    ],
+    "responses": {
+      "204": {
+        "description": "Disconnected. No response body."
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "404": {
+        "description": "Connection expired, was disconnected, is missing or belongs to another owner.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": "connection not found"
+            }
+          }
+        }
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "GET /api/v1/mcp-activity": {
+    "tags": [
+      "Connected apps"
+    ],
+    "operationId": "listMcpActivity",
+    "summary": "List app activity",
+    "description": "Available only to HTTPS browser sessions when MCP is enabled. Returns the latest 10,000 recorded tool calls from the last 30 days, newest first. Some calls may be missing if recording failed. Use NextCursor unchanged as the only parameter until it is null.",
+    "parameters": [
+      {
+        "in": "query",
+        "name": "cursor",
+        "description": "Opaque position from the previous page. Omit on first request.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,256}$"
+        },
+        "example": "MTgwMDAwMDAwMDAwMC4xLjEuZGVtbw"
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "Activity across this owner's connections.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/MCPActivityPage"
+            },
+            "example": {
+              "Items": [
+                {
+                  "ID": "demo-connection",
+                  "At": "2027-01-10T17:16:00Z",
+                  "Tool": "list_plans",
+                  "Outcome": "success"
+                }
+              ],
+              "NextCursor": null
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
       }
     }
   },

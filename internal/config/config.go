@@ -62,6 +62,10 @@ func Load(flags *pflag.FlagSet, configDir func() (string, error)) (Config, error
 	if err != nil {
 		return c, err
 	}
+	c.Auth.MCP, err = parseMCP(v, c.Auth.Origin)
+	if err != nil {
+		return c, err
+	}
 	c.Limits, err = hostedLimits(v)
 	return c, err
 }

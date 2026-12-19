@@ -212,4 +212,54 @@ func testIssueAndSuspend(t *testing.T, issuer *Store, open func() *Store, issueF
 		t.Fatal("wrong owner or lost settings after fresh login")
 	}
 	expectPlan(t, replacement, plan)
+
+	// Exercise both ways of minting MCP credentials under the same two
+	// independent pools. The credential clock is sampled under the owner lock.
+	for _, flow := range []string{"exchange", "refresh"} {
+		t.Run(flow, func(t *testing.T) {
+			owner := mcpOwner(t, issuer, flow)
+			first := connectMCP(t, owner, "app", PlansRead)
+			expectedVersion, err := owner.MCPConsentVersion(ctx, "app")
+			check(t, err)
+			now := time.Now()
+			issueTokens := func(s *Store) (MCPTokens, error) {
+				if flow == "refresh" {
+					return s.RefreshMCP(ctx, "app", first.Refresh, testResource)
+				}
+				return s.GrantMCP(ctx, "app", PlansRead, now, now.Add(time.Hour), testResource, expectedVersion)
+			}
+			if issueFirst {
+				observed := false
+				tokens, err := issueTokens(owner.WithKeyClock(func() time.Time {
+					if !observed {
+						observed = true
+						check(t, overlap(admin, func(other *Store) error {
+							return other.SetSuspended(ctx, "test", "issuer", flow, true)
+						}))
+					}
+					return now
+				}))
+				check(t, err)
+				check(t, wait())
+				rejectMCP(t, admin, tokens, "app")
+			} else {
+				check(t, admin.transact(ctx, nil, func(tx *sql.Tx) error {
+					if err := owner.setSuspended(ctx, tx, "test", "issuer", flow, true); err != nil {
+						return err
+					}
+					return overlap(owner, func(other *Store) error {
+						tokens, err := issueTokens(other)
+						if tokens != (MCPTokens{}) {
+							return errors.New("stale session received tokens")
+						}
+						return err
+					})
+				}))
+				expect(t, wait(), ErrAccessRevoked)
+			}
+			check(t, admin.SetSuspended(ctx, "test", "issuer", flow, false))
+			rejectMCP(t, admin, first, "app")
+			expect(t, owner.CheckAccess(ctx), ErrAccessRevoked)
+		})
+	}
 }

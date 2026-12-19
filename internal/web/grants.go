@@ -57,15 +57,19 @@ func optionalTime(t time.Time) *time.Time {
 	return &t
 }
 
-func publicKey(key storage.APIKey) keyMetadata {
+func grantedNames(grants storage.GrantSet) []string {
 	names := []string{}
 	for _, grant := range grantNames {
-		if key.Grants&grant.bit != 0 {
+		if grants&grant.bit != 0 {
 			names = append(names, grant.name)
 		}
 	}
+	return names
+}
+
+func publicKey(key storage.APIKey) keyMetadata {
 	return keyMetadata{
-		ID: key.ID, Name: key.Name, Masked: key.Masked, Status: key.Status, Grants: names,
+		ID: key.ID, Name: key.Name, Masked: key.Masked, Status: key.Status, Grants: grantedNames(key.Grants),
 		CreatedAt: optionalTime(key.CreatedAt), ExpiresAt: optionalTime(key.ExpiresAt), LastUsedAt: optionalTime(key.LastUsedAt),
 		InvalidPermissions: key.InvalidPermissions, InvalidLastUse: key.InvalidLastUse,
 	}

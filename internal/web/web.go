@@ -213,7 +213,7 @@ func endpoint(fn func(*http.Request) (any, error)) http.HandlerFunc {
 				code, msg = http.StatusUnauthorized, err.Error()
 			case errors.Is(err, storage.ErrInvalid):
 				code, msg = http.StatusBadRequest, err.Error()
-			case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrAPIKeyNotFound):
+			case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrAPIKeyNotFound), errors.Is(err, errMCPConnectionNotFound):
 				code, msg = http.StatusNotFound, err.Error()
 			case errors.Is(err, storage.ErrKeyExpired), errors.Is(err, storage.ErrConflict), errors.Is(err, storage.ErrPlanLimit), errors.Is(err, storage.ErrKeyLimit):
 				code, msg = http.StatusConflict, err.Error()
@@ -242,14 +242,23 @@ func body[T any](fn func(*http.Request, T) (any, error)) http.HandlerFunc {
 }
 
 func project(r *http.Request, p finance.Plan) (any, error) {
-	out, err := finance.ProjectContext(r.Context(), p)
-	if err == nil && r.URL.Query().Get("real") == "true" {
-		err = out.TodayContext(r.Context(), p.Inflation)
-	}
+	out, err := calculateProjection(r.Context(), p, r.URL.Query().Get("real") == "true")
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", storage.ErrInvalid, err)
 	}
 	return out, nil
+}
+
+func calculateProjection(ctx context.Context, p finance.Plan, realTerms bool) (finance.Projection, error) {
+	out, err := finance.ProjectContext(ctx, p)
+	if err == nil && realTerms {
+		err = out.TodayContext(ctx, p.Inflation)
+	}
+	return out, err
+}
+
+func validBenefitInputs(earnings int64, years, age int) bool {
+	return earnings >= 0 && earnings <= finance.MaxMoney && years >= 0 && years <= 80 && age >= 62 && age <= 70
 }
 
 func benefit(r *http.Request) (any, error) {
@@ -257,7 +266,7 @@ func benefit(r *http.Request) (any, error) {
 	earnings, e1 := strconv.ParseInt(q.Get("earnings"), 10, 64)
 	years, e2 := strconv.Atoi(q.Get("years"))
 	age, e3 := strconv.Atoi(q.Get("age"))
-	if e1 != nil || e2 != nil || e3 != nil || earnings < 0 || earnings > finance.MaxMoney || years < 0 || years > 80 || age < 62 || age > 70 {
+	if e1 != nil || e2 != nil || e3 != nil || !validBenefitInputs(earnings, years, age) {
 		return nil, fmt.Errorf("%w: enter nonnegative earnings, 0–80 working years and claim age 62–70", storage.ErrInvalid)
 	}
 	return struct{ Amount int64 }{finance.EstimateBenefit(earnings, years, age)}, nil

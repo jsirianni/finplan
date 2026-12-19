@@ -212,18 +212,20 @@ dialog h2{overflow-wrap:anywhere}
 #account small,#identity{display:block;padding:0 12px;overflow-wrap:anywhere}
 #identity{font-size:13px;margin:3px 0 5px}
 
-#keys{width:min(560px,92vw)}
-#keys .key-tools{justify-content:flex-start;flex-wrap:wrap;margin:16px 0 8px}
+.access{width:min(560px,92vw)}
+.access .row.key-tools{justify-content:flex-start;flex-wrap:wrap;margin:16px 0 8px}
 .key-tools [aria-pressed=true]{background:var(--tint);font-weight:700}
-#refresh-keys{margin-left:auto}
-#activity-list{margin:0;padding:0;list-style:none}
-#activity-list li{overflow-wrap:anywhere;padding:12px 0;border-top:1px solid var(--border)}
-#keys time{display:block}
-#keys li small{line-height:1.5}
-#key-list .row{align-items:flex-start;flex-wrap:wrap}
-#key-list li>div{flex:1 1 260px}
-#keys .row{justify-content:space-between}
-#keys p{margin:8px 0 18px}
+.key-tools button:last-child{margin-left:auto}
+.access ul{margin:0;padding:0;list-style:none}
+.access li{overflow-wrap:anywhere;padding:12px 0;border-top:1px solid var(--border)}
+.access time{display:block}
+.access li small{line-height:1.5}
+.access li.row{align-items:flex-start;flex-wrap:wrap}
+.access li>div{flex:1 1 260px;min-width:0}
+.access .row{justify-content:space-between}
+.access p{margin:8px 0 18px}
+#app-error:empty,#app-status:empty{display:none}
+#app-list li>div small{margin-top:4px}
 #key-form{gap:14px}
 #key-form fieldset{margin:0;min-width:0;border:1px solid var(--border);border-radius:10px;padding:4px 12px 8px}
 #key-form legend,#key-form strong{font-size:13px;font-weight:650}
@@ -233,11 +235,8 @@ dialog h2{overflow-wrap:anywhere}
 #key-access{border-radius:10px;background:var(--tint);padding:12px;font-size:13px}
 #key-access small{margin-top:6px;color:var(--text)}
 #keys #key-error:empty{margin:12px 0}
-#key-list li>div{min-width:0}
 #key-list small{margin-top:3px}
-@media(max-width:440px){#keys{padding:16px}#key-form .row{flex-wrap:wrap}}
+@media(max-width:440px){.access{padding:16px}#key-form .row{flex-wrap:wrap}}
 #disclosure{padding:14px;background:var(--tint);border-radius:10px}
 #secret{display:block;overflow-wrap:anywhere;user-select:all;margin-bottom:14px}
-#key-list{margin:0;padding:0}
-#key-list li{padding:12px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
 #key-list li:last-child{padding-bottom:0}

@@ -3,7 +3,7 @@
   "info": {
     "title": "Finplan API",
     "version": "1.0.0",
-    "description": "[Download the OpenAPI document](/openapi.json) without cookies or credentials. All examples are fictional.\n\n### Using a personal key\nSign in with Google on an HTTPS deployment. Open **… → API keys**, choose a lifetime and create a named key and store its secret immediately. Analyze grants only `plans:read` and `projections:run`. Choose additional permissions explicitly. Each operation lists all required grants. HEAD uses the corresponding GET permissions. Use only the data operations under Plans, Preferences and Calculations. Send `Authorization: Bearer <secret>` on each request, without cookies or a view header. Never include a key in a URL. Revoke it from the same menu.\n\nWith Node.js 24 and the Finplan source, set `FINPLAN_SERVER_PUBLIC_URL` to your HTTPS origin without a trailing slash and load `FINPLAN_API_KEY` from a secret store. Use a key with `plans:read` and `plans:write`. Run `node scripts/add-asset.mjs` to list plans. Set `FINPLAN_PLAN_ID` to a disposable plan and run again to add and verify $100 of cash.\n\n### Browser sessions\nUse the same origin. After Google sign-in, call getSession with the session cookie. Send the returned View as `X-Finplan-View` with the cookie for every other API request. Browser writes require the matching Origin. Session and API key management reject bearer keys. The default local installation needs no authentication for data or getSession. Logout and key management are unavailable locally.\n\n### Request conventions\nSend a single JSON object of at most 1 MiB for operations with a request body. Unknown fields are rejected. Use integer USD cents and basis points (100 = 1%). PUT replaces the complete resource. Validate the response status before decoding JSON. Authentication and origin errors before dispatch are plain text. If authorization ends during key creation, the 401 response is JSON. Check Content-Type before reading the error. Missing, expired, revoked or invalid credentials return 401. Insufficient grants return 403 before input validation or resource lookup. Another owner's plan or key is indistinguishable from a missing one (404)."
+    "description": "[Download the OpenAPI document](/openapi.json) without cookies or credentials. All examples are fictional.\n\n### Using a personal key\nSign in with Google on an HTTPS deployment. Open **… → API keys**, choose a lifetime and create a named key and store its secret immediately. Analyze grants only `plans:read` and `projections:run`. Choose additional permissions explicitly. Each operation lists all required grants. HEAD uses the corresponding GET permissions. Use only the data operations under Plans, Preferences and Calculations. Send `Authorization: Bearer <secret>` on each request, without cookies or a view header. Never include a key in a URL. Revoke it from the same menu.\n\nWith Node.js 24 and the Finplan source, set `FINPLAN_SERVER_PUBLIC_URL` to your HTTPS origin without a trailing slash and load `FINPLAN_API_KEY` from a secret store. Use a key with `plans:read` and `plans:write`. Run `node scripts/add-asset.mjs` to list plans. Set `FINPLAN_PLAN_ID` to a disposable plan and run again to add and verify $100 of cash.\n\n### Browser sessions\nUse the same origin. After Google sign-in, call getSession with the session cookie. Send the returned View as `X-Finplan-View` with the cookie for every other API request. Browser writes require the matching Origin. Session, API key and connected app management reject bearer keys. MCP tokens cannot authorize REST requests. The default local installation needs no authentication for data or getSession. Logout, key management and connected apps are unavailable locally.\n\n### Request conventions\nSend a single JSON object of at most 1 MiB for operations with a request body. Unknown fields are rejected. Use integer USD cents and basis points (100 = 1%). PUT replaces the complete resource. Validate the response status before decoding JSON. Authentication and origin errors before dispatch are plain text. If authorization ends during key creation, the 401 response is JSON. Check Content-Type before reading the error. Missing, expired, revoked or invalid credentials return 401. Insufficient grants return 403 before input validation or resource lookup. Another owner's plan, key or app connection is indistinguishable from a missing one (404)."
   },
   "servers": [
     {
@@ -410,7 +410,7 @@
         ],
         "operationId": "logout",
         "summary": "Sign out",
-        "description": "Invalidate the current hosted browser session and clear its cookies. Existing API keys remain active.",
+        "description": "Invalidate the current hosted browser session and clear its cookies. Existing API keys and connected apps remain active.",
         "security": [
           {
             "BrowserSession": [],
@@ -429,6 +429,202 @@
           },
           "500": {
             "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/api/v1/mcp-activity": {
+      "get": {
+        "tags": [
+          "Connected apps"
+        ],
+        "operationId": "listMcpActivity",
+        "summary": "List app activity",
+        "description": "Available only to HTTPS browser sessions when MCP is enabled. Returns the latest 10,000 recorded tool calls from the last 30 days, newest first. Some calls may be missing if recording failed. Use NextCursor unchanged as the only parameter until it is null.",
+        "security": [
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "description": "Opaque position from the previous page. Omit on first request.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,256}$"
+            },
+            "example": "MTgwMDAwMDAwMDAwMC4xLjEuZGVtbw"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Activity across this owner's connections.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPActivityPage"
+                },
+                "example": {
+                  "Items": [
+                    {
+                      "ID": "demo-connection",
+                      "At": "2027-01-10T17:16:00Z",
+                      "Tool": "list_plans",
+                      "Outcome": "success"
+                    }
+                  ],
+                  "NextCursor": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
+    "/api/v1/mcp-connections": {
+      "get": {
+        "tags": [
+          "Connected apps"
+        ],
+        "operationId": "listMcpConnections",
+        "summary": "List connected apps",
+        "description": "Available only to HTTPS browser sessions when MCP is enabled. Returns the owner's active connections, newest first. Omit query parameters.",
+        "security": [
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One connection per client.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 100,
+                  "items": {
+                    "$ref": "#/components/schemas/MCPConnection"
+                  }
+                },
+                "example": [
+                  {
+                    "ID": "demo-connection",
+                    "Client": "example-app",
+                    "Grants": [
+                      "plans:read",
+                      "projections:run"
+                    ],
+                    "CreatedAt": "2027-01-10T17:15:00Z",
+                    "ExpiresAt": "2027-02-09T17:15:00Z",
+                    "LastUsedAt": "2027-01-10T17:16:00Z"
+                  }
+                ]
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
+    "/api/v1/mcp-connections/{id}": {
+      "delete": {
+        "tags": [
+          "Connected apps"
+        ],
+        "operationId": "disconnectMcp",
+        "summary": "Disconnect an app",
+        "description": "Available only to HTTPS browser sessions when MCP is enabled. Use the connection ID from listMcpConnections. Omit query parameters. Revocation blocks the next call and token renewal. Calls already authorized may finish.",
+        "security": [
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "example": "demo-connection"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Disconnected. No response body."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Connection expired, was disconnected, is missing or belongs to another owner.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "connection not found"
+                }
+              }
+            }
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
           }
         }
       }
@@ -1457,7 +1653,7 @@
         ],
         "operationId": "getSession",
         "summary": "Read the browser session",
-        "description": "After sign-in, use this endpoint without a view header. Send View as X-Finplan-View with subsequent browser API requests. A local installation returns empty strings, zero times and APIKeys false.",
+        "description": "After sign-in, use this endpoint without a view header. Send View as X-Finplan-View with subsequent browser API requests. A local installation returns empty strings, zero times and APIKeys false. MCP is omitted when disabled.",
         "security": [
           {
             "BrowserSession": []
@@ -1465,7 +1661,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Session details and key management availability.",
+            "description": "Session details and availability of API keys and connected apps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1476,7 +1672,8 @@
                   "View": "example-view",
                   "Expires": 1800000000,
                   "RemainingMS": 3600000,
-                  "APIKeys": true
+                  "APIKeys": true,
+                  "MCP": true
                 }
               }
             }
@@ -1889,6 +2086,11 @@
           "APIKeys": {
             "type": "boolean",
             "description": "True if this session can manage personal keys."
+          },
+          "MCP": {
+            "type": "boolean",
+            "const": true,
+            "description": "Present only when the signed-in owner can review and disconnect MCP apps."
           }
         }
       },
@@ -2458,6 +2660,136 @@
               "$ref": "#/components/schemas/Cost"
             },
             "description": "Active obligations or null if none."
+          }
+        }
+      },
+      "MCPConnection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ID",
+          "Client",
+          "Grants",
+          "CreatedAt",
+          "ExpiresAt",
+          "LastUsedAt"
+        ],
+        "properties": {
+          "ID": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$",
+            "description": "Public connection ID. Reconnecting creates a new ID."
+          },
+          "Client": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$",
+            "description": "Registered client ID."
+          },
+          "Grants": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "type": "string",
+              "enum": [
+                "plans:read",
+                "projections:run"
+              ]
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "CreatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$",
+            "description": "When the owner approved this connection."
+          },
+          "ExpiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$",
+            "description": "Absolute expiration of this connection, including all renewals."
+          },
+          "LastUsedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last recorded tool call, including denials and failures. Null when none was recorded."
+          }
+        }
+      },
+      "MCPActivityItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ID",
+          "At",
+          "Tool",
+          "Outcome"
+        ],
+        "properties": {
+          "ID": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$",
+            "description": "Public connection ID at the time of the call."
+          },
+          "At": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "Tool": {
+            "type": "string",
+            "enum": [
+              "list_plans",
+              "get_plan",
+              "run_projection",
+              "estimate_benefit",
+              ""
+            ],
+            "description": "The empty string marks an unknown tool."
+          },
+          "Outcome": {
+            "enum": [
+              "success",
+              "denied",
+              "failed"
+            ]
+          }
+        }
+      },
+      "MCPActivityPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "Items",
+          "NextCursor"
+        ],
+        "properties": {
+          "Items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/MCPActivityItem"
+            }
+          },
+          "NextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,256}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

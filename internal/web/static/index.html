@@ -30,6 +30,7 @@
           <small>Signed in as</small>
           <strong id="identity"></strong>
           <button id="manage-keys" hidden>API keys</button>
+          <button id="manage-apps" hidden>Connected apps</button>
           <button id="logout">Sign out</button>
         </div>
       </div>
@@ -100,7 +101,26 @@
     </div>
   </form>
 </dialog>
-<dialog id="keys" aria-labelledby="keys-title">
+<dialog id="apps" class="access" aria-labelledby="apps-title">
+  <div class="row">
+    <h2 id="apps-title">Connected apps</h2>
+    <button id="close-apps" class="icon" aria-label="Close connected apps"><span data-icon="close"></span></button>
+  </div>
+  <div id="app-content">
+    <div class="row key-tools">
+      <button id="show-apps" aria-pressed="true">Apps</button>
+      <button id="show-app-activity" aria-pressed="false">Activity</button>
+      <button id="refresh-apps">Refresh</button>
+    </div>
+    <p id="app-help">Plan access covers names, IDs, spending and timing for all your plans. Apps cannot save changes. Disconnect an app to block new calls and token renewals.</p>
+    <p id="app-activity-help" hidden>Up to 30 days and 10,000 recorded tool calls across your connections. Some calls may be missing if recording failed.</p>
+    <ul id="app-list" aria-label="Your connections"></ul>
+    <button id="more-app-activity" hidden>Load more activity</button>
+  </div>
+  <small id="app-status" role="status"></small>
+  <p id="app-error" role="alert" class="danger"></p>
+</dialog>
+<dialog id="keys" class="access" aria-labelledby="keys-title">
   <div class="row">
     <h2 id="keys-title">API keys</h2>
     <button id="close-keys" class="icon" aria-label="Close API keys"><span data-icon="close"></span></button>

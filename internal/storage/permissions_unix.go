@@ -13,7 +13,13 @@ import (
 // SQLite opens files by name. Only use a directory where other users cannot
 // replace checked entries between creation and the driver's subsequent opens.
 func sqliteFile(path string) (string, error) {
-	absolute, err := filepath.Abs(path)
+	return prepareSQLiteFile(path, filepath.Abs, os.OpenRoot, (*os.File).Close)
+}
+
+// Pass these operations per call so tests can exercise failures without
+// changing the working directory or racing another process.
+func prepareSQLiteFile(path string, abs func(string) (string, error), openRoot func(string) (*os.Root, error), closeFile func(*os.File) error) (string, error) {
+	absolute, err := abs(path)
 	if err != nil {
 		return "", err
 	}
@@ -26,7 +32,7 @@ func sqliteFile(path string) (string, error) {
 	if !ok || (owner.Uid != 0 && int(owner.Uid) != os.Geteuid()) || !parent.IsDir() || parent.Mode().Perm()&0022 != 0 {
 		return "", ErrSQLitePermissions
 	}
-	root, err := os.OpenRoot(dir)
+	root, err := openRoot(dir)
 	if err != nil {
 		return "", err
 	}
@@ -38,7 +44,7 @@ func sqliteFile(path string) (string, error) {
 	// O_EXCL never opens an existing file or follows a final symlink.
 	f, err := root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
 	if err == nil {
-		if err = f.Close(); err != nil {
+		if err = closeFile(f); err != nil {
 			return "", err
 		}
 	} else if !errors.Is(err, os.ErrExist) {

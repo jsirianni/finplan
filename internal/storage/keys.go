@@ -96,7 +96,8 @@ func (s *Store) millis() int64 {
 	return now().UnixMilli()
 }
 
-func validLifetime(seconds int64) bool {
+// ValidLifetime reports whether a key or MCP connection can use this lifetime.
+func ValidLifetime(seconds int64) bool {
 	switch seconds {
 	case 900, 3600, 86400, 604800, 2592000, 7776000:
 		return true
@@ -128,7 +129,7 @@ func (row keyRow) metadata(now int64) (APIKey, error) {
 	key.Grants, key.InvalidPermissions = grants, !ok
 	start, end := key.CreatedAt.UnixMilli(), key.ExpiresAt.UnixMilli()
 	duration := end - start
-	scheduled := row.kind == "expiry" && start >= 0 && end >= 0 && duration%1000 == 0 && validLifetime(duration/1000)
+	scheduled := row.kind == "expiry" && start >= 0 && end >= 0 && duration%1000 == 0 && ValidLifetime(duration/1000)
 	if !scheduled {
 		key.ExpiresAt = time.Time{}
 	}
@@ -154,7 +155,7 @@ func (row keyRow) metadata(now int64) (APIKey, error) {
 // CreateAPIKey returns the secret once. Only its SHA-256 digest goes to SQL.
 // authorize checks the issuing session immediately before commit.
 func (s *Store) CreateAPIKey(ctx context.Context, name string, grants GrantSet, lifetimeSeconds int64, authorize func() error) (APIKey, string, error) {
-	if !grants.Valid() || !validLifetime(lifetimeSeconds) {
+	if !grants.Valid() || !ValidLifetime(lifetimeSeconds) {
 		return APIKey{}, "", ErrInvalid
 	}
 	name = strings.TrimSpace(name)
@@ -166,12 +167,8 @@ func (s *Store) CreateAPIKey(ctx context.Context, name string, grants GrantSet, 
 	// Each independent rand.Text call supplies at least 128 random bits.
 	secret := keyPrefix(row.id) + "_" + rand.Text() + rand.Text()
 	err := s.confirm(ctx, func(tx *sql.Tx) error {
-		// Serialize issuance with suspension, even if this request passed
-		// browser authentication before the operator revoked access.
-		var idCheck string
-		if err := tx.QueryRowContext(ctx, `UPDATE users SET auth_version=auth_version
-            WHERE id=$1 AND NOT suspended AND auth_version=$2 RETURNING id`, s.owner, s.authVersion).Scan(&idCheck); err != nil {
-			return accessResult(err)
+		if err := s.lockActiveOwner(ctx, tx); err != nil {
+			return err
 		}
 		start = s.millis()
 		end = start + lifetimeSeconds*1000

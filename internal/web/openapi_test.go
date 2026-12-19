@@ -54,6 +54,7 @@ func TestOpenAPIDocument(t *testing.T) {
 	browser := routeSet{logoutRoute: true}
 	browserRoutes(browser, nil, nil)
 	new(hosted).keyRoutes(browser, nil, "")
+	new(hosted).mcpRoutes(browser, nil)
 	bearer := routeSet{}
 	dataRoutes(bearer, nil)
 	for pattern := range browser {
