@@ -16,7 +16,7 @@ type MCPEvent struct {
 
 func validMCPEvent(tool, outcome string) bool {
 	switch tool {
-	case "list_plans", "get_plan", "run_projection", "estimate_benefit":
+	case "list_plans", "get_plan", "run_projection", "compare_scenarios", "estimate_benefit":
 		return outcome == "success" || outcome == "denied" || outcome == "failed"
 	case "":
 		return outcome == "denied"

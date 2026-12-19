@@ -335,6 +335,7 @@ func TestActivityAtomicity(t *testing.T) {
 		expect(t, bearer.SetPreferences(ctx, next), ErrActivityUnavailable)
 		expectPlan(t, owner, p)
 		assertCount(t, db.db, "SELECT count(*) FROM users WHERE activity_seq<>0", 0)
+		assertCount(t, db.db, "SELECT count(*) FROM plan_revisions", 3) // Two Baselines and the fixture.
 		if prefs(t, owner) != settings {
 			t.Fatal("selection changed")
 		}

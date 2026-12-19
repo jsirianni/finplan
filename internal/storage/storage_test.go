@@ -160,7 +160,7 @@ func testPersistenceAndIndependence(t *testing.T, openStore func() *Store) {
 	if prefs(t, s).Selected != alt.ID {
 		t.Fatal("selection was not updated")
 	}
-	for _, table := range []string{"people", "assets", "liabilities"} {
+	for _, table := range []string{"people", "assets", "liabilities", "plan_revisions"} {
 		var count int
 		check(t, s.db.QueryRowContext(t.Context(), "SELECT count(*) FROM "+table+" WHERE plan_id=$1", p.ID).Scan(&count))
 		if count != 0 {
@@ -367,6 +367,7 @@ func TestCanceledSaveWaitingForConnection(t *testing.T) {
 		}
 		check(t, conn.Close())
 		expectPlan(t, s, original)
+		assertCount(t, s.db, "SELECT count(*) FROM plan_revisions", 1)
 	})
 }
 
