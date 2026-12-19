@@ -40,7 +40,7 @@ func testPlans(t *testing.T, db *storage.Store, err error) {
 		if s, ok := payload.(string); ok {
 			b = []byte(s)
 		}
-		req := httptest.NewRequest(method, "http://127.0.0.1:8080/api/v1/"+path, bytes.NewReader(b))
+		req := httptest.NewRequestWithContext(t.Context(), method, "http://127.0.0.1:8080/api/v1/"+path, bytes.NewReader(b))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Origin", "http://127.0.0.1:8080")
 		w := httptest.NewRecorder()
@@ -120,7 +120,7 @@ func TestBrowserBoundary(t *testing.T) {
 	app := New(nil, 8080)
 	for _, path := range []string{"/", "/app.js", "/style.css"} {
 		w := httptest.NewRecorder()
-		app.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost:8080"+path, nil))
+		app.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", "http://localhost:8080"+path, nil))
 		if w.Code != 200 || w.Body.Len() == 0 || w.Header().Get("Content-Security-Policy") == "" {
 			t.Fatal(path, w.Code)
 		}
@@ -128,7 +128,7 @@ func TestBrowserBoundary(t *testing.T) {
 	for _, test := range []struct{ host, origin, site string }{
 		{"evil.invalid:8080", "", ""}, {"localhost:8080", "http://untrusted.invalid", ""}, {"127.0.0.1:8080", "", "cross-site"},
 	} {
-		req := httptest.NewRequest("POST", "http://"+test.host+"/api/v1/plans", nil)
+		req := httptest.NewRequestWithContext(t.Context(), "POST", "http://"+test.host+"/api/v1/plans", nil)
 		req.Header.Set("Origin", test.origin)
 		req.Header.Set("Sec-Fetch-Site", test.site)
 		w := httptest.NewRecorder()
@@ -181,7 +181,7 @@ func TestLostCreateAcknowledgement(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	dataRoutes(bearerRoutes{mux, grants}, unconfirmedCreate{scoped})
-	r := bearerRequest("POST", base+"plans", key.Secret, map[string]string{"Name": "committed"})
+	r := bearerRequest(t.Context(), "POST", base+"plans", key.Secret, map[string]string{"Name": "committed"})
 	w := httptest.NewRecorder()
 	h.dispatch(w, r, mux, scoped, time.Now())
 	if w.Code != 500 || strings.TrimSpace(w.Body.String()) != `{"error":"The change could not be confirmed. Check saved state before retrying."}` {

@@ -23,7 +23,7 @@ func TestReplacePreferences(t *testing.T) {
 				key := issue(t, c, "Preferences")
 				api = func(method, path string, payload any, status int, result any) {
 					t.Helper()
-					checkBearer(t, c.handler, bearerRequest(method, base+path, key.Secret, payload), status, result)
+					checkBearer(t, c.handler, bearerRequest(t.Context(), method, base+path, key.Secret, payload), status, result)
 				}
 			}
 

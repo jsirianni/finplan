@@ -63,7 +63,7 @@ func TestStartup(t *testing.T) {
 	if err := run(ctx, []string{"--help"}, io.Discard, io.Discard, root); err != nil {
 		t.Fatal(err)
 	}
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}

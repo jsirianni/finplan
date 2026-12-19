@@ -76,9 +76,9 @@ func authorizeMCPLoopback(t *testing.T, srv *httptest.Server, choose func(url.Va
 		t.Helper()
 		var req *http.Request
 		if form == nil {
-			req, _ = http.NewRequest("GET", srv.URL+path, nil)
+			req, _ = http.NewRequestWithContext(t.Context(), "GET", srv.URL+path, nil)
 		} else {
-			req, _ = http.NewRequest("POST", srv.URL+path, strings.NewReader(form.Encode()))
+			req, _ = http.NewRequestWithContext(t.Context(), "POST", srv.URL+path, strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req.Header.Set("Origin", srv.URL)
 		}
@@ -221,7 +221,12 @@ func TestMCPSpendingWorkflow(t *testing.T) {
 	if owner.DisconnectMCP(ctx, connections[0].ID) != nil {
 		t.Fatal("disconnect")
 	}
-	resp, e := client.Post(srv.URL+mcpPath, "application/json", strings.NewReader("{}"))
+	req, e := http.NewRequestWithContext(ctx, "POST", srv.URL+mcpPath, strings.NewReader("{}"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, e := client.Do(req)
 	if e != nil {
 		t.Fatal("loopback after disconnect")
 	}
@@ -303,10 +308,16 @@ func TestMCPNarrowedConsent(t *testing.T) {
 	}
 	check(token.AccessToken)
 	elapsed.Store(int64(5 * time.Minute))
-	resp, err := srv.Client().PostForm(srv.URL+tokenPath, url.Values{
+	form := url.Values{
 		"grant_type": {"refresh_token"}, "refresh_token": {token.RefreshToken}, "resource": {srv.URL + mcpPath},
 		"client_id": {exampleApp.ID}, "client_secret": {exampleApp.Secret},
-	})
+	}
+	req, err := http.NewRequestWithContext(t.Context(), "POST", srv.URL+tokenPath, strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := srv.Client().Do(req)
 	if err != nil {
 		t.Fatal("loopback refresh failed")
 	}
@@ -343,8 +354,8 @@ func TestMCPGrantTable(t *testing.T) {
 	}
 }
 
-func mcpWire(h *hosted, token, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest("POST", origin+mcpPath, strings.NewReader(body))
+func mcpWire(ctx context.Context, h *hosted, token, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequestWithContext(ctx, "POST", origin+mcpPath, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("Mcp-Protocol-Version", "2025-11-25")
@@ -388,7 +399,7 @@ func TestMCPAuthenticatedMatrix(t *testing.T) {
 		}
 		for name, c := range cases {
 			raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": c.args}})
-			w := mcpWire(h, token.Access, string(raw))
+			w := mcpWire(t.Context(), h, token.Access, string(raw))
 			if i&c.need == c.need {
 				if w.Code != 200 || !strings.Contains(w.Body.String(), "structuredContent") {
 					t.Fatalf("grant %d %s failed (%d)", i, name, w.Code)

@@ -45,10 +45,10 @@ func testHostedOwnerSuspension(t *testing.T, open func(string) (*storage.Store, 
 	checkKeys := func(c client, status int) {
 		t.Helper()
 		for _, key := range []issuedKey{first, second} {
-			checkBearer(t, c.handler, bearerRequest("GET", base+"plans", key.Secret, nil), status, nil)
+			checkBearer(t, c.handler, bearerRequest(t.Context(), "GET", base+"plans", key.Secret, nil), status, nil)
 		}
-		checkBearer(t, c.handler, bearerRequest("GET", base+"plans", other.Secret, nil), 200, nil)
-		checkBearer(t, c.handler, bearerRequest("GET", base+"preferences", other.Secret, nil), 403, nil)
+		checkBearer(t, c.handler, bearerRequest(t.Context(), "GET", base+"plans", other.Secret, nil), 200, nil)
+		checkBearer(t, c.handler, bearerRequest(t.Context(), "GET", base+"preferences", other.Secret, nil), 403, nil)
 	}
 	checkKeys(anon, 200)
 	if err := db.SetSuspended(t.Context(), "fixture", "test", "alice", true); err != nil {
@@ -87,5 +87,5 @@ func testHostedOwnerSuspension(t *testing.T, open func(string) (*storage.Store, 
 		t.Fatal("suspension changed saved plan")
 	}
 	key := issue(t, restored, "Replacement")
-	checkBearer(t, fresh.handler, bearerRequest("GET", base+"plans", key.Secret, nil), 200, nil)
+	checkBearer(t, fresh.handler, bearerRequest(t.Context(), "GET", base+"plans", key.Secret, nil), 200, nil)
 }

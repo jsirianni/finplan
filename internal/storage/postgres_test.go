@@ -39,7 +39,7 @@ func TestPostgresConfig(t *testing.T) {
 		t.Fatal("unexpected local connection settings")
 	}
 	// A closed loopback listener gives a connection error without a live service.
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
 	check(t, err)
 	addr := ln.Addr().String()
 	check(t, ln.Close())
@@ -203,7 +203,7 @@ func TestPostgresFullPlanInsertCount(t *testing.T) {
 	_, err = s.Save(t.Context(), p)
 	check(t, err)
 	var total, tables int
-	check(t, s.db.QueryRow("SELECT count(*), count(DISTINCT child) FROM inserts").Scan(&total, &tables))
+	check(t, s.db.QueryRowContext(t.Context(), "SELECT count(*), count(DISTINCT child) FROM inserts").Scan(&total, &tables))
 	if total != 3 || tables != 3 {
 		t.Fatalf("got %d insert statements across %d tables, want one per table", total, tables)
 	}

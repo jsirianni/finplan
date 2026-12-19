@@ -137,13 +137,13 @@ func TestBearerPolicyDefaultDeny(t *testing.T) {
 	routes.HandleFunc("GET "+base+"plans", next)
 	for _, handler := range []http.Handler{mux, authorizeKey(63, 0, next), authorizeKey(255, 1, next), authorizeKey(63, 64, next)} {
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest("GET", base+"future", nil))
+		handler.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", base+"future", nil))
 		if w.Code != 403 || w.Body.String() != deniedMessage || calls != 0 {
 			t.Fatal("unmapped or invalid policy passed")
 		}
 	}
 	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, httptest.NewRequest("GET", base+"plans", nil))
+	mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", base+"plans", nil))
 	if w.Code != 204 || calls != 1 {
 		t.Fatal("mapped operation did not run")
 	}
@@ -179,7 +179,8 @@ func snapshotOwner(t *testing.T, owner *storage.Store) ownerState {
 	return ownerState{list, plans, prefs}
 }
 
-func (c grantCase) request(method, secret string, p finance.Plan) *http.Request {
+func (c grantCase) request(t *testing.T, method, secret string, p finance.Plan) *http.Request {
+	t.Helper()
 	_, path, _ := strings.Cut(c.pattern, " ")
 	path = strings.ReplaceAll(path, "{id}", p.ID)
 	var body any
@@ -200,7 +201,7 @@ func (c grantCase) request(method, secret string, p finance.Plan) *http.Request 
 	default:
 		panic("missing request for " + c.id)
 	}
-	return bearerRequest(method, path, secret, body)
+	return bearerRequest(t.Context(), method, path, secret, body)
 }
 
 func (c grantCase) success(t *testing.T, w *httptest.ResponseRecorder, before, after ownerState, p finance.Plan) {
@@ -338,7 +339,7 @@ func TestBearerGrantMatrix(t *testing.T) {
 			for _, method := range tc.methods() {
 				before := snapshotOwner(t, owner)
 				p := before.plans[id]
-				r := tc.request(method, key.Secret, p)
+				r := tc.request(t, method, key.Secret, p)
 				status, outcome := 403, "denied"
 				if tc.allowed(grants) {
 					status, outcome = 200, "success"

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/cookiejar"
@@ -29,14 +30,14 @@ func mcpHost(t *testing.T) *hosted {
 	return h
 }
 
-func oauthRequest(h *hosted, method, path string, values url.Values, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+func oauthRequest(ctx context.Context, h *hosted, method, path string, values url.Values, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	body := ""
 	if method == "GET" && values != nil {
 		path += "?" + values.Encode()
 	} else if values != nil {
 		body = values.Encode()
 	}
-	r := httptest.NewRequest(method, origin+path, strings.NewReader(body))
+	r := httptest.NewRequestWithContext(ctx, method, origin+path, strings.NewReader(body))
 	r.Header.Set("Origin", origin)
 	if values != nil {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -61,7 +62,7 @@ func TestMCPDiscoveryAndDisabled(t *testing.T) {
 		t.Fatal("empty clients enabled")
 	}
 	for _, path := range []string{mcpPath, tokenPath, issuerInfoPath, resourceInfoPath, authorizePath, consentPath} {
-		w := oauthRequest(h, "GET", path, nil)
+		w := oauthRequest(t.Context(), h, "GET", path, nil)
 		if w.Code < 400 || w.Header().Get("WWW-Authenticate") != "" {
 			t.Fatal("disabled endpoint available")
 		}
@@ -69,25 +70,25 @@ func TestMCPDiscoveryAndDisabled(t *testing.T) {
 	if h.enableMCP(t.Context(), []config.MCPClient{exampleApp}) != nil {
 		t.Fatal("enable")
 	}
-	requireOAuthStatus(t, oauthRequest(h, "GET", issuerInfoPath, nil), 200, "S256")
+	requireOAuthStatus(t, oauthRequest(t.Context(), h, "GET", issuerInfoPath, nil), 200, "S256")
 	for _, path := range []string{resourceInfoPath, issuerInfoPath} {
-		w := oauthRequest(h, "GET", path, nil)
+		w := oauthRequest(t.Context(), h, "GET", path, nil)
 		requireOAuthStatus(t, w, 200, "projections:run")
 		for _, bad := range []string{`"` + exampleApp.ID + `"`, exampleApp.Secret, "plans:write", "preferences", "registration_endpoint", "Baseline"} {
 			if strings.Contains(w.Body.String(), bad) {
 				t.Fatal("excess discovery fields")
 			}
 		}
-		requireOAuthStatus(t, oauthRequest(h, "POST", path, nil), 405, "")
+		requireOAuthStatus(t, oauthRequest(t.Context(), h, "POST", path, nil), 405, "")
 	}
 	for _, path := range []string{mcpPath, issuerInfoPath, tokenPath} {
-		requireOAuthStatus(t, oauthRequest(h, "GET", path+"?access_token=canary", nil), 400, "")
+		requireOAuthStatus(t, oauthRequest(t.Context(), h, "GET", path+"?access_token=canary", nil), 400, "")
 	}
-	requireOAuthStatus(t, oauthRequest(h, "DELETE", consentPath, nil), 405, "")
-	requireOAuthStatus(t, oauthRequest(h, "GET", tokenPath, nil), 405, "")
-	requireOAuthStatus(t, oauthRequest(h, "POST", tokenPath, nil), 400, "invalid_request")
+	requireOAuthStatus(t, oauthRequest(t.Context(), h, "DELETE", consentPath, nil), 405, "")
+	requireOAuthStatus(t, oauthRequest(t.Context(), h, "GET", tokenPath, nil), 405, "")
+	requireOAuthStatus(t, oauthRequest(t.Context(), h, "POST", tokenPath, nil), 400, "invalid_request")
 	for _, host := range []string{"malicious.example", "plans.example"} {
-		r := httptest.NewRequest("GET", origin+issuerInfoPath, nil)
+		r := httptest.NewRequestWithContext(t.Context(), "GET", origin+issuerInfoPath, nil)
 		r.Host = host
 		if host == "plans.example" {
 			r.Header.Set("Origin", "https://malicious.example")
@@ -105,7 +106,9 @@ func TestMCPDiscoveryAndDisabled(t *testing.T) {
 func TestMCPRegistrationAndConsent(t *testing.T) {
 	h := mcpHost(t)
 	verifier := oauth2.GenerateVerifier()
-	authorize := func(v url.Values) *httptest.ResponseRecorder { return oauthRequest(h, "GET", authorizePath, v) }
+	authorize := func(v url.Values) *httptest.ResponseRecorder {
+		return oauthRequest(t.Context(), h, "GET", authorizePath, v)
+	}
 	for _, tc := range []struct{ key, value, fail string }{
 		{"redirect_uri", exampleApp.RedirectURI + "/other", ""}, {"client_id", "unregistered", ""}, {"client_secret", "canary", ""}, {"access_token", "canary", ""},
 		{"resource", origin, "invalid_target"}, {"scope", "plans:write", "invalid_scope"}, {"scope", "plans:read plans:read", "invalid_scope"},
@@ -129,7 +132,7 @@ func TestMCPRegistrationAndConsent(t *testing.T) {
 	v := authValues(origin, verifier)
 	v.Add("client_id", exampleApp.ID)
 	requireOAuthStatus(t, authorize(v), 400, "")
-	requireOAuthStatus(t, oauthRequest(h, "GET", consentPath, nil), 400, "")
+	requireOAuthStatus(t, oauthRequest(t.Context(), h, "GET", consentPath, nil), 400, "")
 	v = authValues(origin, verifier)
 	v.Set("scope", "plans:read")
 	c := client{t: t, handler: boundary(h.serve)}.login("carol")
@@ -138,7 +141,7 @@ func TestMCPRegistrationAndConsent(t *testing.T) {
 		w := authorize(v)
 		requireOAuthStatus(t, w, 200, "/oauth/consent")
 		cookie := w.Result().Cookies()[0]
-		page := oauthRequest(h, "GET", consentPath, nil, cookie, c.cookie)
+		page := oauthRequest(t.Context(), h, "GET", consentPath, nil, cookie, c.cookie)
 		requireOAuthStatus(t, page, 200, "carol")
 		if strings.Contains(page.Body.String(), "state_canary") || strings.Contains(page.Body.String(), exampleApp.Secret) || strings.Contains(page.Body.String(), `name="run"`) {
 			t.Fatal("excess consent fields")
@@ -148,19 +151,19 @@ func TestMCPRegistrationAndConsent(t *testing.T) {
 		return cookie, form
 	}
 	cookie, form := start()
-	requireOAuthStatus(t, oauthRequest(h, "POST", consentPath, form, cookie), 401, "")
+	requireOAuthStatus(t, oauthRequest(t.Context(), h, "POST", consentPath, form, cookie), 401, "")
 	form.Set("view", "stale")
-	requireOAuthStatus(t, oauthRequest(h, "POST", consentPath, form, cookie, c.cookie), 403, "")
+	requireOAuthStatus(t, oauthRequest(t.Context(), h, "POST", consentPath, form, cookie, c.cookie), 403, "")
 	form.Set("view", c.view)
 	form.Set("run", "yes")
-	deny := oauthRequest(h, "POST", consentPath, form, cookie, c.cookie)
+	deny := oauthRequest(t.Context(), h, "POST", consentPath, form, cookie, c.cookie)
 	if !strings.Contains(deny.Header().Get("Location"), "error=access_denied") {
 		t.Fatal("scope escalation")
 	}
-	requireOAuthStatus(t, oauthRequest(h, "POST", consentPath, form, cookie, c.cookie), 400, "")
+	requireOAuthStatus(t, oauthRequest(t.Context(), h, "POST", consentPath, form, cookie, c.cookie), 400, "")
 	cookie, form = start()
 	form.Set("decision", "deny")
-	requireOAuthStatus(t, oauthRequest(h, "POST", consentPath, form, cookie, c.cookie), 303, "")
+	requireOAuthStatus(t, oauthRequest(t.Context(), h, "POST", consentPath, form, cookie, c.cookie), 303, "")
 	if len(h.mcp.codes) > 0 {
 		t.Fatal("issued a denied code")
 	}
@@ -169,20 +172,20 @@ func TestMCPRegistrationAndConsent(t *testing.T) {
 	for i := range maxPending {
 		h.mcp.codes[strconv.Itoa(i)] = approval{approved: now}
 	}
-	w := oauthRequest(h, "POST", consentPath, form, cookie, c.cookie)
+	w := oauthRequest(t.Context(), h, "POST", consentPath, form, cookie, c.cookie)
 	if !strings.Contains(w.Header().Get("Location"), "temporarily_unavailable") {
 		t.Fatal("pending code limit")
 	}
 	clear(h.mcp.codes)
 	for range 2 {
 		cookie, form = start()
-		requireOAuthStatus(t, oauthRequest(h, "POST", consentPath, form, cookie, c.cookie), 303, "")
+		requireOAuthStatus(t, oauthRequest(t.Context(), h, "POST", consentPath, form, cookie, c.cookie), 303, "")
 	}
 	if len(h.mcp.codes) != 1 {
 		t.Fatal("second approval left a superseded authorization code")
 	}
 	cookie, _ = start()
-	logout := httptest.NewRequest("POST", origin+base+"logout", nil)
+	logout := httptest.NewRequestWithContext(t.Context(), "POST", origin+base+"logout", nil)
 	logout.AddCookie(c.cookie)
 	logout.AddCookie(cookie)
 	logout.Header.Set("Origin", origin)
@@ -190,7 +193,7 @@ func TestMCPRegistrationAndConsent(t *testing.T) {
 	w = httptest.NewRecorder()
 	h.serve(w, logout)
 	requireOAuthStatus(t, w, 204, "")
-	requireOAuthStatus(t, oauthRequest(h, "GET", consentPath, nil, cookie), 400, "")
+	requireOAuthStatus(t, oauthRequest(t.Context(), h, "GET", consentPath, nil, cookie), 400, "")
 	c = client{t: t, handler: boundary(h.serve)}.login("carol")
 	cookie, form = start()
 	ticks := 0
@@ -201,16 +204,16 @@ func TestMCPRegistrationAndConsent(t *testing.T) {
 		}
 		return now
 	}
-	requireOAuthStatus(t, oauthRequest(h, "POST", consentPath, form, cookie, c.cookie), 400, "")
+	requireOAuthStatus(t, oauthRequest(t.Context(), h, "POST", consentPath, form, cookie, c.cookie), 400, "")
 	h.now = time.Now
 	if err := h.store.SetSuspended(t.Context(), "fixture", "test", "carol", true); err != nil {
 		t.Fatal(err)
 	}
-	requireOAuthStatus(t, oauthRequest(h, "GET", consentPath, nil, cookie, c.cookie), 302, "")
-	requireOAuthStatus(t, oauthRequest(h, "POST", consentPath, form, cookie, c.cookie), 401, "")
+	requireOAuthStatus(t, oauthRequest(t.Context(), h, "GET", consentPath, nil, cookie, c.cookie), 302, "")
+	requireOAuthStatus(t, oauthRequest(t.Context(), h, "POST", consentPath, form, cookie, c.cookie), 401, "")
 	c = client{t: t, handler: boundary(h.serve)}.login("another")
 	testutil.Close(t, h.store)
-	requireOAuthStatus(t, oauthRequest(h, "GET", consentPath, nil, cookie, c.cookie), 503, "")
+	requireOAuthStatus(t, oauthRequest(t.Context(), h, "GET", consentPath, nil, cookie, c.cookie), 503, "")
 	clear(h.mcp.requests)
 	h.mcp.requests["expired"] = consentRequest{expires: now.Add(-time.Minute)}
 	for range maxPendingPerSource {
@@ -226,24 +229,24 @@ func TestMCPDelayedConsentResponse(t *testing.T) {
 	jar, _ := cookiejar.New(nil)
 	start := func() *http.Cookie {
 		t.Helper()
-		w := oauthRequest(h, "GET", authorizePath, authValues(origin, oauth2.GenerateVerifier()), jar.Cookies(u)...)
+		w := oauthRequest(t.Context(), h, "GET", authorizePath, authValues(origin, oauth2.GenerateVerifier()), jar.Cookies(u)...)
 		requireOAuthStatus(t, w, 200, "")
 		jar.SetCookies(u, w.Result().Cookies())
 		return jar.Cookies(u)[0]
 	}
 	first := start()
-	page := oauthRequest(h, "GET", consentPath, nil, first, c.cookie)
+	page := oauthRequest(t.Context(), h, "GET", consentPath, nil, first, c.cookie)
 	form := consentValues(t, page.Body.String())
-	delayed := oauthRequest(h, "POST", consentPath, form, first, c.cookie)
+	delayed := oauthRequest(t.Context(), h, "POST", consentPath, form, first, c.cookie)
 	requireOAuthStatus(t, delayed, 303, "")
 	second := start()
 	jar.SetCookies(u, delayed.Result().Cookies())
 	if cookies := jar.Cookies(u); len(cookies) != 1 || cookies[0].Value != second.Value {
 		t.Fatal("late response cleared the newer consent cookie")
 	}
-	requireOAuthStatus(t, oauthRequest(h, "POST", consentPath, form, first, c.cookie), 400, "")
-	page = oauthRequest(h, "GET", consentPath, nil, second, c.cookie)
-	response := oauthRequest(h, "POST", consentPath, consentValues(t, page.Body.String()), second, c.cookie)
+	requireOAuthStatus(t, oauthRequest(t.Context(), h, "POST", consentPath, form, first, c.cookie), 400, "")
+	page = oauthRequest(t.Context(), h, "GET", consentPath, nil, second, c.cookie)
+	response := oauthRequest(t.Context(), h, "POST", consentPath, consentValues(t, page.Body.String()), second, c.cookie)
 	if loc, err := response.Result().Location(); err != nil || loc.Query().Get("code") == "" {
 		t.Fatal("newer consent failed")
 	}
@@ -268,10 +271,10 @@ func TestMCPOverlappingConsent(t *testing.T) {
 			c := client{t: t, handler: boundary(h.serve)}.login("sam")
 			approve := func(verifier string) string {
 				t.Helper()
-				w := oauthRequest(h, "GET", authorizePath, authValues(origin, verifier))
+				w := oauthRequest(t.Context(), h, "GET", authorizePath, authValues(origin, verifier))
 				cookie := w.Result().Cookies()[0]
-				page := oauthRequest(h, "GET", consentPath, nil, cookie, c.cookie)
-				w = oauthRequest(h, "POST", consentPath, consentValues(t, page.Body.String()), cookie, c.cookie)
+				page := oauthRequest(t.Context(), h, "GET", consentPath, nil, cookie, c.cookie)
+				w = oauthRequest(t.Context(), h, "POST", consentPath, consentValues(t, page.Body.String()), cookie, c.cookie)
 				loc, err := w.Result().Location()
 				if err != nil || loc.Query().Get("code") == "" {
 					t.Fatal("expected authorization code")
@@ -297,7 +300,7 @@ func TestMCPOverlappingConsent(t *testing.T) {
 				t.Fatal("first connection missing")
 			}
 			c.request("DELETE", base+"mcp-connections/"+grants[0].ID, nil, 204)
-			w := oauthRequest(h, "POST", tokenPath, url.Values{
+			w := oauthRequest(t.Context(), h, "POST", tokenPath, url.Values{
 				"client_id": {exampleApp.ID}, "client_secret": {exampleApp.Secret}, "grant_type": {"authorization_code"},
 				"code": {b}, "code_verifier": {vb}, "resource": {h.mcp.resource},
 			})
@@ -322,7 +325,9 @@ func TestMCPCodeExchange(t *testing.T) {
 		return url.Values{"client_id": {exampleApp.ID}, "client_secret": {exampleApp.Secret}, "grant_type": {"authorization_code"},
 			"code": {"synthetic_code"}, "redirect_uri": {exampleApp.RedirectURI}, "code_verifier": {verifier}, "resource": {origin + mcpPath}}
 	}
-	post := func(v url.Values) *httptest.ResponseRecorder { return oauthRequest(h, "POST", tokenPath, v) }
+	post := func(v url.Values) *httptest.ResponseRecorder {
+		return oauthRequest(t.Context(), h, "POST", tokenPath, v)
+	}
 	for _, tc := range []struct {
 		key, value, fail string
 		status           int
@@ -347,7 +352,7 @@ func TestMCPCodeExchange(t *testing.T) {
 	basic := values()
 	basic.Del("client_id")
 	basic.Del("client_secret")
-	req := httptest.NewRequest("POST", origin+tokenPath, strings.NewReader(basic.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", origin+tokenPath, strings.NewReader(basic.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Authorization", "Basic malformed_canary")
 	w := httptest.NewRecorder()
@@ -391,7 +396,7 @@ func TestMCPCodeExchange(t *testing.T) {
 		t.Fatal("tokens not rotated")
 	}
 	requireOAuthStatus(t, post(refresh), 400, "invalid_grant")
-	requireOAuthStatus(t, mcpWire(h, next.AccessToken, "{}"), 401, "")
+	requireOAuthStatus(t, mcpWire(t.Context(), h, next.AccessToken, "{}"), 401, "")
 	h.mcp.codes["synthetic_code"] = grant
 	if h.store.SetSuspended(t.Context(), "fixture", "test", "sam", true) != nil || h.store.SetSuspended(t.Context(), "fixture", "test", "sam", false) != nil {
 		t.Fatal("suspension")

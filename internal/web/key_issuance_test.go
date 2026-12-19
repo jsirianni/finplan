@@ -30,7 +30,7 @@ func TestAPIKeyIssuance(t *testing.T) {
 	}
 	send := func(body, query, media string, status int) *httptest.ResponseRecorder {
 		t.Helper()
-		r := httptest.NewRequest("POST", origin+base+"api-keys"+query, strings.NewReader(body))
+		r := httptest.NewRequestWithContext(t.Context(), "POST", origin+base+"api-keys"+query, strings.NewReader(body))
 		r.AddCookie(c.cookie)
 		r.Header.Set("X-Finplan-View", c.view)
 		r.Header.Set("Origin", origin)
@@ -98,7 +98,7 @@ func TestAPIKeyCorruptPermissions(t *testing.T) {
 	c := client{t: t, handler: boundary(h.serve)}.login("alice")
 	bad := issueWith(t, c, "Damaged", []string{"plans:read"})
 	good := issueWith(t, c, "Healthy", []string{"plans:read"})
-	checkBearer(t, c.handler, bearerRequest("GET", base+"plans", bad.Secret, nil), 200, nil)
+	checkBearer(t, c.handler, bearerRequest(t.Context(), "GET", base+"plans", bad.Secret, nil), 200, nil)
 	// Limit the fault injection to a separate connection in a disposable database.
 	raw, err := sql.Open("sqlite", file)
 	if err != nil {
@@ -106,23 +106,23 @@ func TestAPIKeyCorruptPermissions(t *testing.T) {
 	}
 	raw.SetMaxOpenConns(1)
 	defer testutil.Close(t, raw)
-	if _, err = raw.Exec("PRAGMA ignore_check_constraints=ON"); err != nil {
+	if _, err = raw.ExecContext(t.Context(), "PRAGMA ignore_check_constraints=ON"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = raw.Exec("UPDATE api_keys SET grant_code=0 WHERE id=$1", bad.ID); err != nil {
+	if _, err = raw.ExecContext(t.Context(), "UPDATE api_keys SET grant_code=0 WHERE id=$1", bad.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = raw.Exec("PRAGMA ignore_check_constraints=OFF"); err != nil {
+	if _, err = raw.ExecContext(t.Context(), "PRAGMA ignore_check_constraints=OFF"); err != nil {
 		t.Fatal(err)
 	}
 	if err = raw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	w := checkBearer(t, c.handler, bearerRequest("GET", base+"plans", bad.Secret, nil), 401, nil)
+	w := checkBearer(t, c.handler, bearerRequest(t.Context(), "GET", base+"plans", bad.Secret, nil), 401, nil)
 	if w.Body.String() != "invalid API key\n" {
 		t.Fatal("corruption disclosed")
 	}
-	checkBearer(t, c.handler, bearerRequest("GET", base+"plans", good.Secret, nil), 200, nil)
+	checkBearer(t, c.handler, bearerRequest(t.Context(), "GET", base+"plans", good.Secret, nil), 200, nil)
 	w = c.request("GET", base+"api-keys", nil, 200)
 	var keys []listedKey
 	bad.Grants = []string{}

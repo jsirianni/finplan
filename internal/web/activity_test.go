@@ -31,7 +31,7 @@ func TestActivityAccess(t *testing.T) {
 	}
 	k := issueWith(t, a, "PRIVATE", []string{"plans:read"})
 	for range 10 {
-		checkBearer(t, a.handler, bearerRequest("GET", path, "bad", nil), 401, nil)
+		checkBearer(t, a.handler, bearerRequest(t.Context(), "GET", path, "bad", nil), 401, nil)
 	}
 	for _, tc := range []struct {
 		target string
@@ -39,7 +39,7 @@ func TestActivityAccess(t *testing.T) {
 	}{
 		{path, 403}, {base + "plans/PRIVATE?token=PRIVATE", 404}, {base + "plans?offset=x", 400}, {base + "plans", 200},
 	} {
-		checkBearer(t, a.handler, bearerRequest("GET", tc.target, k.Secret, nil), tc.status, nil)
+		checkBearer(t, a.handler, bearerRequest(t.Context(), "GET", tc.target, k.Secret, nil), tc.status, nil)
 	}
 	a.api("DELETE", "api-keys/"+k.ID, nil, 204, nil)
 	w := a.request("GET", path, nil, 200)
@@ -90,13 +90,13 @@ func TestActivityUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer testutil.Close(t, raw)
-	if _, err = raw.Exec("DROP TABLE api_key_activity"); err != nil {
+	if _, err = raw.ExecContext(t.Context(), "DROP TABLE api_key_activity"); err != nil {
 		t.Fatal(err)
 	}
 	h.maintenance.next = time.Time{}
-	checkBearer(t, c.handler, bearerRequest("POST", base+"plans", key.Secret, map[string]string{"Name": "lost"}), 500, nil)
-	checkBearer(t, c.handler, bearerRequest("GET", base+"plans", key.Secret, nil), 200, nil)
-	checkBearer(t, c.handler, bearerRequest("DELETE", base+"api-keys/"+key.ID, key.Secret, nil), 403, nil)
+	checkBearer(t, c.handler, bearerRequest(t.Context(), "POST", base+"plans", key.Secret, map[string]string{"Name": "lost"}), 500, nil)
+	checkBearer(t, c.handler, bearerRequest(t.Context(), "GET", base+"plans", key.Secret, nil), 200, nil)
+	checkBearer(t, c.handler, bearerRequest(t.Context(), "DELETE", base+"api-keys/"+key.ID, key.Secret, nil), 403, nil)
 	c.request("GET", base+"api-key-activity", nil, 500)
 	if !reflect.DeepEqual(before, snapshotOwner(t, owner)) || !reflect.DeepEqual(warnings, []string{"activity_unavailable", "cleanup_failed"}) {
 		t.Fatal("failure policy", warnings)
@@ -148,7 +148,7 @@ func TestBearerStalledResponse(t *testing.T) {
 	go func() {
 		defer close(done)
 		w := heldResponse{httptest.NewRecorder(), started, release}
-		c.handler.ServeHTTP(w, bearerRequest("POST", base+"project", key.Secret, finance.Default(2026)))
+		c.handler.ServeHTTP(w, bearerRequest(t.Context(), "POST", base+"project", key.Secret, finance.Default(2026)))
 	}()
 	select {
 	case <-started:
@@ -167,7 +167,7 @@ func TestActivityCursorHTTP(t *testing.T) {
 	c := client{t: t, handler: boundary(h.serve)}.login("alice")
 	key := issue(t, c, "test")
 	for range 100 {
-		checkBearer(t, c.handler, bearerRequest("GET", base+"preferences", key.Secret, nil), 200, nil)
+		checkBearer(t, c.handler, bearerRequest(t.Context(), "GET", base+"preferences", key.Secret, nil), 200, nil)
 	}
 	var first, last struct {
 		Items      []activityItem
@@ -202,14 +202,14 @@ func TestExpiredVerifierWriteFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer testutil.Close(t, raw)
-	if _, err = raw.Exec(`CREATE TRIGGER stop BEFORE UPDATE OF verifier ON api_keys
+	if _, err = raw.ExecContext(t.Context(), `CREATE TRIGGER stop BEFORE UPDATE OF verifier ON api_keys
  BEGIN SELECT RAISE(ABORT,'PRIVATE'); END`); err != nil {
 		t.Fatal(err)
 	}
 	now = key.ExpiresAt
 	deny := func(secret string) {
 		t.Helper()
-		w := checkBearer(t, c.handler, bearerRequest("GET", base+"plans", secret, nil), 401, nil)
+		w := checkBearer(t, c.handler, bearerRequest(t.Context(), "GET", base+"plans", secret, nil), 401, nil)
 		if w.Body.String() != "invalid API key\n" {
 			t.Fatal("credential details exposed")
 		}
@@ -222,7 +222,7 @@ func TestExpiredVerifierWriteFailure(t *testing.T) {
 	if !reflect.DeepEqual(warnings, []string{"cleanup_failed"}) {
 		t.Fatal("missing retirement warning")
 	}
-	if _, err = raw.Exec("DROP TRIGGER stop"); err != nil {
+	if _, err = raw.ExecContext(t.Context(), "DROP TRIGGER stop"); err != nil {
 		t.Fatal(err)
 	}
 	deny(key.Secret)

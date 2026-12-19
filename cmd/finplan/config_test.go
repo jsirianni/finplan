@@ -112,7 +112,7 @@ func testMappedPort(t *testing.T, combined bool) {
 	defer proxy.Close()
 	public := "http://" + proxy.Listener.Addr().String()
 	t.Setenv("FINPLAN_SERVER_PUBLIC_URL", public)
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func testMappedPort(t *testing.T, combined bool) {
 	client := &http.Client{Timeout: 5 * time.Second}
 	for i := range 2 {
 		if i == 1 {
-			ln, err = net.Listen("tcp4", target.Host)
+			ln, err = (&net.ListenConfig{}).Listen(t.Context(), "tcp4", target.Host)
 			if err != nil {
 				t.Fatal(err)
 			}

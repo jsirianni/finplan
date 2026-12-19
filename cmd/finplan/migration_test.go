@@ -42,11 +42,11 @@ func TestMigrationLifecycle(t *testing.T) {
 			t.Setenv("FINPLAN_DATABASE_DRIVER", driver)
 			t.Run("conflict", func(t *testing.T) {
 				db := lifecycleDatabase(t, driver)
-				if _, err := db.Exec("CREATE TABLE assets (conflict INTEGER)"); err != nil {
+				if _, err := db.ExecContext(t.Context(), "CREATE TABLE assets (conflict INTEGER)"); err != nil {
 					t.Fatal(err)
 				}
 				expectStartupFailure(t, binary)
-				if _, err := db.Exec("DROP TABLE assets"); err != nil {
+				if _, err := db.ExecContext(t.Context(), "DROP TABLE assets"); err != nil {
 					t.Fatal(err)
 				}
 				_, stop := startBinary(t, binary)
@@ -100,7 +100,7 @@ func testLifecycle(t *testing.T, binary string, db *sql.DB) {
 	t.Helper()
 	execSQL := func(q string) {
 		t.Helper()
-		if _, err := db.Exec(q); err != nil {
+		if _, err := db.ExecContext(t.Context(), q); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -174,7 +174,7 @@ func testLifecycle(t *testing.T, binary string, db *sql.DB) {
 		}
 		stop()
 		var duplicates int
-		if err := db.QueryRow("SELECT count(*)-count(DISTINCT version_id) FROM goose_db_version").Scan(&duplicates); err != nil || duplicates != 0 {
+		if err := db.QueryRowContext(t.Context(), "SELECT count(*)-count(DISTINCT version_id) FROM goose_db_version").Scan(&duplicates); err != nil || duplicates != 0 {
 			t.Fatal("unexpected migration history", err)
 		}
 	}

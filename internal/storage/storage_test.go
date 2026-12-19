@@ -37,7 +37,7 @@ func mustOpen(t *testing.T, path string) *Store {
 }
 func runSQL(t *testing.T, db *sql.DB, q string) {
 	t.Helper()
-	_, err := db.Exec(q)
+	_, err := db.ExecContext(t.Context(), q)
 	check(t, err)
 }
 func load(t *testing.T, s *Store, id string) finance.Plan {
@@ -162,7 +162,7 @@ func testPersistenceAndIndependence(t *testing.T, openStore func() *Store) {
 	}
 	for _, table := range []string{"people", "assets", "liabilities"} {
 		var count int
-		check(t, s.db.QueryRow("SELECT count(*) FROM "+table+" WHERE plan_id=$1", p.ID).Scan(&count))
+		check(t, s.db.QueryRowContext(t.Context(), "SELECT count(*) FROM "+table+" WHERE plan_id=$1", p.ID).Scan(&count))
 		if count != 0 {
 			t.Fatalf("%s records orphaned", table)
 		}
@@ -315,7 +315,7 @@ func TestChildWriteRollback(t *testing.T) {
 			t.Fatal("expected a unique constraint failure")
 		}
 		expectPlan(t, s, base)
-		if _, err := s.db.Exec("INSERT INTO assets VALUES ('unknown',0,'asset','equity',1,2020,0)"); err == nil {
+		if _, err := s.db.ExecContext(t.Context(), "INSERT INTO assets VALUES ('unknown',0,'asset','equity',1,2020,0)"); err == nil {
 			t.Fatal("missing parent accepted")
 		}
 	})

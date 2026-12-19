@@ -97,13 +97,13 @@ func TestConnectedApps(t *testing.T) {
 		anon.request(route.method, route.path, nil, 401)
 		stale.request(route.method, route.path, nil, 401)
 		alice.request(route.method, route.path+"?access_token=invalid", nil, 400)
-		checkBearer(t, app, bearerRequest(route.method, route.path, key.Secret, nil), 403, nil)
-		checkBearer(t, app, bearerRequest(route.method, route.path, tokens.Access, nil), 401, nil)
+		checkBearer(t, app, bearerRequest(t.Context(), route.method, route.path, key.Secret, nil), 403, nil)
+		checkBearer(t, app, bearerRequest(t.Context(), route.method, route.path, tokens.Access, nil), 401, nil)
 	}
 	for _, query := range []string{"cursor=", "cursor=x&cursor=y", "cursor=invalid", "cursor=%ZZ"} {
 		alice.request("GET", history+"?"+query, nil, 400)
 	}
-	r := httptest.NewRequest("DELETE", origin+disconnect, nil)
+	r := httptest.NewRequestWithContext(t.Context(), "DELETE", origin+disconnect, nil)
 	r.AddCookie(alice.cookie)
 	r.Header.Set("X-Finplan-View", alice.view)
 	checkBearer(t, app, r, 403, nil) // Missing Origin.

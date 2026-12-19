@@ -62,7 +62,7 @@ func BenchmarkBearerActivity(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				w := httptest.NewRecorder()
-				h.ServeHTTP(w, bearerRequest(tc.method, base+tc.path, secret, tc.body))
+				h.ServeHTTP(w, bearerRequest(b.Context(), tc.method, base+tc.path, secret, tc.body))
 				if w.Code != tc.status {
 					b.Fatal(w.Code)
 				}
@@ -92,7 +92,7 @@ func BenchmarkBearerActivity(b *testing.B) {
 						continue
 					}
 					w := httptest.NewRecorder()
-					h.ServeHTTP(w, bearerRequest("GET", base+"plans", []string{secret, token}[i%2], nil))
+					h.ServeHTTP(w, bearerRequest(b.Context(), "GET", base+"plans", []string{secret, token}[i%2], nil))
 					if w.Code != 200 {
 						b.Error(w.Code)
 					}
@@ -145,12 +145,12 @@ func TestParallelBearerActivity(t *testing.T) {
 				wg.Go(func() {
 					for range 3 {
 						for _, r := range []*http.Request{
-							bearerRequest("GET", base+"plans", secret, nil),
-							bearerRequest("HEAD", base+"preferences", secret, nil),
-							bearerRequest("GET", base+"benefit?age=67&years=30&earnings=100", secret, nil),
-							bearerRequest("POST", base+"project", secret, fullPreviewPlan()),
-							bearerRequest("GET", base+"api-keys", secret, nil),
-							bearerRequest("PUT", base+"preferences", secret, pref),
+							bearerRequest(t.Context(), "GET", base+"plans", secret, nil),
+							bearerRequest(t.Context(), "HEAD", base+"preferences", secret, nil),
+							bearerRequest(t.Context(), "GET", base+"benefit?age=67&years=30&earnings=100", secret, nil),
+							bearerRequest(t.Context(), "POST", base+"project", secret, fullPreviewPlan()),
+							bearerRequest(t.Context(), "GET", base+"api-keys", secret, nil),
+							bearerRequest(t.Context(), "PUT", base+"preferences", secret, pref),
 						} {
 							w := httptest.NewRecorder()
 							h.ServeHTTP(w, r)

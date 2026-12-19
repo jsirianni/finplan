@@ -49,7 +49,11 @@ func TestPlanWritesOverHTTP(t *testing.T) {
 	reader.Timeout = 5 * time.Second
 	get := func(url string, out any) {
 		t.Helper()
-		resp, err := reader.Get(url)
+		req, err := http.NewRequestWithContext(t.Context(), "GET", url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := reader.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
