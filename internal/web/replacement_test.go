@@ -24,6 +24,7 @@ func TestPlanReplacement(t *testing.T) {
 }
 
 func testReplacement(t *testing.T, db *storage.Store, err error) {
+	t.Helper()
 	if err != nil {
 		t.Fatal(err)
 	}

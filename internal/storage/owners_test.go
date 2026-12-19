@@ -7,6 +7,7 @@ func TestOwnerIsolation(t *testing.T) {
 }
 
 func testOwnerIsolation(t *testing.T, openStore func() *Store) {
+	t.Helper()
 	db := openStore()
 	for _, key := range [][3]string{{}, {"local", "local", "local"}, {"test", "", "1"}, {"test", "issuer", ""}} {
 		_, err := db.ForIdentity(t.Context(), key[0], key[1], key[2])

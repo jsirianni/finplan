@@ -88,6 +88,7 @@ func TestMappedPort(t *testing.T) {
 	}
 }
 func testMappedPort(t *testing.T, combined bool) {
+	t.Helper()
 	clearDatabaseEnv(t)
 	var args []string
 	t.Setenv("FINPLAN_SERVER_BIND", "127.0.0.1")

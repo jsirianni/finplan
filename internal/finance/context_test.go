@@ -22,6 +22,7 @@ func (c *checkpointContext) Err() error {
 }
 
 func cancelAt(t *testing.T, checkpoint int32) context.Context {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	c := &checkpointContext{Context: ctx, cancel: cancel}

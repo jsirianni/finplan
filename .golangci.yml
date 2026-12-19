@@ -6,6 +6,7 @@ linters:
     - gosec
     - govet
     - revive
+    - thelper
     - nilnesserr
     - nilerr
     - durationcheck
@@ -17,6 +18,12 @@ linters:
     - ineffassign
     - errcheck
     - staticcheck
+  exclusions:
+    rules:
+      # These callbacks are the subtest bodies. Keep failures on the assertion line.
+      - linters: [thelper]
+        path: '^internal/storage/.*_test\.go$'
+        source: '^\s*(withDatabases|testMigrations)\(t, func\(t \*testing\.T,'
   settings:
     staticcheck:
       checks: ["SA*"]
