@@ -31,12 +31,12 @@ func (s *Store) SetSuspended(ctx context.Context, provider, issuer, subject stri
 	if provider == "local" || provider == "" || issuer == "" || subject == "" {
 		return ErrInvalid
 	}
-	return s.transact(ctx, nil, func(tx *sql.Tx) error {
-		return setSuspended(ctx, tx, provider, issuer, subject, suspend)
+	return s.confirm(ctx, func(tx *sql.Tx) error {
+		return s.setSuspended(ctx, tx, provider, issuer, subject, suspend)
 	})
 }
 
-func setSuspended(ctx context.Context, tx *sql.Tx, provider, issuer, subject string, suspend bool) error {
+func (s *Store) setSuspended(ctx context.Context, tx *sql.Tx, provider, issuer, subject string, suspend bool) error {
 	var owner string
 	err := tx.QueryRowContext(ctx, `UPDATE users SET suspended=$1,
             auth_version=auth_version+CASE WHEN $1 THEN 1 ELSE 0 END
@@ -47,6 +47,5 @@ func setSuspended(ctx context.Context, tx *sql.Tx, provider, issuer, subject str
 	if err != nil || !suspend {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "DELETE FROM api_keys WHERE owner_id=$1", owner)
-	return err
+	return s.closeKeys(ctx, tx, owner, "", true)
 }

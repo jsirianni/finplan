@@ -17,7 +17,7 @@ func TestFreshSchema(t *testing.T) {
 		db := open()
 		// Exercise the current schema independently of the write path. Insert
 		// children in reverse order to check ordering by position on reopen.
-		runSQL(t, db.db, `INSERT INTO users VALUES ('alice-id','fixture','issuer','alice',FALSE,2);
+		runSQL(t, db.db, `INSERT INTO users VALUES ('alice-id','fixture','issuer','alice',FALSE,2,0);
             INSERT INTO plans VALUES ('alice-id','travel','Travel',9,2024,95,TRUE,TRUE,'NC',225,350,1200,6000001,5000002,4000003);
             INSERT INTO people VALUES ('travel',1,32,52,65,300,7500000,50000,240000), ('travel',0,34,54,67,210,8200000,75000,360000);
             INSERT INTO assets VALUES ('travel',1,'Home','property',30000000,2026,200), ('travel',0,'Savings','cash',8000001,2024,125);
@@ -53,12 +53,12 @@ func verifyConstraints(t *testing.T, db *sql.DB) {
 			VALUES ('other', 'fixture', 'issuer', 'alice')`, sqlite3.SQLITE_CONSTRAINT_UNIQUE, "23505"},
 		{"asset position", `INSERT INTO assets (plan_id, position, name, type, amount, start_year, expected_return)
 			VALUES ('travel', 0, 'Other', 'cash', 100, 2024, 0)`, sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, "23505"},
-		{"key owner", `INSERT INTO api_keys (id, owner_id, name, created_at, verifier, grant_code)
-			VALUES ('orphan', 'missing', 'Orphan', 1700000000789, 'digest', 1)`, sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY, "23503"},
-		{"negative grants", `INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ('bad','local','Bad',0,'digest',-1)`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
-		{"empty grants", `INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ('bad','local','Bad',0,'digest',0)`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
-		{"unknown grant", `INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ('bad','local','Bad',0,'digest',64)`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
-		{"missing grants", `INSERT INTO api_keys (id,owner_id,name,created_at,verifier) VALUES ('bad','local','Bad',0,'digest')`, sqlite3.SQLITE_CONSTRAINT_NOTNULL, "23502"},
+		{"key owner", `INSERT INTO api_keys (id, owner_id, name, created_at, verifier, grant_code,ends_at,end_kind)
+			VALUES ('orphan', 'missing', 'Orphan', 1700000000789, 'digest', 1,1700000900789,'expiry')`, sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY, "23503"},
+		{"negative grants", `INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code,ends_at,end_kind) VALUES ('bad','local','Bad',0,'digest',-1,900000,'expiry')`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
+		{"empty grants", `INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code,ends_at,end_kind) VALUES ('bad','local','Bad',0,'digest',0,900000,'expiry')`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
+		{"unknown grant", `INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code,ends_at,end_kind) VALUES ('bad','local','Bad',0,'digest',64,900000,'expiry')`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
+		{"missing grants", `INSERT INTO api_keys (id,owner_id,name,created_at,verifier,ends_at,end_kind) VALUES ('bad','local','Bad',0,'digest',900000,'expiry')`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
 	} {
 		_, err := db.ExecContext(t.Context(), probe.statement)
 		if err == nil {

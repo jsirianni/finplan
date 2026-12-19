@@ -91,7 +91,7 @@ func TestBearerPolicyInventory(t *testing.T) {
 			t.Fatalf("unexpected or duplicate data registration %q", pattern)
 		}
 		registered[pattern] = true
-		if need, ok := bearerPolicy[pattern]; !ok || need == 0 || !need.Valid() {
+		if policy, ok := bearerPolicy[pattern]; !ok || !policy.need.Valid() || string(policy.op) != documented[pattern] {
 			t.Fatalf("missing or invalid bearer policy for %s", pattern)
 		}
 	}
@@ -314,6 +314,7 @@ func TestBearerGrantMatrix(t *testing.T) {
 			t.Fatal(err)
 		}
 		seen := map[string]bool{}
+		var want []string
 		for _, tc := range grantCases {
 			for _, method := range tc.methods() {
 				before := snapshotOwner(t, owner)
@@ -330,6 +331,7 @@ func TestBearerGrantMatrix(t *testing.T) {
 					denied++
 				}
 				w := checkBearer(t, handler, r, status, nil)
+				want = append(want, fmt.Sprintf("%s %d", tc.id, status))
 				caseID := method + " " + tc.id
 				if r.Pattern != tc.pattern || r.Method != method || seen[caseID] {
 					t.Fatalf("unexpected or repeated route for %s", caseID)
@@ -342,6 +344,17 @@ func TestBearerGrantMatrix(t *testing.T) {
 					}
 				} else {
 					tc.success(t, w, before, after, p)
+				}
+			}
+		}
+		events, _, err := owner.APIKeyActivityPage(t.Context(), "")
+		if err != nil || mask == 0 && len(events) != 0 || mask != 0 && len(events) != 15 {
+			t.Fatalf("mask %d events %d: %v", mask, len(events), err)
+		}
+		if mask != 0 {
+			for i, event := range events[:14] {
+				if event.OperationID == nil || event.Status == nil || fmt.Sprintf("%s %d", *event.OperationID, *event.Status) != want[13-i] {
+					t.Fatalf("mask %d wrong event %d", mask, i)
 				}
 			}
 		}

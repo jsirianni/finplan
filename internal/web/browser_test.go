@@ -3,14 +3,15 @@
 package web
 
 import (
+	"bufio"
 	"encoding/pem"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,7 +39,9 @@ func TestAuthBrowserServer(t *testing.T) {
 	}))
 	defer provider.Close()
 	// The other hostname exercises Chrome's real cross-site callback behavior.
-	app.Config.Handler = Hosted(db, origin, time.Minute, fixture{strings.Replace(provider.URL, "127.0.0.1", "localhost", 1)})
+	var offset atomic.Int64
+	clock := db.WithKeyClock(func() time.Time { return time.Now().Add(time.Duration(offset.Load())) })
+	app.Config.Handler = Hosted(clock, origin, time.Minute, fixture{strings.Replace(provider.URL, "127.0.0.1", "localhost", 1)})
 	app.StartTLS()
 	defer app.Close()
 	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: app.Certificate().Raw})
@@ -46,5 +49,11 @@ func TestAuthBrowserServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	fmt.Println(app.URL)
-	_, _ = io.Copy(io.Discard, os.Stdin)
+	input := bufio.NewScanner(os.Stdin)
+	for input.Scan() {
+		if input.Text() == "advance" {
+			offset.Add(int64(15 * time.Minute))
+			fmt.Println("advanced")
+		}
+	}
 }

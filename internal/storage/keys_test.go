@@ -25,7 +25,7 @@ func TestAPIKeyPersistence(t *testing.T) {
 		if prefs(t, owner) != settings {
 			t.Fatal("lost preferences on restart")
 		}
-		meta, secret, err := owner.CreateAPIKey(ctx, "  Example  ", PlansRead, func() error { return nil })
+		meta, secret, err := owner.CreateAPIKey(ctx, "  Example  ", PlansRead, 3600, func() error { return nil })
 		check(t, err)
 		if meta.Name != "Example" || meta.CreatedAt.IsZero() || !strings.HasPrefix(secret, strings.TrimSuffix(meta.Masked, "…")) {
 			t.Fatal("invalid metadata")
@@ -64,17 +64,17 @@ func TestAPIKeyPersistence(t *testing.T) {
 func TestAPIKeyFailure(t *testing.T) {
 	db := mustOpen(t, ":memory:")
 	ctx := t.Context()
-	_, _, err := db.CreateAPIKey(ctx, "  ", PlansRead, func() error { return nil })
+	_, _, err := db.CreateAPIKey(ctx, "  ", PlansRead, 3600, func() error { return nil })
 	expect(t, err, ErrInvalid)
-	runSQL(t, db.db, "INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code) VALUES ('id','local','name','bad time','digest',1)")
-	if _, err := db.APIKeys(ctx); err == nil {
-		t.Fatal("expected scan error")
+	runSQL(t, db.db, "PRAGMA ignore_check_constraints=ON; INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code,ends_at,end_kind) VALUES ('id','local','name','bad time','digest',1,900000,'expiry')")
+	if keys, err := db.APIKeys(ctx); err != nil || keys[0].Status != "invalid" {
+		t.Fatal("expected invalid metadata")
 	}
 	check(t, db.Close())
 	if _, err := db.APIKeys(ctx); err == nil {
 		t.Fatal("expected query error")
 	}
-	if _, secret, err := db.CreateAPIKey(ctx, "Example", PlansRead, func() error { return nil }); err == nil || secret != "" {
+	if _, secret, err := db.CreateAPIKey(ctx, "Example", PlansRead, 3600, func() error { return nil }); err == nil || secret != "" {
 		t.Fatal("issued a key on failed insert")
 	}
 	if _, _, err := db.ForAPIKey(ctx, "invalid"); err == nil {
@@ -88,7 +88,7 @@ func TestRejectKeyBeforeCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	_, secret, err := db.CreateAPIKey(t.Context(), "Pending", PlansRead, func() error { return ErrInvalid })
+	_, secret, err := db.CreateAPIKey(t.Context(), "Pending", PlansRead, 3600, func() error { return ErrInvalid })
 	if err != ErrInvalid || secret != "" {
 		t.Fatal("issued a rejected key")
 	}
@@ -111,7 +111,7 @@ func TestGrantMasks(t *testing.T) {
 		ctx := t.Context()
 		authorize := func() error { return nil }
 		for mask := 1; mask <= 63; mask++ {
-			key, secret, err := db.CreateAPIKey(ctx, "Mask", GrantSet(mask), authorize)
+			key, secret, err := db.CreateAPIKey(ctx, "Mask", GrantSet(mask), 3600, authorize)
 			check(t, err)
 			var raw int64
 			check(t, db.db.QueryRowContext(ctx, "SELECT grant_code FROM api_keys WHERE id=$1", key.ID).Scan(&raw))
@@ -122,7 +122,7 @@ func TestGrantMasks(t *testing.T) {
 			}
 		}
 		for _, invalid := range []GrantSet{0, 64, 128, 255} {
-			_, secret, err := db.CreateAPIKey(ctx, "Bad", invalid, authorize)
+			_, secret, err := db.CreateAPIKey(ctx, "Bad", invalid, 3600, authorize)
 			expect(t, err, ErrInvalid)
 			if secret != "" {
 				t.Fatal("issued invalid key")
@@ -141,7 +141,7 @@ func TestAPIKeyTransactionFailures(t *testing.T) {
 		"ALTER TABLE api_keys RENAME TO unavailable",
 	} {
 		runSQL(t, db.db, statement)
-		_, secret, err := owner.CreateAPIKey(t.Context(), "Failed", PlansRead, func() error { t.Fatal("unexpected commit"); return nil })
+		_, secret, err := owner.CreateAPIKey(t.Context(), "Failed", PlansRead, 3600, func() error { t.Fatal("unexpected commit"); return nil })
 		if err == nil || secret != "" {
 			t.Fatal("issued a key on database error")
 		}
@@ -152,7 +152,7 @@ func TestAPIKeyTransactionFailures(t *testing.T) {
 func TestAPIKeyInvalidStoredGrants(t *testing.T) {
 	db := mustOpen(t, ":memory:")
 	ctx := t.Context()
-	key, secret, err := db.CreateAPIKey(ctx, "Bad", PlansRead, func() error { return nil })
+	key, secret, err := db.CreateAPIKey(ctx, "Bad", PlansRead, 3600, func() error { return nil })
 	check(t, err)
 	// SQLite can return values with a different storage class even for a
 	// SMALLINT column. Exercise actual driver values and out-of-range masks.

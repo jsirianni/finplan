@@ -42,10 +42,19 @@ func parseGrants(names []string) (storage.GrantSet, error) {
 }
 
 type keyMetadata struct {
-	ID, Name, Masked   string
-	CreatedAt          time.Time
-	Grants             []string
-	InvalidPermissions bool `json:",omitempty"`
+	ID, Name, Masked                 string
+	CreatedAt, ExpiresAt, LastUsedAt *time.Time
+	Status                           string
+	InvalidLastUse                   bool `json:",omitempty"`
+	Grants                           []string
+	InvalidPermissions               bool `json:",omitempty"`
+}
+
+func optionalTime(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
 }
 
 func publicKey(key storage.APIKey) keyMetadata {
@@ -55,23 +64,30 @@ func publicKey(key storage.APIKey) keyMetadata {
 			names = append(names, grant.name)
 		}
 	}
-	return keyMetadata{key.ID, key.Name, key.Masked, key.CreatedAt, names, key.InvalidPermissions}
+	return keyMetadata{
+		ID: key.ID, Name: key.Name, Masked: key.Masked, Status: key.Status, Grants: names,
+		CreatedAt: optionalTime(key.CreatedAt), ExpiresAt: optionalTime(key.ExpiresAt), LastUsedAt: optionalTime(key.LastUsedAt),
+		InvalidPermissions: key.InvalidPermissions, InvalidLastUse: key.InvalidLastUse,
+	}
 }
 
 // Match registrations, not request paths. Create and duplicate select the
 // new plan. Delete may select a fallback. Checking selection first would
 // disclose state and race concurrent changes.
-var bearerPolicy = map[string]storage.GrantSet{
-	"GET " + base + "plans":                 storage.PlansRead,
-	"GET " + base + "plans/{id}":            storage.PlansRead,
-	"POST " + base + "plans":                storage.PlansWrite | storage.PreferencesWrite,
-	"POST " + base + "plans/{id}/duplicate": storage.PlansRead | storage.PlansWrite | storage.PreferencesWrite,
-	"PUT " + base + "plans/{id}":            storage.PlansWrite,
-	"DELETE " + base + "plans/{id}":         storage.PlansDelete | storage.PreferencesWrite,
-	"GET " + base + "preferences":           storage.PreferencesRead,
-	"PUT " + base + "preferences":           storage.PreferencesWrite,
-	"GET " + base + "benefit":               storage.ProjectionsRun,
-	"POST " + base + "project":              storage.ProjectionsRun,
+var bearerPolicy = map[string]struct {
+	need storage.GrantSet
+	op   storage.Operation
+}{
+	"GET " + base + "plans":                 {storage.PlansRead, storage.ListPlans},
+	"GET " + base + "plans/{id}":            {storage.PlansRead, storage.GetPlan},
+	"POST " + base + "plans":                {storage.PlansWrite | storage.PreferencesWrite, storage.CreatePlan},
+	"POST " + base + "plans/{id}/duplicate": {storage.PlansRead | storage.PlansWrite | storage.PreferencesWrite, storage.DuplicatePlan},
+	"PUT " + base + "plans/{id}":            {storage.PlansWrite, storage.SavePlan},
+	"DELETE " + base + "plans/{id}":         {storage.PlansDelete | storage.PreferencesWrite, storage.DeletePlan},
+	"GET " + base + "preferences":           {storage.PreferencesRead, storage.GetPreferences},
+	"PUT " + base + "preferences":           {storage.PreferencesWrite, storage.SavePreferences},
+	"GET " + base + "benefit":               {storage.ProjectionsRun, storage.EstimateBenefit},
+	"POST " + base + "project":              {storage.ProjectionsRun, storage.ProjectPlan},
 }
 
 type bearerRoutes struct {
@@ -82,7 +98,15 @@ type bearerRoutes struct {
 // Wrap the entire handler, including body decoding and projection admission.
 // ServeMux also sends HEAD requests through the corresponding GET wrapper.
 func (b bearerRoutes) HandleFunc(pattern string, next func(http.ResponseWriter, *http.Request)) {
-	b.mux.HandleFunc(pattern, authorizeKey(b.grants, bearerPolicy[pattern], next))
+	policy := bearerPolicy[pattern]
+	protected := authorizeKey(b.grants, policy.need, next)
+	b.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		if a, ok := w.(*activityWriter); ok {
+			a.matched = true
+			a.op = policy.op
+		}
+		protected(w, r)
+	})
 }
 
 func authorizeKey(have, need storage.GrantSet, next http.HandlerFunc) http.HandlerFunc {

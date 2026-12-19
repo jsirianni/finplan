@@ -159,14 +159,15 @@ func TestBearerRoutingBoundaries(t *testing.T) {
 	h := testServer(t)
 	c := client{t: t, handler: boundary(h.serve)}.login("alice")
 	limited, full := issueWith(t, c, "Delete only", []string{"plans:delete"}), issue(t, c, "All")
-	before := c.request("GET", base+"api-keys", nil, 200).Body.String()
+	var before, after []listedKey
+	c.api("GET", "api-keys", nil, 200, &before)
 	server := httptest.NewTLSServer(c.handler)
 	defer server.Close()
 	for _, key := range []issuedKey{limited, full} {
 		for _, route := range []string{
 			"GET /", "GET /app.js", "GET /style.css", "GET /openapi.json", "GET /docs/",
 			"GET /auth/login", "GET " + Callback, "GET " + base + "session", "POST " + base + "logout",
-			"GET " + base + "future", "PATCH " + base + "plans", "GET " + base + "api-keys", "HEAD " + base + "api-keys",
+			"GET " + base + "api-key-activity", "HEAD " + base + "api-key-activity", "GET " + base + "future", "PATCH " + base + "plans", "GET " + base + "api-keys", "HEAD " + base + "api-keys",
 			"POST " + base + "api-keys", "DELETE " + base + "api-keys/" + full.ID,
 		} {
 			method, path, _ := strings.Cut(route, " ")
@@ -200,7 +201,14 @@ func TestBearerRoutingBoundaries(t *testing.T) {
 			}
 		}
 	}
-	if before != c.request("GET", base+"api-keys", nil, 200).Body.String() {
+	c.api("GET", "api-keys", nil, 200, &after)
+	for i, key := range after {
+		if key.LastUsedAt == nil {
+			t.Fatal("missing last use")
+		}
+		after[i].LastUsedAt = nil
+	}
+	if !reflect.DeepEqual(before, after) {
 		t.Fatal("key management via bearer")
 	}
 }

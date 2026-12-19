@@ -25,7 +25,7 @@ test('the served OpenAPI document and all examples are valid', async ({ page }) 
       for (const param of op.parameters ?? []) check(param, label + ' ' + param.name)
       if (op.requestBody) check(op.requestBody.content['application/json'], label + ' request')
       for (const [code, response] of Object.entries(op.responses)) {
-        if (code === '204') continue
+        if (code === '204' || code === '408') { expect(response.content).toBeUndefined(); continue }
         for (const media of Object.values(response.content)) check(media, label + ' ' + code)
       }
     }

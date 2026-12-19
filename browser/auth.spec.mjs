@@ -98,7 +98,7 @@ test('named API keys show the secret once and revoke independently', async ({ pa
   await open()
   const submitted = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/api/v1/api-keys'))
   const first = await create('Agent <one>')
-  expect((await submitted).postDataJSON()).toEqual({ Name: 'Agent <one>', Grants: ['plans:read', 'projections:run'] })
+  expect((await submitted).postDataJSON()).toEqual({ Name: 'Agent <one>', LifetimeSeconds: 2592000, Grants: ['plans:read', 'projections:run'] })
   const api = url + '/api/v1/'
   const session = await (await page.request.get(api + 'session')).json()
   const view = { 'X-Finplan-View': session.View }
@@ -201,17 +201,18 @@ test('key errors preserve the requested grants and damaged keys remain revocable
   await signIn(page, 'alice')
   const dialog = page.locator('#keys')
   const requests = []
-  const fixture = { ID: 'damaged', Name: 'Broken', Masked: 'fp_damaged…', CreatedAt: '2026-06-01T00:00:00Z' }
+  let revoked = false
+  const fixture = { Status: 'invalid', ID: 'damaged', Name: 'Broken', Masked: 'fp_damaged…', CreatedAt: '2026-06-01T00:00:00Z' }
   await page.route('**/api/v1/api-keys', route => {
     const request = route.request()
     if (request.method() === 'GET') return route.fulfill({ json: [
-      { ...fixture, Grants: [], InvalidPermissions: true },
+      ...revoked ? [] : [{ ...fixture, Grants: [], InvalidPermissions: true }],
       { ...fixture, ID: 'unavailable', Name: 'Unknown' }
     ] })
     requests.push(request.postDataJSON())
     return route.fulfill({ status: 409, json: { error: 'Key limit reached' } })
   })
-  await page.route('**/api/v1/api-keys/damaged', route => route.fulfill({ status: 204 }))
+  await page.route('**/api/v1/api-keys/damaged', route => { revoked = true; return route.fulfill({ status: 204 }) })
   await page.locator('#manage summary').click()
   await page.locator('#manage-keys').click()
   await expect(dialog).toContainText('Invalid permissions')
@@ -225,5 +226,74 @@ test('key errors preserve the requested grants and damaged keys remain revocable
   await expect(dialog.locator('#key-error')).toHaveText('Key limit reached')
   await expect(dialog.locator('#secret')).toBeEmpty()
   await expect(dialog.getByLabel('Run projections')).not.toBeChecked()
-  expect(requests).toEqual([{ Name: 'Read only', Grants: ['plans:read'] }])
+  expect(requests).toEqual([{ Name: 'Read only', LifetimeSeconds: 2592000, Grants: ['plans:read'] }])
+})
+test('temporary key expires while its owner can still inspect activity', async ({ page, request, url, server }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto(url)
+  await signIn(page, 'alice')
+  await page.locator('#manage summary').click()
+  await page.locator('#manage-keys').click()
+  const keys = page.locator('#keys')
+  const lifetime = keys.getByLabel('Key lifetime')
+  await expect(lifetime).toHaveValue('2592000')
+  await lifetime.selectOption('900')
+  await keys.locator('#key-analyze').click()
+  await expect(lifetime).toHaveValue('900')
+  await keys.getByLabel('Key name').fill('Trial')
+  await keys.locator('#create-key').click()
+  await expect(keys.locator('#secret')).not.toBeEmpty()
+  const headers = { Authorization: 'Bearer ' + await keys.locator('#secret').textContent() }
+  await keys.locator('#dismiss-key').click()
+  await expect(keys).toContainText('Never used')
+  const path = url + '/api/v1/preferences'
+  expect((await request.get(path, { headers })).status()).toBe(403)
+  await server.advance()
+  expect((await request.get(path, { headers })).status()).toBe(401)
+  await keys.locator('#refresh-keys').click()
+  await expect(keys.locator('#key-list')).toContainText('Expired')
+  await expect(keys.locator('#key-list time')).toHaveCount(3)
+  await expect(keys.getByText('Revoke')).toHaveCount(0)
+  await keys.locator('#show-activity').click()
+  await expect(keys.locator('#activity-list li')).toHaveCount(3)
+  await expect(keys).toContainText('Expired automatically')
+  await expect(keys).toContainText('Denied (403)')
+  await expect(keys.locator('#secret')).toBeEmpty()
+  expect(await keys.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+})
+
+test('activity can page, retry and refresh without redisplaying a secret', async ({ page, url }) => {
+  await page.goto(url)
+  await signIn(page, 'alice')
+  const dialog = page.locator('#keys')
+  let fail = false
+  await page.route('**/api/v1/api-key-activity*', route => {
+    if (fail) return route.abort()
+    const second = new URL(route.request().url()).searchParams.get('cursor') === 'next'
+    return route.fulfill({ json: {
+      Items: [{
+        Type: second ? 'issued' : 'revoked', KeyID: 'same-prefix-' + (second ? 'old' : 'new'),
+        At: '2027-01-10T17:15:00Z', Outcome: 'success', Status: null, OperationID: null, Route: null
+      }],
+      NextCursor: second ? null : 'next'
+    } })
+  })
+  await page.locator('#manage summary').click()
+  await page.locator('#manage-keys').click()
+  await dialog.locator('#show-activity').click()
+  const rows = dialog.locator('#activity-list li')
+  await expect(rows).toContainText('same-prefix-new')
+  await dialog.locator('#more-activity').click()
+  await expect(rows).toHaveCount(2)
+  await expect(rows.last()).toContainText('same-prefix-old')
+  await expect(dialog.locator('#more-activity')).toBeHidden()
+  fail = true
+  await dialog.locator('#refresh-keys').click()
+  await expect(dialog.getByRole('alert')).toContainText('out of date')
+  await expect(rows).toHaveCount(2)
+  fail = false
+  await dialog.getByRole('button', { name: 'Retry' }).click()
+  await expect(rows).toHaveCount(1)
+  await dialog.locator('#close-keys').click()
+  await expect(rows).toHaveCount(0)
 })

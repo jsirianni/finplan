@@ -3,7 +3,7 @@
   "info": {
     "title": "Finplan API",
     "version": "1.0.0",
-    "description": "[Download the OpenAPI document](/openapi.json) without cookies or credentials. All examples are fictional.\n\n### Using a personal key\nSign in with Google on an HTTPS deployment. Open **… → API keys**, create a named key and store its secret immediately. Analyze grants only `plans:read` and `projections:run`. Choose additional permissions explicitly. Each operation lists all required grants. HEAD uses the corresponding GET permissions. Use only the data operations under Plans, Preferences and Calculations. Send `Authorization: Bearer <secret>` on each request, without cookies or a view header. Never include a key in a URL. Revoke it from the same menu.\n\nWith Node.js 24 and the Finplan source, set `FINPLAN_SERVER_PUBLIC_URL` to your HTTPS origin without a trailing slash and load `FINPLAN_API_KEY` from a secret store. Use a key with `plans:read` and `plans:write`. Run `node scripts/add-asset.mjs` to list plans. Set `FINPLAN_PLAN_ID` to a disposable plan and run again to add and verify $100 of cash.\n\n### Browser sessions\nUse the same origin. After Google sign-in, call getSession with the session cookie. Send the returned View as `X-Finplan-View` with the cookie for every other API request. Browser writes require the matching Origin. Session and API key management reject bearer keys. The default local installation needs no authentication for data or getSession. Logout and key management are unavailable locally.\n\n### Request conventions\nSend a single JSON object of at most 1 MiB for operations with a request body. Unknown fields are rejected. Use integer USD cents and basis points (100 = 1%). PUT replaces the complete resource. Validate the response status before decoding JSON. Authentication and origin errors before dispatch are plain text. If authorization ends during key creation, the 401 response is JSON. Check Content-Type before reading the error. Missing or invalid credentials return 401. Insufficient grants return 403 before input validation or resource lookup. Another owner's plan or key is indistinguishable from a missing one (404)."
+    "description": "[Download the OpenAPI document](/openapi.json) without cookies or credentials. All examples are fictional.\n\n### Using a personal key\nSign in with Google on an HTTPS deployment. Open **… → API keys**, choose a lifetime and create a named key and store its secret immediately. Analyze grants only `plans:read` and `projections:run`. Choose additional permissions explicitly. Each operation lists all required grants. HEAD uses the corresponding GET permissions. Use only the data operations under Plans, Preferences and Calculations. Send `Authorization: Bearer <secret>` on each request, without cookies or a view header. Never include a key in a URL. Revoke it from the same menu.\n\nWith Node.js 24 and the Finplan source, set `FINPLAN_SERVER_PUBLIC_URL` to your HTTPS origin without a trailing slash and load `FINPLAN_API_KEY` from a secret store. Use a key with `plans:read` and `plans:write`. Run `node scripts/add-asset.mjs` to list plans. Set `FINPLAN_PLAN_ID` to a disposable plan and run again to add and verify $100 of cash.\n\n### Browser sessions\nUse the same origin. After Google sign-in, call getSession with the session cookie. Send the returned View as `X-Finplan-View` with the cookie for every other API request. Browser writes require the matching Origin. Session and API key management reject bearer keys. The default local installation needs no authentication for data or getSession. Logout and key management are unavailable locally.\n\n### Request conventions\nSend a single JSON object of at most 1 MiB for operations with a request body. Unknown fields are rejected. Use integer USD cents and basis points (100 = 1%). PUT replaces the complete resource. Validate the response status before decoding JSON. Authentication and origin errors before dispatch are plain text. If authorization ends during key creation, the 401 response is JSON. Check Content-Type before reading the error. Missing, expired, revoked or invalid credentials return 401. Insufficient grants return 403 before input validation or resource lookup. Another owner's plan or key is indistinguishable from a missing one (404)."
   },
   "servers": [
     {
@@ -11,6 +11,78 @@
     }
   ],
   "paths": {
+    "/api/v1/api-key-activity": {
+      "get": {
+        "tags": [
+          "API keys"
+        ],
+        "operationId": "listApiKeyActivity",
+        "summary": "List API key activity",
+        "description": "HTTPS browser session only. Newest first, up to 30 days and 10,000 uses across keys. Lifecycle events come from up to 2,000 retained keys. Reads, failures and denials can have gaps. Follow NextCursor verbatim until null.",
+        "security": [
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "description": "Opaque position from the previous page. Omit on first request.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,256}$"
+            },
+            "example": "MTgwMDAwMDAwMDAwMC4xLjEuZGVtbw"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Owner activity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyActivityPage"
+                },
+                "example": {
+                  "Items": [
+                    {
+                      "At": "2027-01-10T17:16:00Z",
+                      "KeyID": "demo1234-key",
+                      "Type": "operation",
+                      "OperationID": "listPlans",
+                      "Route": "GET /api/v1/plans",
+                      "Outcome": "success",
+                      "Status": 200
+                    }
+                  ],
+                  "NextCursor": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
     "/api/v1/api-keys": {
       "get": {
         "tags": [
@@ -18,7 +90,7 @@
         ],
         "operationId": "listApiKeys",
         "summary": "List API keys",
-        "description": "HTTPS browser session only. Returns active keys for the signed-in owner, newest first. Secrets cannot be recovered. Grants are in canonical order. A damaged key has InvalidPermissions set to true and an empty Grants array. Revoke it by ID.",
+        "description": "HTTPS browser session only. Lists active, damaged and recently expired keys, newest first. LastUsedAt includes recorded denials and failures. Null dates indicate missing data. Restart at offset zero after changes.",
         "security": [
           {
             "BrowserSession": [],
@@ -60,7 +132,10 @@
                     "Grants": [
                       "plans:read",
                       "projections:run"
-                    ]
+                    ],
+                    "ExpiresAt": "2027-02-09T17:15:00Z",
+                    "LastUsedAt": null,
+                    "Status": "active"
                   }
                 ]
               }
@@ -74,6 +149,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
           },
           "500": {
             "$ref": "#/components/responses/Internal"
@@ -89,7 +167,7 @@
         ],
         "operationId": "createApiKey",
         "summary": "Create an API key",
-        "description": "HTTPS browser session only. Choose a descriptive label of 1–80 characters after trimming, without control characters. Store the secret securely now. Send exactly Name and Grants once each in a single UTF-8 JSON object without a query string. Grants must contain one to six exact, distinct grant strings. An empty array or omitted, null, duplicate, unknown, case-variant or malformed values return 400 without issuing a key. The Analyze example allows reads and calculations only. No grants are implied.",
+        "description": "HTTPS browser session only. Choose a descriptive label of 1–80 characters after trimming, without control characters. Store the secret securely now. Send exactly Name, Grants and LifetimeSeconds once each in a single UTF-8 JSON object without a query string. Grants must contain one to six exact, distinct grant strings. An empty array or omitted, null, duplicate, unknown, case-variant or malformed values return 400 without issuing a key. The Analyze example allows reads and calculations only. No grants are implied. Use an integer token for LifetimeSeconds. Decimal points, exponents and duplicate fields are rejected even if a schema validator normalizes them.",
         "security": [
           {
             "BrowserSession": [],
@@ -108,7 +186,8 @@
                 "Grants": [
                   "plans:read",
                   "projections:run"
-                ]
+                ],
+                "LifetimeSeconds": 2592000
               }
             }
           }
@@ -130,7 +209,10 @@
                   "Grants": [
                     "plans:read",
                     "projections:run"
-                  ]
+                  ],
+                  "ExpiresAt": "2027-02-09T17:15:00Z",
+                  "LastUsedAt": null,
+                  "Status": "active"
                 }
               }
             }
@@ -144,8 +226,11 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
           "409": {
-            "description": "Active key limit reached. Revoke keys before creating another. No changes were saved.",
+            "description": "Active key quota reached without issuance, or the committed key expired before delivery. Check the list before retrying. No secret is returned.",
             "content": {
               "application/json": {
                 "schema": {
@@ -205,6 +290,9 @@
           },
           "404": {
             "$ref": "#/components/responses/KeyNotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
           },
           "500": {
             "$ref": "#/components/responses/Internal"
@@ -303,8 +391,14 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
           "500": {
             "$ref": "#/components/responses/Internal"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
           }
         }
       }
@@ -401,6 +495,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
           "500": {
             "$ref": "#/components/responses/Internal"
           },
@@ -495,6 +592,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
           "409": {
             "description": "Plan limit reached. Delete plans before creating or duplicating another. No changes were saved.",
             "content": {
@@ -572,6 +672,9 @@
           },
           "404": {
             "$ref": "#/components/responses/PlanNotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
           },
           "500": {
             "$ref": "#/components/responses/Internal"
@@ -675,6 +778,9 @@
           },
           "404": {
             "$ref": "#/components/responses/PlanNotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
           },
           "500": {
             "$ref": "#/components/responses/Internal"
@@ -852,6 +958,9 @@
           "404": {
             "$ref": "#/components/responses/PlanNotFound"
           },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
           "409": {
             "$ref": "#/components/responses/Conflict"
           },
@@ -979,6 +1088,9 @@
           "404": {
             "$ref": "#/components/responses/PlanNotFound"
           },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
           "409": {
             "description": "Plan limit reached. Delete plans before creating or duplicating another. No changes were saved.",
             "content": {
@@ -1039,6 +1151,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
           },
           "500": {
             "$ref": "#/components/responses/Internal"
@@ -1106,6 +1221,9 @@
           },
           "404": {
             "$ref": "#/components/responses/PlanNotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
           },
           "500": {
             "$ref": "#/components/responses/Internal"
@@ -1317,6 +1435,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
           "500": {
             "$ref": "#/components/responses/Internal"
           },
@@ -1366,6 +1487,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
           "500": {
             "$ref": "#/components/responses/Internal"
           }
@@ -1378,7 +1502,7 @@
       "BearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Personal API key from the API keys menu. HTTPS only. Do not combine with cookies or a view header. Grants apply to the owner’s data only. The server checks the entire required set on every request."
+        "description": "Personal API key from the API keys menu. HTTPS only. Do not combine with cookies or a view header. Grants apply to the owner’s data only. The server checks the entire required set on every request. Expiration is absolute. The key cannot manage keys or read activity."
       },
       "BrowserSession": {
         "type": "apiKey",
@@ -1773,7 +1897,8 @@
         "additionalProperties": false,
         "required": [
           "Name",
-          "Grants"
+          "Grants",
+          "LifetimeSeconds"
         ],
         "properties": {
           "Name": {
@@ -1798,6 +1923,18 @@
             "uniqueItems": true,
             "minItems": 1,
             "maxItems": 6
+          },
+          "LifetimeSeconds": {
+            "type": "integer",
+            "enum": [
+              900,
+              3600,
+              86400,
+              604800,
+              2592000,
+              7776000
+            ],
+            "description": "Required fixed lifetime from issuance. Use an integer token without a fraction or exponent."
           }
         }
       },
@@ -1809,13 +1946,15 @@
           "Name",
           "Masked",
           "CreatedAt",
-          "Grants"
+          "Grants",
+          "ExpiresAt",
+          "LastUsedAt",
+          "Status"
         ],
         "properties": {
           "ID": {
             "type": "string",
-            "description": "Opaque identifier assigned by the server.",
-            "minLength": 1
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
           },
           "Name": {
             "type": "string",
@@ -1828,9 +1967,16 @@
             "description": "Display hint only. Cannot authenticate."
           },
           "CreatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "description": "UTC timestamp."
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "Grants": {
             "type": "array",
@@ -1854,6 +2000,41 @@
             "type": "boolean",
             "const": true,
             "description": "Only present for a damaged key. Grants is empty. Revoke this key."
+          },
+          "ExpiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "LastUsedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "Status": {
+            "enum": [
+              "active",
+              "expired",
+              "invalid"
+            ]
+          },
+          "InvalidLastUse": {
+            "const": true,
+            "description": "Last-use metadata is damaged. LastUsedAt is null."
           }
         },
         "if": {
@@ -1892,13 +2073,15 @@
           "Masked",
           "CreatedAt",
           "Secret",
-          "Grants"
+          "Grants",
+          "ExpiresAt",
+          "LastUsedAt",
+          "Status"
         ],
         "properties": {
           "ID": {
             "type": "string",
-            "description": "Opaque identifier assigned by the server.",
-            "minLength": 1
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
           },
           "Name": {
             "type": "string",
@@ -1936,6 +2119,17 @@
             "uniqueItems": true,
             "minItems": 1,
             "maxItems": 6
+          },
+          "ExpiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "LastUsedAt": {
+            "type": "null"
+          },
+          "Status": {
+            "const": "active"
           }
         }
       },
@@ -2266,6 +2460,119 @@
             "description": "Active obligations or null if none."
           }
         }
+      },
+      "KeyActivityItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "At",
+          "KeyID",
+          "Type",
+          "OperationID",
+          "Route",
+          "Outcome",
+          "Status"
+        ],
+        "properties": {
+          "At": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "KeyID": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "Type": {
+            "enum": [
+              "issued",
+              "revoked",
+              "expired",
+              "suspended",
+              "operation"
+            ]
+          },
+          "OperationID": {
+            "enum": [
+              null,
+              "listPlans",
+              "createPlan",
+              "getPlan",
+              "savePlan",
+              "deletePlan",
+              "duplicatePlan",
+              "getPreferences",
+              "savePreferences",
+              "projectPlan",
+              "estimateBenefit"
+            ]
+          },
+          "Route": {
+            "enum": [
+              null,
+              "GET /api/v1/plans",
+              "POST /api/v1/plans",
+              "GET /api/v1/plans/{id}",
+              "PUT /api/v1/plans/{id}",
+              "DELETE /api/v1/plans/{id}",
+              "POST /api/v1/plans/{id}/duplicate",
+              "GET /api/v1/preferences",
+              "PUT /api/v1/preferences",
+              "POST /api/v1/project",
+              "GET /api/v1/benefit"
+            ]
+          },
+          "Outcome": {
+            "enum": [
+              "success",
+              "denied",
+              "failed"
+            ]
+          },
+          "Status": {
+            "enum": [
+              null,
+              200,
+              204,
+              400,
+              403,
+              404,
+              408,
+              409,
+              500,
+              503,
+              504
+            ]
+          }
+        }
+      },
+      "KeyActivityPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "Items",
+          "NextCursor"
+        ],
+        "properties": {
+          "Items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/KeyActivityItem"
+            }
+          },
+          "NextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,256}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       }
     },
     "responses": {
@@ -2353,7 +2660,7 @@
         }
       },
       "KeyNotFound": {
-        "description": "Key has been revoked, does not exist or belongs to another owner.",
+        "description": "Key expired, was revoked, is missing or belongs to another owner.",
         "content": {
           "application/json": {
             "schema": {
@@ -2438,6 +2745,9 @@
             }
           }
         }
+      },
+      "Canceled": {
+        "description": "Request canceled. Empty body if a response can be sent. Verify the result before retrying a write."
       }
     }
   }

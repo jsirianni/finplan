@@ -40,6 +40,8 @@ For example, `FINPLAN_SERVER_PORT=9090 finplan --config config.yaml --server-por
 | `limits.max_plans` | `--limits-max-plans` | `FINPLAN_LIMITS_MAX_PLANS` |
 | `limits.max_api_keys` | `--limits-max-api-keys` | `FINPLAN_LIMITS_MAX_API_KEYS` |
 
+The hosted key limit counts active keys and damaged keys with uncertain deadlines. Expiration frees a slot immediately. Session lifetime is independent of the fixed lifetime selected at issuance. Activity retention and cleanup use fixed bounds.
+
 See [authentication and quotas](AUTHENTICATION.md) for Google sign-in, session lifetime, limits and origin requirements. See [database setup](DATABASE.md) for PostgreSQL settings and the release image override.
 
 ## Listener and SQLite defaults

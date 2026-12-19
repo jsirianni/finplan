@@ -16,6 +16,7 @@ var errSessionExpired = errors.New("sign in required")
 
 // keyRoutes is mounted only on an HTTPS browser session's mux.
 func (h *hosted) keyRoutes(mux routeRegistrar, owner *storage.Store, token string) {
+	mux.HandleFunc("GET "+base+"api-key-activity", activityPage(owner))
 	const path = base + "api-keys"
 	mux.HandleFunc("GET "+path, endpoint(func(r *http.Request) (any, error) {
 		offset, err := pageOffset(r)
@@ -31,8 +32,9 @@ func (h *hosted) keyRoutes(mux routeRegistrar, owner *storage.Store, token strin
 	}))
 	mux.HandleFunc("POST "+path, body(func(r *http.Request, raw json.RawMessage) (any, error) {
 		var input struct {
-			Name   string
-			Grants []string
+			Name            string
+			Grants          []string
+			LifetimeSeconds int64
 		}
 		if r.URL.RawQuery != "" || r.URL.ForceQuery || !utf8.Valid(raw) || !decodeReplacement(raw, &input) {
 			return nil, storage.ErrInvalid
@@ -52,7 +54,7 @@ func (h *hosted) keyRoutes(mux routeRegistrar, owner *storage.Store, token strin
 		current.issuing.Add(1)
 		h.mu.Unlock()
 		defer current.issuing.Done()
-		meta, secret, err := owner.CreateAPIKey(r.Context(), input.Name, grants, func() error {
+		meta, secret, err := owner.CreateAPIKey(r.Context(), input.Name, grants, input.LifetimeSeconds, func() error {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			if _, ok := h.sessions[token]; !ok || !h.now().Before(current.expires) {
@@ -71,6 +73,7 @@ func (h *hosted) keyRoutes(mux routeRegistrar, owner *storage.Store, token strin
 }
 
 func (h *hosted) bearer(w http.ResponseWriter, r *http.Request, auth []string) {
+	start := time.Now()
 	// The public origin describes the TLS proxy. Never trust forwarded headers.
 	scheme, secret, _ := strings.Cut(auth[0], " ")
 	if h.origin.Scheme != "https" || len(auth) != 1 || !strings.EqualFold(scheme, "Bearer") ||
@@ -93,7 +96,8 @@ func (h *hosted) bearer(w http.ResponseWriter, r *http.Request, auth []string) {
 	mux := http.NewServeMux()
 	dataRoutes(bearerRoutes{mux, grants}, owner)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		w.(*activityWriter).matched = true
 		http.Error(w, "API keys only authorize data endpoints", http.StatusForbidden)
 	})
-	mux.ServeHTTP(w, r)
+	h.dispatch(w, r, mux, owner, start)
 }

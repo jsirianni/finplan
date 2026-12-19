@@ -105,9 +105,27 @@
     <h2 id="keys-title">API keys</h2>
     <button id="close-keys" class="icon" aria-label="Close API keys"><span data-icon="close"></span></button>
   </div>
+  <div class="row key-tools">
+    <button id="show-keys" aria-pressed="true">Keys</button>
+    <button id="show-activity" aria-pressed="false">Activity</button>
+    <button id="refresh-keys">Refresh</button>
+  </div>
+  <small id="key-updated" role="status"></small>
+  <p id="key-error" role="alert" class="danger"></p>
+  <div id="key-panel">
   <p>Use a separate key for each tool. Permissions apply to all your current and future plans.</p>
   <form id="key-form">
     <label>Key name<input id="key-name" required maxlength="80" placeholder="Scenario review" autocomplete="off"></label>
+    <label>Key lifetime
+      <select id="key-lifetime">
+        <option value="900">15 minutes</option>
+        <option value="3600">1 hour</option>
+        <option value="86400">1 day</option>
+        <option value="604800">7 days</option>
+        <option value="2592000" selected>30 days</option>
+        <option value="7776000">90 days</option>
+      </select>
+    </label>
     <fieldset>
       <legend>Permissions</legend>
       <label><input type="checkbox" name="grant" value="plans:read" checked>Read plans</label>
@@ -130,9 +148,15 @@
     <code id="secret"></code>
     <button id="dismiss-key" class="primary">I saved it</button>
   </div>
-  <p id="key-error" role="alert" class="danger"></p>
-  <ul id="key-list" aria-label="Active API keys"></ul>
+  <p>Last use includes recorded denials and failures. Some requests may be missing.</p>
+  <ul id="key-list" aria-label="Your API keys"></ul>
   <button id="more-keys" hidden>Load more keys</button>
+  </div>
+  <div id="activity-panel" hidden>
+    <p>Up to 30 days of activity across your keys, limited to 10,000 requests and 2,000 keys. Reads, denials and failures can be missing if recording was unavailable.</p>
+    <ul id="activity-list" aria-label="Key activity"></ul>
+    <button id="more-activity" hidden>Load more activity</button>
+  </div>
 </dialog>
 <div id="years" role="listbox" aria-label="Suggestions" hidden></div>
 </body>

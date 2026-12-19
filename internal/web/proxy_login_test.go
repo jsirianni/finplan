@@ -22,7 +22,7 @@ func TestHostedBehindTLSProxy(t *testing.T) {
 	public := url.URL{Scheme: "https", Host: edge.Listener.Addr().String()}
 	const source = "X-Finplan-Client-IP"
 	const loopback = "127.0.0.1"
-	app := HostedWithProxy(h.store, public, time.Hour, h.provider, netip.MustParseAddr(loopback))
+	app := HostedWithProxy(h.store, public, time.Hour, h.provider, netip.MustParseAddr(loopback), nil)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.TLS != nil || r.Host != public.Host {
 			t.Error("expected private HTTP with the public Host")
@@ -113,7 +113,7 @@ func TestHostedBehindTLSProxy(t *testing.T) {
 		t.Helper()
 		payload := `{"Name":"Proxy test"}`
 		if path == "api-keys" {
-			payload = `{"Name":"Proxy test","Grants":["plans:read"]}`
+			payload = `{"LifetimeSeconds":3600,"Name":"Proxy test","Grants":["plans:read"]}`
 		}
 		r := request("POST", edge.URL+base+path, payload)
 		r.Header.Set("Origin", origin)

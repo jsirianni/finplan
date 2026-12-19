@@ -22,3 +22,7 @@ Use a disposable database with fictional data. On Windows run `./finplan.exe --s
 6. Test joint planning, gross income, state selection and a scheduled loan. Check the tax and debt details. Try an invalid term and verify that the app shows an error and blocks switching until corrected.
 7. Open another tab on the same plan. Edit and save in one, then change a value in the stale tab. Verify a conflict is visible and the first save survives a reload. Discard only disposable test edits.
 8. Verify that the mobile layout shows a collapsible input panel and that tables can scroll horizontally. Check creation, renaming and the confirmation dialog using a disposable plan.
+
+## Hosted key checks
+
+Run `npm test -- auth.spec.mjs contract.spec.mjs` in `browser` after browser setup. The disposable HTTPS fixture can advance its key clock through test-only standard input. Verify the 30-day default, a 15-minute trial, one-time disclosure, full public ID, recorded denial, expiry without a revoke button and Activity at phone width. Confirm that refresh and pagination never restore the secret and another account cannot see the previous list. Repeat with a replacement using the same name and compare the IDs.

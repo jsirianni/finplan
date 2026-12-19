@@ -42,6 +42,9 @@
       },
       "504": {
         "$ref": "#/components/responses/Timeout"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
       }
     },
     "parameters": [
@@ -143,7 +146,9 @@
             "schema": {
               "$ref": "#/components/schemas/Error"
             },
-            "example": { "error": "plan limit reached. Delete a plan before creating another" }
+            "example": {
+              "error": "plan limit reached. Delete a plan before creating another"
+            }
           }
         }
       },
@@ -152,6 +157,9 @@
       },
       "504": {
         "$ref": "#/components/responses/Timeout"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
       }
     }
   },
@@ -246,6 +254,9 @@
       },
       "504": {
         "$ref": "#/components/responses/Timeout"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
       }
     }
   },
@@ -419,6 +430,9 @@
       },
       "504": {
         "$ref": "#/components/responses/Timeout"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
       }
     }
   },
@@ -473,6 +487,9 @@
       },
       "504": {
         "$ref": "#/components/responses/Timeout"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
       }
     }
   },
@@ -585,7 +602,9 @@
             "schema": {
               "$ref": "#/components/schemas/Error"
             },
-            "example": { "error": "plan limit reached. Delete a plan before creating another" }
+            "example": {
+              "error": "plan limit reached. Delete a plan before creating another"
+            }
           }
         }
       },
@@ -594,6 +613,9 @@
       },
       "504": {
         "$ref": "#/components/responses/Timeout"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
       }
     }
   },
@@ -631,6 +653,9 @@
       },
       "504": {
         "$ref": "#/components/responses/Timeout"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
       }
     }
   },
@@ -689,6 +714,9 @@
       },
       "504": {
         "$ref": "#/components/responses/Timeout"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
       }
     }
   },
@@ -785,7 +813,12 @@
       "503": {
         "$ref": "#/components/responses/ProjectionBusy"
       },
-      "504": {"$ref":"#/components/responses/Timeout"}
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
+      }
     }
   },
   "GET /api/v1/benefit": {
@@ -865,6 +898,12 @@
       },
       "500": {
         "$ref": "#/components/responses/Internal"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
       }
     }
   },
@@ -901,6 +940,9 @@
       },
       "500": {
         "$ref": "#/components/responses/Internal"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
       }
     }
   },
@@ -932,7 +974,7 @@
     ],
     "operationId": "listApiKeys",
     "summary": "List API keys",
-    "description": "HTTPS browser session only. Returns active keys for the signed-in owner, newest first. Secrets cannot be recovered. Grants are in canonical order. A damaged key has InvalidPermissions set to true and an empty Grants array. Revoke it by ID.",
+    "description": "HTTPS browser session only. Lists active, damaged and recently expired keys, newest first. LastUsedAt includes recorded denials and failures. Null dates indicate missing data. Restart at offset zero after changes.",
     "responses": {
       "200": {
         "description": "Public metadata, empty array when no keys exist.",
@@ -954,7 +996,10 @@
                 "Grants": [
                   "plans:read",
                   "projections:run"
-                ]
+                ],
+                "ExpiresAt": "2027-02-09T17:15:00Z",
+                "LastUsedAt": null,
+                "Status": "active"
               }
             ]
           }
@@ -974,6 +1019,9 @@
       },
       "504": {
         "$ref": "#/components/responses/Timeout"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
       }
     },
     "parameters": [
@@ -997,7 +1045,7 @@
     ],
     "operationId": "createApiKey",
     "summary": "Create an API key",
-    "description": "HTTPS browser session only. Choose a descriptive label of 1–80 characters after trimming, without control characters. Store the secret securely now. Send exactly Name and Grants once each in a single UTF-8 JSON object without a query string. Grants must contain one to six exact, distinct grant strings. An empty array or omitted, null, duplicate, unknown, case-variant or malformed values return 400 without issuing a key. The Analyze example allows reads and calculations only. No grants are implied.",
+    "description": "HTTPS browser session only. Choose a descriptive label of 1–80 characters after trimming, without control characters. Store the secret securely now. Send exactly Name, Grants and LifetimeSeconds once each in a single UTF-8 JSON object without a query string. Grants must contain one to six exact, distinct grant strings. An empty array or omitted, null, duplicate, unknown, case-variant or malformed values return 400 without issuing a key. The Analyze example allows reads and calculations only. No grants are implied. Use an integer token for LifetimeSeconds. Decimal points, exponents and duplicate fields are rejected even if a schema validator normalizes them.",
     "requestBody": {
       "required": true,
       "content": {
@@ -1010,7 +1058,8 @@
             "Grants": [
               "plans:read",
               "projections:run"
-            ]
+            ],
+            "LifetimeSeconds": 2592000
           }
         }
       }
@@ -1032,7 +1081,10 @@
               "Grants": [
                 "plans:read",
                 "projections:run"
-              ]
+              ],
+              "ExpiresAt": "2027-02-09T17:15:00Z",
+              "LastUsedAt": null,
+              "Status": "active"
             }
           }
         }
@@ -1047,13 +1099,15 @@
         "$ref": "#/components/responses/Forbidden"
       },
       "409": {
-        "description": "Active key limit reached. Revoke keys before creating another. No changes were saved.",
+        "description": "Active key quota reached without issuance, or the committed key expired before delivery. Check the list before retrying. No secret is returned.",
         "content": {
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Error"
             },
-            "example": { "error": "API key limit reached. Revoke a key before creating another" }
+            "example": {
+              "error": "API key limit reached. Revoke a key before creating another"
+            }
           }
         }
       },
@@ -1062,6 +1116,9 @@
       },
       "504": {
         "$ref": "#/components/responses/Timeout"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
       }
     }
   },
@@ -1103,6 +1160,73 @@
       },
       "504": {
         "$ref": "#/components/responses/Timeout"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
+      }
+    }
+  },
+  "GET /api/v1/api-key-activity": {
+    "tags": [
+      "API keys"
+    ],
+    "operationId": "listApiKeyActivity",
+    "summary": "List API key activity",
+    "description": "HTTPS browser session only. Newest first, up to 30 days and 10,000 uses across keys. Lifecycle events come from up to 2,000 retained keys. Reads, failures and denials can have gaps. Follow NextCursor verbatim until null.",
+    "parameters": [
+      {
+        "in": "query",
+        "name": "cursor",
+        "description": "Opaque position from the previous page. Omit on first request.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,256}$"
+        },
+        "example": "MTgwMDAwMDAwMDAwMC4xLjEuZGVtbw"
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "Owner activity.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/KeyActivityPage"
+            },
+            "example": {
+              "Items": [
+                {
+                  "At": "2027-01-10T17:16:00Z",
+                  "KeyID": "demo1234-key",
+                  "Type": "operation",
+                  "OperationID": "listPlans",
+                  "Route": "GET /api/v1/plans",
+                  "Outcome": "success",
+                  "Status": 200
+                }
+              ],
+              "NextCursor": null
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
       }
     }
   }

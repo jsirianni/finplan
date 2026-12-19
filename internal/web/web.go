@@ -190,6 +190,9 @@ func endpoint(fn func(*http.Request) (any, error)) http.HandlerFunc {
 		err := ctx.Err()
 		if err == nil {
 			v, err = fn(r.WithContext(ctx))
+			if a, ok := w.(*activityWriter); ok {
+				a.result(err)
+			}
 		}
 		// Cancellation overrides any partial result or validation wrapper.
 		if ctx.Err() != nil {
@@ -210,7 +213,7 @@ func endpoint(fn func(*http.Request) (any, error)) http.HandlerFunc {
 				code, msg = http.StatusBadRequest, err.Error()
 			case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrAPIKeyNotFound):
 				code, msg = http.StatusNotFound, err.Error()
-			case errors.Is(err, storage.ErrConflict), errors.Is(err, storage.ErrPlanLimit), errors.Is(err, storage.ErrKeyLimit):
+			case errors.Is(err, storage.ErrKeyExpired), errors.Is(err, storage.ErrConflict), errors.Is(err, storage.ErrPlanLimit), errors.Is(err, storage.ErrKeyLimit):
 				code, msg = http.StatusConflict, err.Error()
 			}
 			w.WriteHeader(code)

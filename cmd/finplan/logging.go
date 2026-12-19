@@ -67,7 +67,16 @@ func (l runtimeLogs) logServerErrors(next http.Handler) http.Handler {
 		response := &statusWriter{ResponseWriter: w}
 		next.ServeHTTP(response, r)
 		if response.status >= 500 && response.status < 600 {
-			l.err.Error("HTTP request failed", "status", response.status, "method", r.Method, "route", r.Pattern)
+			method, pattern := r.Method, r.Pattern
+			switch method {
+			case "GET", "HEAD", "POST", "PUT", "DELETE":
+			default:
+				method = "other"
+			}
+			if pattern == "" {
+				pattern = "unavailable"
+			}
+			l.err.Error("HTTP request failed", "status", response.status, "method", method, "route", pattern)
 		}
 	})
 }
