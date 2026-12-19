@@ -43,16 +43,16 @@ jobs:
         with:
           name: go-race-junit
           path: race.xml
-      - name: Fuzz annual cash conservation
-        timeout-minutes: 3
-        run: |
-          go test ./internal/finance -run='^$' -fuzz='^FuzzCashConservation$' -fuzztime=10s -fuzzminimizetime=5s -parallel=2 || {
-            # Print Go's replayable corpus entry while the runner still has it.
-            for input in internal/finance/testdata/fuzz/FuzzCashConservation/*; do
-              if [ -f "$input" ]; then echo "$input"; cat "$input"; fi
-            done
-            exit 1
-          }
+      - name: Fuzz Go inputs
+        timeout-minutes: 5
+        run: bash scripts/fuzz.sh
+      - name: Save failing fuzz inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-inputs
+          path: '**/testdata/fuzz/**'
+          if-no-files-found: ignore
 
   api-docs:
     name: API documentation

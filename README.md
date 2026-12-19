@@ -87,7 +87,9 @@ awk -v expected="$packages" -f scripts/coverage-summary.awk coverage.out
 go build -trimpath -o finplan ./cmd/finplan
 ```
 
-The ordinary Go tests run fixed cash conservation seeds. CI also fuzzes the simple and scheduled plans for ten seconds. Run the same check locally with `go test ./internal/finance -run='^$' -fuzz='^FuzzCashConservation$' -fuzztime=10s -fuzzminimizetime=5s -parallel=2`. On failure the job prints the input in Go corpus format. Save it under the reported `internal/finance/testdata/fuzz/FuzzCashConservation/` filename and run `go test ./internal/finance -run=FuzzCashConservation/<hash>` with that filename in place of `<hash>`.
+Ordinary Go tests run synthetic seeds for cash conservation, taxes, plan validation, replacement JSON and server port parsing. Run `bash scripts/fuzz.sh` to match CI's ten seconds per target with two workers. To focus on one target, run `go test ./internal/finance -run='^$' -fuzz='^FuzzCashConservation$' -fuzztime=10s -fuzzminimizetime=5s -parallel=2`.
+
+If Go saves a failing input, extract the `fuzz-inputs` artifact at the repository root and run the replay command from the job summary. Keep private plans, settings and credentials out of the corpus.
 
 Review [browser acceptance checks](BROWSER-CHECKS.md) against a disposable database after changing the UI.
 
