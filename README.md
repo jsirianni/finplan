@@ -95,6 +95,14 @@ If Go saves a failing input, extract the `fuzz-inputs` artifact at the repositor
 
 Review [browser acceptance checks](BROWSER-CHECKS.md) against a disposable database after changing the UI.
 
+The **Repeated Go tests** workflow runs `go test -count=10 ./...` nightly
+and on manual dispatch with temporary SQLite fixtures and PostgreSQL disabled.
+Every failure counts even if later repetitions pass. Check the job summary
+for failing packages and tests and the test step log for the original output.
+To reproduce one failure, unset `FINPLAN_TEST_POSTGRES_URL` and substitute
+the reported name and package in
+`go test -count=10 -run '^TestMappedPort$' ./cmd/finplan`.
+
 ### Reproduce CI
 
 Every pull request, merge group and push to `main` runs the full workflow, including changes confined to the embedded UI. From the repository root, use GNU Make with a POSIX shell and the Go version in `go.mod`. The race detector needs a C compiler on a supported host such as Linux amd64. Install Node.js 24.17.0 with npm for the browser tests only.
