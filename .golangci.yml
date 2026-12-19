@@ -6,6 +6,7 @@ linters:
     - gosec
     - govet
     - revive
+    - rowserrcheck
     - sqlclosecheck
     - bodyclose
     - unused
