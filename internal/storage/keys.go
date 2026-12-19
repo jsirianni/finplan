@@ -62,8 +62,11 @@ func verifier(secret string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(secret)))
 }
 
-// ErrKeyExpired means the key committed but elapsed before disclosure.
 var (
+	// ErrKeyRetirement is still an authentication failure. Only the server
+	// should learn that erasing an expired verifier failed.
+	ErrKeyRetirement = fmt.Errorf("could not retire verifier: %w", ErrAPIKeyNotFound)
+	// ErrKeyExpired means the key committed but elapsed before disclosure.
 	ErrKeyExpired = errors.New("API key expired before delivery")
 	errClock      = errors.New("invalid key clock")
 )
@@ -115,7 +118,10 @@ type keyRow struct {
 	present                              bool
 }
 
-func (row keyRow) metadata(now int64) APIKey {
+func (row keyRow) metadata(now int64) (APIKey, error) {
+	if !validKeyID(row.id) {
+		return APIKey{}, ErrActivityInvariant
+	}
 	name, _ := row.name.(string)
 	key := APIKey{ID: row.id, Name: name, Masked: keyPrefix(row.id) + "…", CreatedAt: timestamp(row.created), ExpiresAt: timestamp(row.end), Status: "invalid"}
 	grants, ok := decodeGrants(row.code)
@@ -135,12 +141,14 @@ func (row keyRow) metadata(now int64) APIKey {
 		}
 	}
 	switch {
-	case scheduled && end <= now:
+	// A cleared verifier on a valid schedule records a previous expiry,
+	// even when the current clock is behind that observation.
+	case scheduled && (!row.present || end <= now):
 		key.Status = "expired"
-	case scheduled && start <= now && ok && row.present && name != "" && !key.InvalidLastUse:
+	case scheduled && start <= now && ok && name != "" && !key.InvalidLastUse:
 		key.Status = "active"
 	}
-	return key
+	return key, nil
 }
 
 // CreateAPIKey returns the secret once. Only its SHA-256 digest goes to SQL.
@@ -189,10 +197,14 @@ func (s *Store) CreateAPIKey(ctx context.Context, name string, grants GrantSet, 
 	if err == nil {
 		err = issuanceTime(s.millis(), start, end, ErrKeyExpired)
 	}
+	var key APIKey
+	if err == nil {
+		key, err = row.metadata(start)
+	}
 	if err != nil {
 		return APIKey{}, "", err
 	}
-	return row.metadata(start), secret, nil
+	return key, secret, nil
 }
 
 func issuanceTime(now, start, end int64, elapsed error) error {
@@ -213,9 +225,12 @@ const scheduled = `(end_kind='expiry' AND ` + validStart + ` AND ` + validEnd + 
  AND ends_at-created_at IN (900000,3600000,86400000,604800000,2592000000,7776000000))`
 const closed = `(end_kind IN ('revoked','suspended') AND ` + validEnd + `)`
 
+// For quota and closure $2 is the instant sampled under the owner lock.
+const expired = `(` + scheduled + ` AND (verifier IS NULL OR ends_at<=$2))`
+
 // The issuer already holds the owner lock. Cleanup may only decrease the count.
 func (s *Store) reserveKey(ctx context.Context, tx *sql.Tx, now int64) error {
-	const ended = closed + ` OR (` + scheduled + ` AND ends_at<=$2)`
+	const ended = closed + ` OR ` + expired
 	var total, active int
 	err := tx.QueryRowContext(ctx, `SELECT count(*), count(CASE WHEN `+ended+` THEN NULL ELSE 1 END)
  FROM api_keys WHERE owner_id=$1`, s.owner, now).Scan(&total, &active)
@@ -262,7 +277,11 @@ func (s *Store) APIKeysPage(ctx context.Context, offset int) ([]APIKey, error) {
 		if err := rows.Scan(&k.id, &k.name, &k.created, &k.end, &k.last, &k.code, &k.kind, &k.present); err != nil {
 			return nil, err
 		}
-		keys = append(keys, k.metadata(now))
+		key, err := k.metadata(now)
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, key)
 	}
 	return keys, rows.Err()
 }
@@ -280,25 +299,31 @@ func (s *Store) RevokeAPIKey(ctx context.Context, id string) error {
 const healthyDetails = `(name IS NOT NULL AND grant_code BETWEEN 1 AND 63 AND grant_code=CAST(grant_code AS BIGINT)
  AND (last_used_at IS NULL OR (last_used_at=CAST(last_used_at AS BIGINT) AND last_used_at>=created_at AND last_used_at<ends_at)))`
 
+// Cleanup and elapsed lookups erase the same fields. Preserve the
+// original deadline and all healthy display metadata.
+const retireVerifier = `UPDATE api_keys SET verifier=NULL,
+ name=CASE WHEN ` + healthyDetails + ` THEN name END,
+ grant_code=CASE WHEN ` + healthyDetails + ` THEN grant_code END,
+ last_used_at=CASE WHEN ` + healthyDetails + ` THEN last_used_at END`
+
 // Closure and the owner's generation change share a transaction. Elapsed
 // schedules keep their original reason even if their display fields are bad.
 func (s *Store) closeKeys(ctx context.Context, tx *sql.Tx, owner, id string, suspend bool) error {
 	now := s.millis()
-	const elapsed = `(` + scheduled + ` AND ends_at<=$2)`
-	const keep = elapsed + ` AND ` + healthyDetails
+	const keep = expired + ` AND ` + healthyDetails
 	const update = `UPDATE api_keys SET verifier=NULL,
  created_at=CASE WHEN ` + validStart + ` THEN created_at END,
  name=CASE WHEN ` + keep + ` THEN name END,
  grant_code=CASE WHEN ` + keep + ` THEN grant_code END,
  last_used_at=CASE WHEN ` + keep + ` THEN last_used_at END,
- ends_at=CASE WHEN ` + elapsed + ` THEN ends_at ELSE $2 END,
- end_kind=CASE WHEN ` + elapsed + ` THEN 'expiry' ELSE $3 END
+ ends_at=CASE WHEN ` + expired + ` THEN ends_at ELSE $2 END,
+ end_kind=CASE WHEN ` + expired + ` THEN 'expiry' ELSE $3 END
  WHERE owner_id=$1 AND NOT ` + closed
 	if suspend {
 		_, err := tx.ExecContext(ctx, update, owner, now, "suspended")
 		return err
 	}
-	err := tx.QueryRowContext(ctx, update+` AND id=$4 AND NOT `+elapsed+` RETURNING id`, owner, now, "revoked", id).Scan(&id)
+	err := tx.QueryRowContext(ctx, update+` AND id=$4 AND NOT `+expired+` RETURNING id`, owner, now, "revoked", id).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrAPIKeyNotFound
 	}
@@ -308,18 +333,34 @@ func (s *Store) closeKeys(ctx context.Context, tx *sql.Tx, owner, id string, sus
 // ForAPIKey resolves the owner and immutable admission instant on every request.
 func (s *Store) ForAPIKey(ctx context.Context, secret string) (*Store, GrantSet, error) {
 	scoped := s.unscoped()
+	digest := verifier(secret)
 	var k keyRow
 	err := s.db.QueryRowContext(ctx, `SELECT u.id,u.auth_version,k.id,k.name,k.created_at,k.ends_at,k.last_used_at,k.grant_code,k.end_kind
- FROM api_keys k JOIN users u ON k.owner_id=u.id WHERE k.verifier=$1 AND NOT u.suspended AND k.end_kind='expiry'`, verifier(secret)).
+ FROM api_keys k JOIN users u ON k.owner_id=u.id WHERE k.verifier=$1 AND NOT u.suspended AND k.end_kind='expiry'`, digest).
 		Scan(&scoped.owner, &scoped.authVersion, &k.id, &k.name, &k.created, &k.end, &k.last, &k.code, &k.kind)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, 0, ErrAPIKeyNotFound
+	}
+	if err != nil {
 		return nil, 0, err
 	}
 	scoped.keyID, scoped.acceptedAt = k.id, s.millis()
 	k.present = true
-	key := k.metadata(scoped.acceptedAt)
-	if key.Status != "active" || !validKeyID(k.id) {
+	key, err := k.metadata(scoped.acceptedAt)
+	if err != nil {
 		return nil, 0, ErrAPIKeyNotFound
 	}
-	return scoped, key.Grants, nil
+	switch key.Status {
+	case "active":
+		return scoped, key.Grants, nil
+	case "expired":
+		// Recheck the exact credential in case another request has
+		// already revoked, suspended or removed it since our SELECT.
+		_, err = s.db.ExecContext(ctx, retireVerifier+` WHERE id=$1 AND owner_id=$2 AND verifier=$3 AND ends_at=$4 AND `+scheduled,
+			k.id, scoped.owner, digest, k.end)
+		if err != nil {
+			return nil, 0, ErrKeyRetirement
+		}
+	}
+	return nil, 0, ErrAPIKeyNotFound
 }

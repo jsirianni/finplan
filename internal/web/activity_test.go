@@ -181,3 +181,55 @@ func TestActivityCursorHTTP(t *testing.T) {
 		t.Fatal("lost issuance")
 	}
 }
+
+func TestExpiredVerifierWriteFailure(t *testing.T) {
+	h := testServer(t)
+	file := filepath.Join(t.TempDir(), "expired.db")
+	db, err := storage.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	now := time.Now().UTC()
+	h.store = db.WithKeyClock(func() time.Time { return now })
+	var warnings []string
+	h.maintenance.report = func(category string, _ ...any) { warnings = append(warnings, category) }
+	c := client{t: t, handler: boundary(h.serve)}.login("alice")
+	key := issue(t, c, "trial")
+	raw, err := sql.Open("sqlite", file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if _, err = raw.Exec(`CREATE TRIGGER stop BEFORE UPDATE OF verifier ON api_keys
+ BEGIN SELECT RAISE(ABORT,'PRIVATE'); END`); err != nil {
+		t.Fatal(err)
+	}
+	now = key.ExpiresAt
+	deny := func(secret string) {
+		t.Helper()
+		w := checkBearer(t, c.handler, bearerRequest("GET", base+"plans", secret, nil), 401, nil)
+		if w.Body.String() != "invalid API key\n" {
+			t.Fatal("credential details exposed")
+		}
+	}
+	deny("unknown")
+	if len(warnings) != 0 {
+		t.Fatal("unknown credential attempted maintenance")
+	}
+	deny(key.Secret)
+	if !reflect.DeepEqual(warnings, []string{"cleanup_failed"}) {
+		t.Fatal("missing retirement warning")
+	}
+	if _, err = raw.Exec("DROP TRIGGER stop"); err != nil {
+		t.Fatal(err)
+	}
+	deny(key.Secret)
+	now = now.Add(-time.Millisecond)
+	deny(key.Secret)
+	var page struct{ Items []activityItem }
+	c.api("GET", "api-key-activity", nil, 200, &page)
+	if len(page.Items) != 2 || page.Items[0].Type != "expired" {
+		t.Fatal("rejected requests changed activity")
+	}
+}

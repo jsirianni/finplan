@@ -57,7 +57,8 @@ const history = `SELECT at_ms,rnk,seq,key_id,kind,operation_id,status FROM (
  UNION ALL
  SELECT ends_at,2,CAST(0 AS BIGINT),id,CASE WHEN end_kind='expiry' THEN 'expired' ELSE end_kind END,
  CAST(NULL AS TEXT),CAST(NULL AS SMALLINT)
- FROM api_keys WHERE owner_id=$1 AND ends_at>$2 AND ends_at<=$3 AND (` + scheduled + ` OR ` + closed + `)
+ FROM api_keys WHERE owner_id=$1 AND ends_at>$2 AND (ends_at<=$3 OR (end_kind='expiry' AND verifier IS NULL))
+ AND (` + scheduled + ` OR ` + closed + `)
  UNION ALL
  SELECT at_ms,1,seq,key_id,'operation',operation_id,status FROM api_key_activity
  WHERE owner_id=$1 AND at_ms>$2 AND at_ms<=$3
@@ -68,7 +69,9 @@ const history = `SELECT at_ms,rnk,seq,key_id,kind,operation_id,status FROM (
 // Cursors are untrusted coordinates and never identify an account.
 func (s *Store) APIKeyActivityPage(ctx context.Context, before string) ([]KeyEvent, *string, error) {
 	now := s.millis()
-	bound := position{at: now, rank: 3}
+	// A durable expiry can be ahead of this process's clock. The query
+	// filters out unobserved future deadlines before applying the cursor.
+	bound := position{at: maxMillis, rank: 3}
 	if before != "" {
 		var err error
 		bound, err = parsePosition(before)

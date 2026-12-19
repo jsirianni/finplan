@@ -167,11 +167,7 @@ func (s *Store) CleanupAPIKeys(ctx context.Context) error {
  DELETE FROM api_keys WHERE ` + old + ` AND id IN (SELECT id FROM victims)`, now - retentionMS},
 		{`WITH victims AS MATERIALIZED (
  SELECT id FROM api_keys WHERE ` + scrub + ` ORDER BY ends_at,id LIMIT 64` + lock + `)
- UPDATE api_keys SET verifier=NULL,
- name=CASE WHEN ` + healthyDetails + ` THEN name END,
- grant_code=CASE WHEN ` + healthyDetails + ` THEN grant_code END,
- last_used_at=CASE WHEN ` + healthyDetails + ` THEN last_used_at END
- WHERE ` + scrub + ` AND id IN (SELECT id FROM victims)`, now},
+ ` + retireVerifier + ` WHERE ` + scrub + ` AND id IN (SELECT id FROM victims)`, now},
 	} {
 		if _, err := s.db.ExecContext(ctx, batch.query, batch.cutoff); err != nil {
 			return err

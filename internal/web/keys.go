@@ -85,6 +85,9 @@ func (h *hosted) bearer(w http.ResponseWriter, r *http.Request, auth []string) {
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
 	owner, grants, err := h.store.ForAPIKey(ctx, secret)
+	if errors.Is(err, storage.ErrKeyRetirement) {
+		h.maintenance.warn(&h.maintenance.cleanup, "cleanup_failed")
+	}
 	if errors.Is(err, storage.ErrAPIKeyNotFound) {
 		http.Error(w, "invalid API key", http.StatusUnauthorized)
 		return

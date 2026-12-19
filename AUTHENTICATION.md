@@ -96,6 +96,8 @@ GET returns up to 100 keys per page, newest first. Increase `offset` by 100 unti
 
 The server accepts a key from creation up to but excluding its expiration millisecond. Use never extends it. At expiration a slot becomes available immediately, even before cleanup. Requests already admitted may finish. DELETE `/api/v1/api-keys/{id}` returns 204 for confirmed removal of an active or invalid key. Expired, already closed, unknown and foreign IDs return the same 404. Expired keys remain visible for up to 30 days. Revoke a damaged key with an uncertain deadline to free its slot.
 
+When a lookup finds an expired key, the server erases its verifier. Once erased, a slower server clock cannot restore access or change the recorded expiry to a revocation or suspension. If erasure fails, the lookup still denies access. Keep server clocks synchronized and investigate `cleanup_failed` warnings.
+
 If the proposed lifetime elapses before commit, issuance fails with 400. If it elapses during commit, a 409 reports expiration before delivery and the committed history remains. Quota also returns 409. On a timeout, connection loss or server error, refresh before retrying any write. If the secret was lost, revoke the unwanted ID before replacing it.
 
 ### Investigate key activity
