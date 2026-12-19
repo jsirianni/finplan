@@ -1,0 +1,41 @@
+name: Repeated Go tests
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Run each Go test ten times
+        shell: bash
+        env:
+          FINPLAN_TEST_POSTGRES_URL: ''
+        run: |
+          set -o pipefail
+          TMPDIR="$(mktemp -d "$RUNNER_TEMP/finplan.XXXXXXXX")"
+          export TMPDIR
+          go test -count=10 ./... 2>&1 | tee "$RUNNER_TEMP/repeated-tests.log"
+      - name: List failing tests and packages
+        if: failure()
+        run: |
+          if [[ -f "$RUNNER_TEMP/repeated-tests.log" ]]; then
+            {
+              echo '### Repeated Go test failures'
+              echo '```'
+              grep -E '^[[:space:]]*--- FAIL:|^FAIL[[:space:]]' "$RUNNER_TEMP/repeated-tests.log" || echo 'See the test log for setup errors.'
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
