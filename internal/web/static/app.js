@@ -821,6 +821,7 @@ async function refresh(offset=0){
 async function lock(fn){
   if(busy)return
   busy=true
+  $('retry-preview').disabled=true
   $('inputs').inert=true
   document.querySelector('nav').inert=true
   try{
@@ -831,6 +832,7 @@ async function lock(fn){
     if(plan)$('plans').value=plan.ID
   }finally{
     busy=false
+    $('retry-preview').disabled=false
     $('inputs').inert=false
     document.querySelector('nav').inert=false
   }

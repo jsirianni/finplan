@@ -139,13 +139,24 @@ test('a busy preview never pairs the previous projection with the selected plan'
   await page.route('**/api/v1/project?*', route => route.fulfill({
     status: 503, headers: { 'Retry-After': '1' }, json: { error: 'Projections are busy.' }
   }), { times: 1 })
+  const selection = Promise.withResolvers()
+  await page.route('**/api/v1/preferences', async route => {
+    await selection.promise
+    await route.continue()
+  }, { times: 1 })
   await plans.selectOption({ label: 'Empty plan' })
   await expect(page.getByRole('alert')).toContainText('Projections are busy.')
   await expect(page.locator('#plans option:checked')).toHaveText('Empty plan')
   await expect(page.locator('#metrics strong').first()).toBeHidden()
   await expect(page.locator('#plot')).toBeHidden()
   await expect(opening).toBeHidden()
-  await page.getByRole('button', { name: 'Retry preview' }).click()
+  const retry = page.getByRole('button', { name: 'Retry preview' })
+  try {
+    await expect(retry).toBeDisabled()
+  } finally {
+    selection.resolve()
+  }
+  await retry.click()
   await expect(page.getByRole('alert')).toBeHidden()
   await expect(page.locator('#metrics strong').first()).toHaveText('$0')
   await expect(page.locator('#empty-chart')).toBeVisible()
