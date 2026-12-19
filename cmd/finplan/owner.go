@@ -12,7 +12,7 @@ import (
 )
 
 func manageOwner(ctx context.Context, operation, subject string, d config.Database, logs runtimeLogs) error {
-	db, label, err := openOwnerDatabase(d)
+	db, label, err := openOwnerDatabase(d) //nolint:contextcheck // Schema setup completes independently. Cancellation applies to SetSuspended below.
 	if err != nil {
 		return logs.failure(err.Error())
 	}

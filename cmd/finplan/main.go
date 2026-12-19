@@ -69,7 +69,7 @@ func startWithDatabase(ctx context.Context, args []string, output, diagnostics i
 			result = logs.failure(err.Error())
 			return
 		}
-		result = withServerLogs(c, logs, func(serverLogs runtimeLogs) error {
+		result = withServerLogs(ctx, c, logs, func(serverLogs runtimeLogs) error {
 			return runServer(ctx, c, serverLogs, listen, open)
 		})
 	}
@@ -139,7 +139,8 @@ func serve(ctx context.Context, srv *http.Server, ln net.Listener) error {
 	case err := <-done:
 		return err
 	case <-ctx.Done():
-		timeout, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		// Shutdown begins after the signal context has been canceled.
+		timeout, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		return srv.Shutdown(timeout)
 	}

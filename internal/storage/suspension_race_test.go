@@ -219,8 +219,8 @@ func testIssueAndSuspend(t *testing.T, issuer *Store, open func() *Store, issueF
 	// independent pools. The credential clock is sampled under the owner lock.
 	for _, flow := range []string{"exchange", "refresh"} {
 		t.Run(flow, func(t *testing.T) {
-			owner := mcpOwner(t, issuer, flow)
-			first := connectMCP(t, owner, "app", PlansRead)
+			owner := mcpOwnerContext(ctx, t, issuer, flow)
+			first := connectMCPContext(ctx, t, owner, "app", PlansRead)
 			expectedVersion, err := owner.MCPConsentVersion(ctx, "app")
 			check(t, err)
 			now := time.Now()
@@ -243,7 +243,7 @@ func testIssueAndSuspend(t *testing.T, issuer *Store, open func() *Store, issueF
 				}))
 				check(t, err)
 				check(t, wait())
-				rejectMCP(t, admin, tokens, "app")
+				rejectMCPContext(ctx, t, admin, tokens, "app")
 			} else {
 				check(t, admin.transact(ctx, nil, func(tx *sql.Tx) error {
 					if err := owner.setSuspended(ctx, tx, "test", "issuer", flow, true); err != nil {
@@ -260,7 +260,7 @@ func testIssueAndSuspend(t *testing.T, issuer *Store, open func() *Store, issueF
 				expect(t, wait(), ErrAccessRevoked)
 			}
 			check(t, admin.SetSuspended(ctx, "test", "issuer", flow, false))
-			rejectMCP(t, admin, first, "app")
+			rejectMCPContext(ctx, t, admin, first, "app")
 			expect(t, owner.CheckAccess(ctx), ErrAccessRevoked)
 		})
 	}

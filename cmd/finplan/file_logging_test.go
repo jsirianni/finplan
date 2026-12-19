@@ -100,7 +100,7 @@ func TestLogStartupFailures(t *testing.T) {
 func TestFileConcurrency(t *testing.T) {
 	c := config.Config{Logging: config.Logging{Output: "file", Path: filepath.Join(t.TempDir(), "server.log"), MaxSizeMB: 1}}
 	var diag bytes.Buffer
-	err := withServerLogs(c, newLogs(io.Discard, &diag), func(l runtimeLogs) error {
+	err := withServerLogs(t.Context(), c, newLogs(io.Discard, &diag), func(l runtimeLogs) error {
 		var wg sync.WaitGroup
 		for i := range 64 {
 			wg.Go(func() {
