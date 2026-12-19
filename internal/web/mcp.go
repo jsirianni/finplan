@@ -3,12 +3,13 @@ package web
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -131,6 +132,10 @@ func (h *hosted) handleMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, grant, err := h.store.AuthenticateMCP(r.Context(), token, m.resource)
+	if err != nil && !errors.Is(err, storage.ErrAccessRevoked) {
+		http.Error(w, "MCP authentication unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	_, known := m.clients[grant.Client]
 	if err != nil || !known {
 		m.challenge(w, 401, "invalid_token", grantedNames(analysisGrants))
@@ -146,10 +151,17 @@ func (h *hosted) handleMCP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cannot read request within 1 MiB", 413)
 		return
 	}
-	// I-JSON rejects duplicate members (including escaped spellings) before
-	// the SDK can merge overrides. Disallow batching on every protocol version.
-	if !jsontext.Value(raw).IsValid() || jsontext.Value(raw).Kind() != '{' || len(r.Header.Values("Content-Type")) != 1 || len(r.Header.Values("Mcp-Protocol-Version")) > 1 {
+	// JSON v2 rejects duplicate members (including escaped spellings) before
+	// the SDK can merge overrides. Leave MCP header validation to the SDK.
+	var message struct {
+		ID jsontext.Value `json:"id"`
+	}
+	if len(r.Header.Values("Content-Type")) != 1 || jsontext.Value(raw).Kind() != '{' || json.Unmarshal(raw, &message) != nil {
 		http.Error(w, "expected a single JSON-RPC object", 400)
+		return
+	}
+	if !validMCPID(message.ID) {
+		http.Error(w, "MCP request ID must be a string or signed 64-bit integer", 400)
 		return
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
@@ -162,6 +174,16 @@ func (h *hosted) handleMCP(w http.ResponseWriter, r *http.Request) {
 		h.maintenance.failure(owner.RecordMCPUse(ctx, grant.ID, state.tool, state.outcome))
 		h.sweepActivity(ctx)
 	}
+}
+
+// The SDK accepts fractional and overflowing numeric IDs via a lossy float64
+// fallback. Require exact int64 values, strings or an omitted notification ID.
+func validMCPID(id jsontext.Value) bool {
+	if id.Kind() == '0' {
+		_, err := strconv.ParseInt(string(id), 10, 64)
+		return err == nil
+	}
+	return id == nil || id.Kind() == '"'
 }
 
 // The SDK emits JSON for this fixed, bounded tool set. Capture errors before
@@ -216,26 +238,42 @@ func (h *hosted) dispatchMCP(w http.ResponseWriter, r *http.Request, state *mcpR
 		http.Error(w, "Invalid MCP request. Check the method, headers and protocol version.", reply.code)
 		return
 	}
-	if bytes.Contains(data, []byte(`"error"`)) {
-		message, _ := jsonrpc.DecodeMessage(data)
-		if response, ok := message.(*jsonrpc.Response); ok && response.Error != nil {
-			var detail *jsonrpc.Error
-			if errors.As(response.Error, &detail) {
-				detail.Message = "Invalid MCP request. Check the method, protocol version and parameters."
-				if detail.Code == mcp.CodeUnsupportedProtocolVersion {
-					var versions mcp.UnsupportedProtocolVersionData
-					_ = json.Unmarshal(detail.Data, &versions)
-					if _, err := time.Parse(time.DateOnly, versions.Requested); err != nil {
-						versions.Requested = ""
-					}
-					detail.Data, _ = json.Marshal(versions)
-				} else {
-					detail.Data = nil
-				}
-				data, _ = jsonrpc.EncodeMessage(response)
-			}
-		}
+	if reply.code >= 400 || bytes.Contains(data, []byte(`"error"`)) {
+		data = safeMCPResponse(data, reply.code)
 	}
 	w.WriteHeader(reply.code)
 	_, _ = w.Write(data)
+}
+
+// Header errors on notifications have no ID, so the SDK's response decoder
+// rejects them. Only forward a recognized result or a sanitized error.
+func safeMCPResponse(data []byte, status int) []byte {
+	var response struct {
+		JSONRPC string         `json:"jsonrpc"`
+		ID      jsontext.Value `json:"id,omitzero"`
+		Error   *jsonrpc.Error `json:"error"`
+		Result  jsontext.Value `json:"result,omitzero"`
+	}
+	if json.Unmarshal(data, &response) != nil || response.JSONRPC != "2.0" || !validMCPID(response.ID) ||
+		(response.Error == nil && (status >= 400 || response.Result == nil)) {
+		return []byte(`{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"Invalid MCP response."}}`)
+	}
+	if response.Error == nil {
+		return data
+	}
+	response.Result = nil
+	detail := response.Error
+	detail.Message = "Invalid MCP request. Check the method, protocol version and parameters."
+	if detail.Code == mcp.CodeUnsupportedProtocolVersion {
+		var versions mcp.UnsupportedProtocolVersionData
+		_ = json.Unmarshal(detail.Data, &versions)
+		if _, err := time.Parse(time.DateOnly, versions.Requested); err != nil {
+			versions.Requested = ""
+		}
+		detail.Data, _ = json.Marshal(versions)
+	} else {
+		detail.Data = nil
+	}
+	safe, _ := json.Marshal(response)
+	return safe
 }

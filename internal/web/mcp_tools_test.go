@@ -112,6 +112,14 @@ func TestMCPToolDescriptors(t *testing.T) {
 				t.Fatal("expected a closed object schema")
 			}
 		}
+		if tool.Name == "run_projection" {
+			properties, _ := tool.OutputSchema.(map[string]any)["properties"].(map[string]any)
+			worth, _ := properties["retirement_worth_cents"].(map[string]any)
+			description, _ := worth["description"].(string)
+			if !strings.Contains(description, "already retired") || !strings.Contains(description, "opening balance of start_year") {
+				t.Fatal("missing already-retired balance timing in tools/list")
+			}
+		}
 	}
 	if len(scopes) != 0 {
 		t.Fatal("tool names changed")
@@ -326,6 +334,33 @@ func TestMCPToolMilestones(t *testing.T) {
 	end := callTypedTool[mcpProjectionResult](t, cs, "run_projection", map[string]any{"plan_id": p.ID, "revision": p.Revision})
 	if end.RetirementWorth == nil || *end.RetirementWorth != 0 || !end.FIReady || end.Progress != 10000 || end.ShortfallYear != 0 {
 		t.Fatal("zero net worth at retirement must be distinguished from unavailable")
+	}
+}
+
+func TestMCPToolAlreadyRetired(t *testing.T) {
+	db := toolDB(t)
+	cs := toolSession(t, db)
+	p, err := db.Create(t.Context(), "Already retired")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const opening = 20_000_000
+	p.Year, p.LifeAge, p.RetirementSpending = 2026, 73, 3_000_000
+	p.People[0].Age, p.People[0].RetirementAge = 72, 67
+	p.Assets = []finance.Asset{{Name: "Cash", Type: "cash", Start: p.Year, Amount: opening}}
+	p, err = db.Save(t.Context(), p)
+	if err != nil {
+		t.Fatal("could not save already-retired fixture")
+	}
+	detail := callTypedTool[mcpPlanDetail](t, cs, "get_plan", map[string]string{"plan_id": p.ID})
+	if detail.StartYear != 2026 || detail.RetirementStartYear != 2021 {
+		t.Fatal("expected retirement before the projection starts")
+	}
+	for _, mode := range []string{"nominal", "real"} {
+		got := callTypedTool[mcpProjectionResult](t, cs, "run_projection", map[string]any{"plan_id": p.ID, "revision": p.Revision, "mode": mode})
+		if got.Mode != mode || got.RetirementWorth == nil || *got.RetirementWorth != opening || got.EndingWorth >= opening {
+			t.Fatal("already-retired net worth must use the opening snapshot")
+		}
 	}
 }
 

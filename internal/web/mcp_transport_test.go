@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -149,15 +150,73 @@ func TestMCPWireBoundary(t *testing.T) {
 	requireOAuthStatus(t, mcpWire(h, other, wireList), 200, "list_plans")
 }
 
+func TestMCPCredentialLookup(t *testing.T) {
+	h := mcpHost(t)
+	owner, revoked := mcpToken(t, h, "revoked", analysisGrants)
+	_, expired := mcpToken(t, h, "expired", analysisGrants)
+	_, current := mcpToken(t, h, "active", analysisGrants)
+	invalid := func(token string) {
+		t.Helper()
+		w := mcpWire(h, token, wireList)
+		if w.Code != 401 || !strings.Contains(w.Header().Get("WWW-Authenticate"), `error="invalid_token"`) {
+			t.Fatal("invalid token did not receive a bearer challenge")
+		}
+	}
+	grants, err := owner.MCPGrants(t.Context())
+	if err != nil || len(grants) != 1 || owner.DisconnectMCP(t.Context(), grants[0].ID) != nil {
+		t.Fatal("disconnect failed")
+	}
+	invalid(revoked)
+	db := h.store
+	h.store = db.WithKeyClock(func() time.Time { return time.Now().Add(16 * time.Minute) })
+	invalid(expired)
+	h.store = db
+	delete(h.mcp.clients, exampleApp.ID)
+	invalid(current)
+	h.mcp.clients[exampleApp.ID] = exampleApp
+	requireOAuthStatus(t, mcpWire(h, current, wireList), 200, "list_plans")
+	db.Close()
+	w := mcpWire(h, current, wireList)
+	if w.Code != 503 || w.Header().Get("WWW-Authenticate") != "" || w.Body.String() != "MCP authentication unavailable\n" {
+		t.Fatal("storage failure should not invalidate credentials or disclose diagnostics")
+	}
+}
+
+func TestMCPWireIDs(t *testing.T) {
+	h := mcpHost(t)
+	owner, token := mcpToken(t, h, "alice", analysisGrants)
+	call := func(id string) *httptest.ResponseRecorder {
+		return mcpWire(h, token, strings.Replace(toolEnvelope("list_plans", `{}`), `"id":2`, `"id":`+id, 1))
+	}
+	for _, id := range []string{"1.5", "9223372036854775808", "-9223372036854775809", "null", "true"} {
+		requireOAuthStatus(t, call(id), 400, "request ID")
+	}
+	events, _, err := owner.MCPHistory(t.Context(), "")
+	if err != nil || len(events) != 0 {
+		t.Fatal("invalid ID reached tool execution")
+	}
+	for _, id := range []string{`"error"`, "9007199254740993", "9223372036854775807", "-9223372036854775808"} {
+		w := call(id)
+		var reply struct{ ID json.RawMessage }
+		requireOAuthStatus(t, w, 200, "structuredContent")
+		if json.Unmarshal(w.Body.Bytes(), &reply) != nil || string(reply.ID) != id {
+			t.Fatal("changed response ID")
+		}
+	}
+}
+
 func TestMCPWireVersions(t *testing.T) {
 	h := mcpHost(t)
 	_, token := mcpToken(t, h, "alice", analysisGrants)
-	call := func(version, body string) *httptest.ResponseRecorder {
+	call := func(version, body string, additionalVersions ...string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", origin+mcpPath, strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+token)
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Accept", "application/json, text/event-stream")
 		r.Header.Set("Mcp-Protocol-Version", version)
+		for _, other := range additionalVersions {
+			r.Header.Add("Mcp-Protocol-Version", other)
+		}
 		if strings.Contains(body, "server/discover") {
 			r.Header.Set("Mcp-Method", "server/discover")
 		}
@@ -170,13 +229,49 @@ func TestMCPWireVersions(t *testing.T) {
 	discover := func(version string) string {
 		return fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":%q,"io.modelcontextprotocol/clientCapabilities":{}}}}`, version)
 	}
-	requireOAuthStatus(t, call("2026-07-28", discover("2026-07-28")), 200, "finplan")
-	requireOAuthStatus(t, call("2026-07-28", discover("2027-01-01")), 400, "error")
+	const modern = "2026-07-28"
+	w := call(modern, discover(modern))
+	requireOAuthStatus(t, w, 200, "finplan")
+	var discovery struct {
+		Result struct{ SupportedVersions []string }
+	}
+	if json.Unmarshal(w.Body.Bytes(), &discovery) != nil {
+		t.Fatal("invalid discovery response")
+	}
+	slices.Sort(discovery.Result.SupportedVersions)
+	if !slices.Equal(discovery.Result.SupportedVersions, []string{"2025-11-25", modern}) {
+		t.Fatal("incorrect advertised MCP versions")
+	}
+	mismatch := func(w *httptest.ResponseRecorder, wantID string) {
+		t.Helper()
+		var msg struct {
+			ID    json.RawMessage
+			Error struct{ Code int }
+		}
+		if w.Code != 400 || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") ||
+			json.Unmarshal(w.Body.Bytes(), &msg) != nil || string(msg.ID) != wantID || msg.Error.Code != -32020 ||
+			strings.Contains(w.Body.String(), "CANARY") {
+			t.Fatal("incorrect or unsanitized header mismatch")
+		}
+	}
+	mismatch(call(modern, discover("2027-01-01")), "1")
+	mismatch(call(modern, discover(modern), modern), "1")
+	mismatch(call(modern, `{"jsonrpc":"2.0","method":"notifications/initialized","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"CANARY"}}}`), "")
 	for _, v := range []string{"2027-01-01", "CANARY"} {
 		w := call(v, discover(v))
 		if !strings.Contains(w.Body.String(), "-32022") || !strings.Contains(w.Body.String(), "2026-07-28") || strings.Contains(w.Body.String(), "CANARY") {
 			t.Fatalf("unsafe or missing version negotiation (status %d)", w.Code)
 		}
+	}
+	h.mcp.transport = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(400)
+		_, _ = w.Write([]byte(`{"error":"CANARY"`))
+	})
+	w = call("2025-11-25", wireList)
+	requireOAuthStatus(t, w, 400, "-32603")
+	if strings.Contains(w.Body.String(), "CANARY") {
+		t.Fatal("invalid diagnostic leaked")
 	}
 	h.mcp.transport = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(make([]byte, 2<<20+1))

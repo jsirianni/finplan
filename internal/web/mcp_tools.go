@@ -166,7 +166,7 @@ type mcpProjectionResult struct {
 	Mode            string     `json:"mode" jsonschema:"Net worth uses nominal USD or real USD in starting-year purchasing power."`
 	Applied         *mcpDeltas `json:"applied_delta_cents,omitempty" jsonschema:"Temporary annual changes in starting-year USD cents. Omitted for baseline."`
 	EndingWorth     int64      `json:"ending_worth_cents" jsonschema:"Net worth at the final close, in USD cents."`
-	RetirementWorth *int64     `json:"retirement_worth_cents,omitempty" jsonschema:"Net worth at retirement opening in USD cents, or the final close for retirement at the horizon. Omitted beyond the horizon."`
+	RetirementWorth *int64     `json:"retirement_worth_cents,omitempty" jsonschema:"Net worth in USD cents at retirement opening. If already retired, this is the opening balance of start_year. Retirement at the horizon uses the final close. Omitted beyond the horizon."`
 	FIReady         bool       `json:"fi_ready" jsonschema:"Whether the opening snapshot meets the FI target, independent of the planned phase."`
 	FIYear          int        `json:"fi_year,omitempty" jsonschema:"First calendar year of FI readiness. Omitted if unreached."`
 	FIAge           int        `json:"fi_age,omitempty" jsonschema:"Primary person's age at first readiness. Omitted if unreached."`
