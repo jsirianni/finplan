@@ -364,7 +364,7 @@ function setupApps(){
     id.textContent='Connection '+ID
     const access=document.createElement('small')
     const read=Grants.includes('plans:read'), run=Grants.includes('projections:run')
-    access.textContent=read&&run?'Read plans, run projections and estimate benefits':
+    access.textContent=read&&run?'Read plans, run projections and estimate benefits, including scenario comparisons':
       read?'Read plans':run?'Estimate benefits':'Permissions unavailable'
     info.append(name,id,access)
     instant(info,'Approved',CreatedAt)
@@ -459,21 +459,23 @@ function setupKeys(){
     const read=can('plans:read'), prefs=can('preferences:write')
     if(read)actions.push('list and read plans')
     if(can('projections:run'))actions.push('run projections and estimate benefits')
+    if(read&&can('projections:run'))actions.push('compare scenarios')
     if(can('preferences:read'))actions.push('read preferences')
     if(can('plans:write')){
       actions.push('save plans')
+      if(read)actions.push('edit individual plan inputs')
       if(prefs)actions.push('create and select plans')
       else missing.push('Creating a plan also requires changing preferences because it selects the new plan.')
       if(read&&prefs)actions.push('copy saved inputs into a new selected plan')
       else missing.push('Copying returns the source inputs and selects the copy. It requires reading plans and changing preferences.')
     }
     if(can('plans:delete')){
-      if(prefs)actions.push('permanently delete plans')
+      if(prefs)actions.push('permanently delete plans and their history')
       else missing.push('Deleting also requires changing preferences because it can select another plan.')
     }
     if(prefs)actions.push('change the selected plan, theme and real terms')
     const analyze=grants.length===2&&read&&can('projections:run')
-    const summary=analyze?'Analyze lets this tool read plans, run projections and estimate benefits. It cannot change saved data.':
+    const summary=analyze?'Analyze lets this tool read plans, run projections, compare scenarios and estimate benefits. It cannot change saved data.':
       actions.length?'This key can '+actions.join(', ')+'.':'No operations allowed.'
     return {summary,missing}
   }
@@ -865,7 +867,7 @@ document.querySelectorAll('[data-action]').forEach(button=>button.onclick=()=>{
   const action=button.dataset.action
   $('manage').open=false
   $('edit').dataset.action=action
-  $('dialog-title').textContent=action==='delete'?`Permanently delete “${plan.Name}”?`:labels[action]+' plan'
+  $('dialog-title').textContent=action==='delete'?`Permanently delete “${plan.Name}” and all its revision history?`:labels[action]+' plan'
   $('name').disabled=$('plan-name').hidden=action==='delete'
   $('name').value=action==='new'?'':plan.Name+(action==='duplicate'?' copy':'')
   $('submit').textContent=labels[action]
@@ -1241,4 +1243,123 @@ lock(async()=>{
   setPreferences()
   const list=await refresh()
   await load(await api('plans/'+(prefs.Selected||list[0].ID)))
+})
+
+function revisionInputs(snapshot){
+  const values=new Map()
+  const currency=['Amount','Income','FIIncome','RetirementIncome','Spending','FISpending','RetirementSpending']
+  const rates=['Growth','Return','Rate','WithdrawalRate','DebtRate','Inflation']
+  function fields(obj,prefix){
+    for(const [key,value] of Object.entries(obj)){
+      if(key==='Revision'||key==='ID')continue
+      if(Array.isArray(value)){
+        value.forEach((item,i)=>fields(item,key+' #'+(i+1)+' · '))
+        continue
+      }
+      const label=key.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^FI([A-Z])/,'FI $1')
+      const formatted=currency.includes(key)?full(value):rates.includes(key)?value/100+'%':
+        typeof value==='boolean'?(value?'Yes':'No'):key==='Type'?(assets[value]||liabilities[value]||value):String(value|| (value===0?'0':'Default'))
+      values.set(prefix+label,formatted)
+    }
+  }
+  fields(snapshot,'')
+  return values
+}
+
+$('show-history').onclick=()=>lock(async()=>{
+  $('manage').open=false
+  const dialog=$('history'), body=$('history-body'), status=$('history-status'), close=$('history-close')
+  const path='plans/'+plan.ID+'/revisions'
+  let loading=false
+  function button(parent,text,action){
+    const b=document.createElement('button')
+    b.textContent=text
+    b.onclick=()=>run(action)
+    parent.append(b)
+    return b
+  }
+  async function run(action){
+    if(loading)return
+    loading=true
+    close.disabled=true
+    body.replaceChildren()
+    status.textContent='Loading…'
+    try{
+      await action()
+    }catch(e){
+      status.textContent=e.status===409?'The plan changed. Review the latest revision before restoring.':
+        e.status===404?'This revision is no longer available.':
+        e.status===400?'Cannot restore these inputs. '+e.message:
+        'Request failed. Check the latest saved revision before trying again.'
+      button(body,'Refresh history',()=>list())
+    }finally{
+      loading=false
+      close.disabled=false
+    }
+  }
+  async function list(before){
+    const page=await api(path+(before?'?before='+before:''))
+    status.textContent=page.Items.length?'Up to 32 revisions are kept. Choose one to compare with the latest save.':'No revisions available.'
+    const ul=document.createElement('ul')
+    for(const entry of page.Items){
+      const li=document.createElement('li')
+      button(li,'Revision '+entry.Revision,()=>previewRevision(entry.Revision))
+      const source=entry.Source==='restore'?'Restored from '+entry.RestoredFrom:
+        entry.Source==='apiKey'?'API key '+entry.KeyID:entry.Source==='baseline'?'Initial plan':'Browser'
+      li.append(' '+source)
+      const time=document.createElement('time')
+      time.textContent=new Date(entry.At).toISOString().slice(0,19).replace('T',' ')+' UTC'
+      li.append(time)
+      ul.append(li)
+    }
+    body.append(ul)
+    if(before)button(body,'Newest',()=>list())
+    if(page.NextBefore)button(body,'Older revisions',()=>list(page.NextBefore))
+  }
+  async function previewRevision(rev){
+    const {Historical,Current}=await api(path+'/'+rev)
+    const current=revisionInputs(Current), prior=revisionInputs(Historical)
+    const table=document.createElement('table')
+    const header=table.createTHead().insertRow()
+    for(const text of ['Input','Current · '+Current.Revision,'Saved · '+rev]){
+      const th=document.createElement('th')
+      th.textContent=text
+      header.append(th)
+    }
+    const rows=table.createTBody()
+    let count=0
+    for(const key of new Set([...current.keys(),...prior.keys()])){
+      const changed=current.get(key)!==prior.get(key)
+      if(changed)count++
+      const tr=rows.insertRow()
+      tr.classList.toggle('different',changed)
+      for(const value of [key,current.get(key),prior.get(key)])tr.insertCell().textContent=value??'—'
+    }
+    status.textContent=count+' changed fields. Items are shown by position. A dash means the item was absent. Restoring keeps the current plan name and creates a new revision.'
+    button(body,'Back to history',()=>list())
+    if(Current.Revision!==rev){
+      button(body,'Confirm restore of revision '+rev,async()=>{
+        const restored=await api(path+'/'+rev+'/restore','POST',{Revision:Current.Revision})
+        $('plans').selectedOptions[0].textContent=restored.Name
+        await load(restored)
+        dialog.close()
+      }).className='primary'
+    }
+    if(count){
+      const label=document.createElement('label')
+      const filter=document.createElement('input')
+      filter.type='checkbox'
+      filter.checked=true
+      const applyFilter=()=>table.classList.toggle('changes-only',filter.checked)
+      filter.onchange=applyFilter
+      applyFilter()
+      label.append(filter,' Show only changed fields')
+      body.append(label)
+    }
+    body.append(table)
+  }
+  close.onclick=()=>dialog.close()
+  dialog.oncancel=e=>{if(loading)e.preventDefault()}
+  dialog.showModal()
+  await run(()=>list())
 })

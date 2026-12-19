@@ -31,6 +31,15 @@ var grantCases = []grantCase{
 	{"POST /api/v1/plans", "createPlan", "plans:write preferences:write"},
 	{"POST /api/v1/plans/{id}/duplicate", "duplicatePlan", "plans:read plans:write preferences:write"},
 	{"PUT /api/v1/preferences", "savePreferences", "preferences:write"},
+	{"POST /api/v1/plans/{id}/assets", "addAsset", "plans:read plans:write"},
+	{"PATCH /api/v1/plans/{id}/assets/{position}", "updateAsset", "plans:read plans:write"},
+	{"POST /api/v1/plans/{id}/assets/{position}/remove", "removeAsset", "plans:read plans:write"},
+	{"POST /api/v1/plans/{id}/liabilities", "addLiability", "plans:read plans:write"},
+	{"PATCH /api/v1/plans/{id}/liabilities/{position}", "updateLiability", "plans:read plans:write"},
+	{"POST /api/v1/plans/{id}/liabilities/{position}/remove", "removeLiability", "plans:read plans:write"},
+	{"PATCH /api/v1/plans/{id}/people/{position}/income", "updateIncome", "plans:read plans:write"},
+	{"PATCH /api/v1/plans/{id}/spending", "updateSpending", "plans:read plans:write"},
+	{"POST /api/v1/compare", "compareScenarios", "plans:read projections:run"},
 	{"DELETE /api/v1/plans/{id}", "deletePlan", "plans:delete preferences:write"},
 }
 
@@ -60,8 +69,7 @@ func (r *registrations) HandleFunc(pattern string, _ func(http.ResponseWriter, *
 func TestBearerPolicyInventory(t *testing.T) {
 	var routes registrations
 	dataRoutes(&routes, nil)
-	var source map[string]operation
-	readSource(t, "openapi/operations.json", &source)
+	source := operationSources(t)
 	var doc struct {
 		Paths map[string]map[string]operation
 	}
@@ -88,7 +96,7 @@ func TestBearerPolicyInventory(t *testing.T) {
 	registered := map[string]bool{}
 	for _, pattern := range routes {
 		method, path, ok := strings.Cut(pattern, " ")
-		if !ok || !strings.HasPrefix(path, base) || !slices.Contains([]string{"GET", "POST", "PUT", "DELETE"}, method) || registered[pattern] {
+		if !ok || !strings.HasPrefix(path, base) || !slices.Contains([]string{"GET", "POST", "PUT", "PATCH", "DELETE"}, method) || registered[pattern] {
 			t.Fatalf("unexpected or duplicate data registration %q", pattern)
 		}
 		registered[pattern] = true
@@ -179,10 +187,20 @@ func snapshotOwner(t *testing.T, owner *storage.Store) ownerState {
 	return ownerState{list, plans, prefs}
 }
 
+func matrixComparison(id string, rev int64) map[string]any {
+	return map[string]any{"mode": "nominal", "baseline": map[string]any{"plan_id": id, "revision": rev}, "annual_spending_delta_cents": map[string]int{"accumulation": 500000}}
+}
+func matrixAsset(year int) finance.Asset {
+	return finance.Asset{Name: "Cash", Type: "cash", Amount: 10000, Start: year}
+}
+func matrixLiability(year int) finance.Liability {
+	return finance.Liability{Name: "Loan", Type: "loan", Amount: 10000, Start: year, Duration: 2}
+}
 func (c grantCase) request(t *testing.T, method, secret string, p finance.Plan) *http.Request {
 	t.Helper()
 	_, path, _ := strings.Cut(c.pattern, " ")
 	path = strings.ReplaceAll(path, "{id}", p.ID)
+	path = strings.ReplaceAll(path, "{position}", "0")
 	var body any
 	switch c.id {
 	case "createPlan", "duplicatePlan":
@@ -197,6 +215,25 @@ func (c grantCase) request(t *testing.T, method, secret string, p finance.Plan) 
 		body = storage.Preferences{Selected: p.ID, Theme: "dark", Real: true}
 	case "estimateBenefit":
 		path += "?age=67&years=30&earnings=5000000"
+	case "compareScenarios":
+		body = matrixComparison(p.ID, p.Revision)
+	case "addAsset", "updateAsset", "removeAsset", "addLiability", "updateLiability", "removeLiability", "updateIncome", "updateSpending":
+		m := map[string]any{"Revision": p.Revision}
+		switch c.id {
+		case "addAsset":
+			m["Asset"] = matrixAsset(p.Year)
+		case "addLiability":
+			m["Liability"] = matrixLiability(p.Year)
+		case "updateAsset":
+			m["Asset"] = map[string]int{"Amount": 505}
+		case "updateLiability":
+			m["Liability"] = map[string]int{"Amount": 606}
+		case "updateIncome":
+			m["Income"] = 707
+		case "updateSpending":
+			m["Spending"] = 808
+		}
+		body = m
 	case "listPlans", "getPlan", "getPreferences", "deletePlan":
 	default:
 		panic("missing request for " + c.id)
@@ -224,6 +261,36 @@ func (c grantCase) success(t *testing.T, w *httptest.ResponseRecorder, before, a
 			t.Fatal("bad preview fixture")
 		}
 		want = result
+	case "compareScenarios":
+		var out struct{ Baseline, Alternative struct{ Revision int64 } }
+		if json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Baseline.Revision != p.Revision || out.Alternative.Revision != p.Revision {
+			t.Fatal("comparison revisions")
+		}
+	case "addAsset", "updateAsset", "removeAsset", "addLiability", "updateLiability", "removeLiability", "updateIncome", "updateSpending":
+		switch c.id {
+		case "addAsset":
+			p.Assets = append(p.Assets, matrixAsset(p.Year))
+		case "updateAsset":
+			p.Assets[0].Amount = 505
+		case "removeAsset":
+			p.Assets = p.Assets[1:]
+		case "addLiability":
+			p.Liabilities = append(p.Liabilities, matrixLiability(p.Year))
+		case "updateLiability":
+			p.Liabilities[0].Amount = 606
+		case "removeLiability":
+			p.Liabilities = p.Liabilities[1:]
+		case "updateIncome":
+			p.People[0].Income = 707
+		case "updateSpending":
+			p.Spending = 808
+		}
+		p.Revision++
+		before.plans[p.ID] = p
+		var result struct{ Revision int64 }
+		if json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Revision != p.Revision {
+			t.Fatal("edit revision", c.id)
+		}
 	case "savePlan":
 		if before.prefs.Selected == p.ID {
 			t.Fatal("save fixture must be inactive")
@@ -308,7 +375,7 @@ func TestBearerGrantMatrix(t *testing.T) {
 		}
 		if mask == 0 {
 			// An empty credential cannot be issued. Exercise the same route
-			// wrappers directly to verify default denial on all 14 methods.
+			// wrappers directly to verify default denial on all 23 methods.
 			mux := http.NewServeMux()
 			dataRoutes(bearerRoutes{mux, 0}, owner)
 			handler = boundary(mux.ServeHTTP)
@@ -376,11 +443,11 @@ func TestBearerGrantMatrix(t *testing.T) {
 				}
 			}
 		}
-		if len(seen) != 14 {
+		if len(seen) != 23 {
 			t.Fatalf("incomplete matrix for mask %d", mask)
 		}
 	}
-	if allowed != 392 || denied != 504 {
+	if allowed != 536 || denied != 936 {
 		t.Fatalf("got %d successes, %d denials", allowed, denied)
 	}
 }

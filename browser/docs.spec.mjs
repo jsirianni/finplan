@@ -10,9 +10,17 @@ test('the served OpenAPI document and all examples are valid', async ({ page }) 
   const api = await SwaggerParser.validate(await raw.json(), { resolve: { external: false } })
   expect(api.openapi).toMatch(/^3\.1\./)
   const ajv = addFormats(new Ajv({ strict: true }))
-  function check({ schema, example }, label) {
+  function check({ schema, example, examples }, label) {
     const validate = ajv.compile(schema)
-    expect(validate(example), label + ' ' + ajv.errorsText(validate.errors)).toBe(true)
+    if (examples) {
+      expect(example).toBeUndefined()
+      expect(Object.keys(examples).length).toBeGreaterThan(0)
+      for (const [name, item] of Object.entries(examples)) {
+        expect(validate(item.value), label + ' ' + name + ' ' + ajv.errorsText(validate.errors)).toBe(true)
+      }
+    } else {
+      expect(validate(example), label + ' ' + ajv.errorsText(validate.errors)).toBe(true)
+    }
   }
 
   const ids = new Set()

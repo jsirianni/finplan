@@ -82,16 +82,25 @@ var bearerPolicy = map[string]struct {
 	need storage.GrantSet
 	op   storage.Operation
 }{
-	"GET " + base + "plans":                 {storage.PlansRead, storage.ListPlans},
-	"GET " + base + "plans/{id}":            {storage.PlansRead, storage.GetPlan},
-	"POST " + base + "plans":                {storage.PlansWrite | storage.PreferencesWrite, storage.CreatePlan},
-	"POST " + base + "plans/{id}/duplicate": {storage.PlansRead | storage.PlansWrite | storage.PreferencesWrite, storage.DuplicatePlan},
-	"PUT " + base + "plans/{id}":            {storage.PlansWrite, storage.SavePlan},
-	"DELETE " + base + "plans/{id}":         {storage.PlansDelete | storage.PreferencesWrite, storage.DeletePlan},
-	"GET " + base + "preferences":           {storage.PreferencesRead, storage.GetPreferences},
-	"PUT " + base + "preferences":           {storage.PreferencesWrite, storage.SavePreferences},
-	"GET " + base + "benefit":               {storage.ProjectionsRun, storage.EstimateBenefit},
-	"POST " + base + "project":              {storage.ProjectionsRun, storage.ProjectPlan},
+	"POST " + base + "plans/{id}/assets":                        {storage.PlansRead | storage.PlansWrite, storage.AddAsset},
+	"PATCH " + base + "plans/{id}/assets/{position}":            {storage.PlansRead | storage.PlansWrite, storage.UpdateAsset},
+	"POST " + base + "plans/{id}/assets/{position}/remove":      {storage.PlansRead | storage.PlansWrite, storage.RemoveAsset},
+	"POST " + base + "plans/{id}/liabilities":                   {storage.PlansRead | storage.PlansWrite, storage.AddLiability},
+	"PATCH " + base + "plans/{id}/liabilities/{position}":       {storage.PlansRead | storage.PlansWrite, storage.UpdateLiability},
+	"POST " + base + "plans/{id}/liabilities/{position}/remove": {storage.PlansRead | storage.PlansWrite, storage.RemoveLiability},
+	"PATCH " + base + "plans/{id}/people/{position}/income":     {storage.PlansRead | storage.PlansWrite, storage.UpdateIncome},
+	"PATCH " + base + "plans/{id}/spending":                     {storage.PlansRead | storage.PlansWrite, storage.UpdateSpending},
+	"POST " + base + "compare":                                  {storage.PlansRead | storage.ProjectionsRun, storage.CompareScenarios},
+	"GET " + base + "plans":                                     {storage.PlansRead, storage.ListPlans},
+	"GET " + base + "plans/{id}":                                {storage.PlansRead, storage.GetPlan},
+	"POST " + base + "plans":                                    {storage.PlansWrite | storage.PreferencesWrite, storage.CreatePlan},
+	"POST " + base + "plans/{id}/duplicate":                     {storage.PlansRead | storage.PlansWrite | storage.PreferencesWrite, storage.DuplicatePlan},
+	"PUT " + base + "plans/{id}":                                {storage.PlansWrite, storage.SavePlan},
+	"DELETE " + base + "plans/{id}":                             {storage.PlansDelete | storage.PreferencesWrite, storage.DeletePlan},
+	"GET " + base + "preferences":                               {storage.PreferencesRead, storage.GetPreferences},
+	"PUT " + base + "preferences":                               {storage.PreferencesWrite, storage.SavePreferences},
+	"GET " + base + "benefit":                                   {storage.ProjectionsRun, storage.EstimateBenefit},
+	"POST " + base + "project":                                  {storage.ProjectionsRun, storage.ProjectPlan},
 }
 
 type bearerRoutes struct {

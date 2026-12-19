@@ -32,3 +32,10 @@ Run `npm test -- auth.spec.mjs contract.spec.mjs` in `browser` after browser set
 Run `npm test -- connected-apps.spec.mjs contract.spec.mjs` in `browser`. The HTTPS fixture starts with one synthetic MCP connection and one recorded call. The consent test signs in through a local provider, checks the 30-day default, then tests canceling and approving access with a separate loopback HTTPS callback.
 
 At phone width, open **… → Connected apps** and check the app ID, permissions, approval time, expiration and last use. Open **Activity** and match the connection ID and UTC time. Disconnect the app, then verify the old activity remains visible only to its owner. The contract test validates the management responses against OpenAPI. The browser checks run without a live MCP client or any external account.
+
+## Revision recovery
+
+1. In a disposable plan, edit income and immediately open **Plan actions → Revision history**. Check that the saved change appears once and that invalid edits remain visible when saving fails.
+2. Add a cash asset through the [example client](scripts/add-asset.mjs). Check the key ID, UTC timestamp and asset amount in the preview. Test duplicate names and names containing HTML as plain text.
+3. Open a second tab. Confirm a restore in the first tab, then edit the second. Verify the stale save fails and the first tab still shows the restored inputs after reload.
+4. Make enough edits to page through the latest 32 versions. Duplicate the plan and check its separate history. Confirm the deletion warning mentions history before removing the disposable original.
