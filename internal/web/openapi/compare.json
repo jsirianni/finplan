@@ -1,0 +1,52 @@
+{
+  "POST /api/v1/compare": {
+    "tags": ["Calculations"],
+    "operationId": "compareScenarios",
+    "summary": "Compare two scenarios without saving",
+    "description": "Bearer keys require `plans:read` and `projections:run`. Supply current plan IDs and revisions from listPlans or getPlan. Finplan reads one consistent snapshot and runs both projections sequentially in one shared slot. Nothing changes in the plans, their history or preferences. Credential activity is recorded separately.\n\nUse `mode` for both scenarios. Nominal balances compare at the same year and opening or closing convention. Real balances also require the same starting year, even at zero inflation. Each plan uses its own inflation rate. When final years differ, `last_common_close` reports the last overlapping annual close separately. Neither an opening nor a different ending year substitutes for that close.\n\n**Reproduce both examples** with synthetic saved plans. Set Year to 2026, LifeAge to 67, Inflation to 0 and FIEnabled to true. Use one person aged 64 with FIAge 65, RetirementAge 66 and all income and growth zero. Use one cash asset starting in 2026 with Amount 20000000 and Return 0, no liabilities and no taxes. Set Spending to 6000000, FISpending to 4000000 and RetirementSpending to 3000000. Save the second plan with LifeAge 68 instead. Substitute the actual IDs and revisions in each request. The baseline ends at 7000000 cents. A temporary 500000-cent increase yields 6500000. The longer plan ends at 4000000, but its 2028 close equals the baseline's 7000000.",
+    "requestBody": {
+      "required": true,
+      "description": "One JSON object up to 4096 bytes with exact field names and no duplicates or nulls. Choose exactly one of a saved alternative and relative annual spending changes. A negative amount reduces the phase's budget. Each resulting budget must stay within 0 to 1000000000000000 starting-year USD cents. A disabled FI phase cannot be changed.",
+      "content": {
+        "application/json": {
+          "examples": {
+            "temporary": {
+              "summary": "Increase accumulation spending by $5,000 per year",
+              "value": {
+                "mode": "nominal",
+                "baseline": {"plan_id": "P3W5Q4", "revision": 11},
+                "annual_spending_delta_cents": {"accumulation": 500000}
+              }
+            },
+            "saved": {
+              "summary": "Compare with a saved plan ending one year later",
+              "value": {
+                "mode": "real",
+                "baseline": {"plan_id": "P3W5Q4", "revision": 11},
+                "alternative": {"plan_id": "A7H2K6", "revision": 7}
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "Two summaries and signed differences, alternative minus baseline. All money is integer USD cents. A present zero is meaningful. A missing milestone has no year or age. Year and age differences require both scenarios to reach it. Newly reached or lost describes occurrence within each scenario's own horizon. Unavailable balance differences have explicit reasons. No accounts, names or annual histories are returned.",
+        "content": {"application/json": {}}
+      },
+      "400": {"$ref": "#/components/responses/BadRequest"},
+      "401": {"$ref": "#/components/responses/Unauthorized"},
+      "403": {"$ref": "#/components/responses/Forbidden"},
+      "404": {"$ref": "#/components/responses/PlanNotFound"},
+      "408": {"$ref": "#/components/responses/Canceled"},
+      "409": {
+        "description": "A saved revision changed. Refresh both plans and review the assumptions before repeating the comparison.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}, "example": {"error": "plan has changed in another window"}}}
+      },
+      "500": {"$ref": "#/components/responses/Internal"},
+      "503": {"$ref": "#/components/responses/ProjectionBusy"},
+      "504": {"$ref": "#/components/responses/Timeout"}
+    }
+  }
+}

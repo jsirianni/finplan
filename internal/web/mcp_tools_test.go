@@ -87,12 +87,13 @@ func rejectedTool(t *testing.T, cs *mcp.ClientSession, name string, args any) st
 func TestMCPToolDescriptors(t *testing.T) {
 	cs := toolSession(t, toolDB(t))
 	list, err := cs.ListTools(t.Context(), nil)
-	if err != nil || len(list.Tools) != 4 {
-		t.Fatal("expected exactly four tools")
+	if err != nil || len(list.Tools) != 5 {
+		t.Fatal("expected exactly five tools")
 	}
 	scopes := map[string][]string{
 		"list_plans": {"plans:read"}, "get_plan": {"plans:read"},
 		"run_projection": {"plans:read", "projections:run"}, "estimate_benefit": {"projections:run"},
+		"compare_scenarios": {"plans:read", "projections:run"},
 	}
 	for _, tool := range list.Tools {
 		a := tool.Annotations
@@ -244,8 +245,9 @@ func TestMCPToolSpending(t *testing.T) {
 		before := snapshotOwner(t, db)
 		detail := callTypedTool[mcpPlanDetail](t, cs, "get_plan", map[string]string{"plan_id": p.ID})
 		want := mcpPlanDetail{
-			PlanID: p.ID, Revision: p.Revision, StartYear: 2026, EndYear: 2034, FIEnabled: fi, RetirementStartYear: 2031,
-			Spending: mcpSpending{Accumulation: p.Spending, Retirement: p.RetirementSpending},
+			PlanID: p.ID, Revision: p.Revision, StartYear: 2026, EndYear: 2034,
+			FIEnabled: fi, RetirementStartYear: 2031,
+			Spending: annualSpending{Accumulation: p.Spending, Retirement: p.RetirementSpending},
 		}
 		if fi {
 			want.FIStartYear, want.Spending.FI = 2029, &p.FISpending
@@ -263,14 +265,14 @@ func TestMCPToolSpending(t *testing.T) {
 				args["mode"] = mode
 			}
 			for _, tc := range []struct {
-				deltas           *mcpDeltas
+				deltas           *spendingDeltas
 				acc, fi, retired int64
 			}{
 				{nil, 6_000_000, 5_000_000, 4_000_000},
-				{&mcpDeltas{Accumulation: new(int64(500_000))}, 6_500_000, 5_000_000, 4_000_000},
-				{&mcpDeltas{FI: new(int64(500_000))}, 6_000_000, 5_500_000, 4_000_000},
-				{&mcpDeltas{Accumulation: new(int64(-10_000)), Retirement: new(int64(-200_000))}, 5_990_000, 5_000_000, 3_800_000},
-				{&mcpDeltas{Accumulation: new(int64(500_000)), FI: new(int64(-200_000)), Retirement: new(int64(10_000))}, 6_500_000, 4_800_000, 4_010_000},
+				{&spendingDeltas{Accumulation: new(int64(500_000))}, 6_500_000, 5_000_000, 4_000_000},
+				{&spendingDeltas{FI: new(int64(500_000))}, 6_000_000, 5_500_000, 4_000_000},
+				{&spendingDeltas{Accumulation: new(int64(-10_000)), Retirement: new(int64(-200_000))}, 5_990_000, 5_000_000, 3_800_000},
+				{&spendingDeltas{Accumulation: new(int64(500_000)), FI: new(int64(-200_000)), Retirement: new(int64(10_000))}, 6_500_000, 4_800_000, 4_010_000},
 			} {
 				delete(args, "annual_spending_delta_cents")
 				if tc.deltas != nil {
@@ -288,7 +290,7 @@ func TestMCPToolSpending(t *testing.T) {
 				if err != nil || mode == "real" && direct.Today(expected.Inflation) != nil {
 					t.Fatal("invalid projection fixture")
 				}
-				got := callTypedTool[mcpProjectionResult](t, cs, "run_projection", args)
+				got := callTypedTool[projectionSummary](t, cs, "run_projection", args)
 				if got.PlanID != p.ID || got.Revision != p.Revision || got.Mode != mode || got.StartYear != 2026 || got.EndYear != 2034 || !reflect.DeepEqual(got.Applied, tc.deltas) {
 					t.Fatal("incorrect projection source, mode or applied changes")
 				}
@@ -331,7 +333,7 @@ func TestMCPToolMilestones(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	end := callTypedTool[mcpProjectionResult](t, cs, "run_projection", map[string]any{"plan_id": p.ID, "revision": p.Revision})
+	end := callTypedTool[projectionSummary](t, cs, "run_projection", map[string]any{"plan_id": p.ID, "revision": p.Revision})
 	if end.RetirementWorth == nil || *end.RetirementWorth != 0 || !end.FIReady || end.Progress != 10000 || end.ShortfallYear != 0 {
 		t.Fatal("zero net worth at retirement must be distinguished from unavailable")
 	}
@@ -357,7 +359,7 @@ func TestMCPToolAlreadyRetired(t *testing.T) {
 		t.Fatal("expected retirement before the projection starts")
 	}
 	for _, mode := range []string{"nominal", "real"} {
-		got := callTypedTool[mcpProjectionResult](t, cs, "run_projection", map[string]any{"plan_id": p.ID, "revision": p.Revision, "mode": mode})
+		got := callTypedTool[projectionSummary](t, cs, "run_projection", map[string]any{"plan_id": p.ID, "revision": p.Revision, "mode": mode})
 		if got.Mode != mode || got.RetirementWorth == nil || *got.RetirementWorth != opening || got.EndingWorth >= opening {
 			t.Fatal("already-retired net worth must use the opening snapshot")
 		}
@@ -372,7 +374,7 @@ func TestMCPToolConcurrentSnapshots(t *testing.T) {
 	for i := range 12 {
 		wg.Go(func() {
 			delta := int64(i) * 10_000
-			input := mcpProjectionInput{p.ID, p.Revision, "nominal", &mcpDeltas{Accumulation: &delta}}
+			input := mcpProjectionInput{p.ID, p.Revision, "nominal", &spendingDeltas{Accumulation: &delta}}
 			got, err := runMCPProjection(t.Context(), db, input)
 			expected := p
 			expected.Spending += delta
@@ -389,7 +391,7 @@ func TestMCPToolConcurrentSnapshots(t *testing.T) {
 	original := before.plans[p.ID]
 	untouched := original
 	untouched.People, untouched.Assets, untouched.Liabilities = slices.Clone(original.People), slices.Clone(original.Assets), slices.Clone(original.Liabilities)
-	_, err := projectMCPSnapshot(t.Context(), original, mcpProjectionInput{p.ID, p.Revision, "real", &mcpDeltas{Retirement: new(int64(1))}})
+	_, err := projectMCPSnapshot(t.Context(), original, mcpProjectionInput{p.ID, p.Revision, "real", &spendingDeltas{Retirement: new(int64(1))}})
 	if err != nil || !reflect.DeepEqual(untouched, original) {
 		t.Fatal("projection changed the input or nested data")
 	}
@@ -411,12 +413,12 @@ func TestMCPToolRejections(t *testing.T) {
 		t.Fatal("missing phase context accepted")
 	}
 	for _, change := range []int64{math.MinInt64, math.MaxInt64, -p.Spending - 1, finance.MaxMoney - p.Spending + 1} {
-		in.Deltas = &mcpDeltas{Accumulation: &change}
+		in.Deltas = &spendingDeltas{Accumulation: &change}
 		if _, err := projectMCPSnapshot(t.Context(), p, in); !errors.Is(err, storage.ErrInvalid) {
 			t.Fatal("invalid change accepted")
 		}
 	}
-	in.Deltas = &mcpDeltas{Accumulation: new(finance.MaxMoney - p.Spending)}
+	in.Deltas = &spendingDeltas{Accumulation: new(finance.MaxMoney - p.Spending)}
 	if _, err := projectMCPSnapshot(t.Context(), p, in); !errors.Is(err, storage.ErrInvalid) {
 		t.Fatal("overflow during financial projection should reject the entire result")
 	}
@@ -450,17 +452,13 @@ func TestMCPToolBenefit(t *testing.T) {
 // The three years in MCP-TOOLS.md have no growth or income. This gives an
 // independent check on the baseline, spending phase and reported units.
 func TestMCPToolExamples(t *testing.T) {
-	p := finance.Default(2026)
-	p.ID, p.Revision, p.LifeAge, p.Inflation = "P3W5Q4", 11, 67, 0
-	p.People = []finance.Person{{Age: 64, FIAge: 65, RetirementAge: 66}}
-	p.Spending, p.FISpending, p.RetirementSpending = 6_000_000, 4_000_000, 3_000_000
-	p.Assets = []finance.Asset{{Name: "Cash", Type: "cash", Start: 2026, Amount: 20_000_000}}
+	p := exampleScenarios().first
 	in := mcpProjectionInput{PlanID: p.ID, Revision: p.Revision, Mode: "nominal"}
 	baseline, err := projectMCPSnapshot(t.Context(), p, in)
 	if err != nil || baseline.EndingWorth != 7_000_000 {
 		t.Fatal("incorrect baseline in tool guide")
 	}
-	in.Deltas = &mcpDeltas{Accumulation: new(int64(500_000))}
+	in.Deltas = &spendingDeltas{Accumulation: new(int64(500_000))}
 	got, err := projectMCPSnapshot(t.Context(), p, in)
 	if err != nil || got.EndingWorth != 6_500_000 || got.RetirementWorth == nil || *got.RetirementWorth != 9_500_000 ||
 		!got.FIReady || got.FIYear != 2026 || got.FIAge != 64 || got.Progress != 10000 || got.ShortfallYear != 0 {
