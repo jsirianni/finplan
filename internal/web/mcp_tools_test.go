@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -153,9 +154,7 @@ func TestMCPToolArguments(t *testing.T) {
 		{"revision": 0}, {"revision": nil}, {"revision": "1"}, {"mode": "other"}, {"mode": nil}, {"plan": p}, {"Spending": 25}, {"caller": "other"},
 	} {
 		args := map[string]any{"plan_id": p.ID, "revision": p.Revision}
-		for k, value := range extra {
-			args[k] = value
-		}
+		maps.Copy(args, extra)
 		rejectedTool(t, cs, "run_projection", args)
 	}
 	rejectedTool(t, cs, "run_projection", map[string]any{"plan_id": p.ID})

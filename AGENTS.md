@@ -1,5 +1,11 @@
 # Finplan contributor instructions
 
+## Local checks
+
+Always run `go fix ./...` locally from the repository root before committing.
+Review and include any resulting changes. CI fails if `go fix ./...` leaves
+a diff.
+
 ## Breaking changes
 
 Apply this rule to all compatibility boundaries, including public APIs, CLI

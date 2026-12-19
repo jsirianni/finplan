@@ -185,7 +185,7 @@ func (l *ledger) invest(amount int64) {
 	}
 	if selected < 0 {
 		selected = len(l.holdings)
-		l.holdings = append(l.holdings, holding{position: math.MaxInt, kind: "cash", Account: Account{Name: "Unallocated cash"}})
+		l.holdings = append(l.holdings, holding{position: math.MaxInt, kind: "cash", Name: "Unallocated cash"})
 	}
 	h := &l.holdings[selected]
 	h.Contributions = amount
@@ -291,7 +291,7 @@ func ProjectContext(ctx context.Context, p Plan) (Projection, error) {
 	l.close(opening)
 	opening.StartWorth = opening.NetWorth
 	needs := make([]int64, n)
-	for t := 0; t < n; t++ {
+	for t := range n {
 		if err := ctx.Err(); err != nil {
 			return Projection{}, err
 		}

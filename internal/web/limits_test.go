@@ -37,7 +37,7 @@ func TestHostedPagination(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 101; i++ {
+	for i := range 101 {
 		if i > 0 {
 			if _, err = owner.Create(ctx, "Same"); err != nil {
 				t.Fatal(err)
