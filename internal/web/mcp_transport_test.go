@@ -15,6 +15,7 @@ import (
 
 	"finplan/internal/finance"
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 
 	"golang.org/x/oauth2"
 )
@@ -175,7 +176,7 @@ func TestMCPCredentialLookup(t *testing.T) {
 	invalid(current)
 	h.mcp.clients[exampleApp.ID] = exampleApp
 	requireOAuthStatus(t, mcpWire(h, current, wireList), 200, "list_plans")
-	db.Close()
+	testutil.Close(t, db)
 	w := mcpWire(h, current, wireList)
 	if w.Code != 503 || w.Header().Get("WWW-Authenticate") != "" || w.Body.String() != "MCP authentication unavailable\n" {
 		t.Fatal("storage failure should not invalidate credentials or disclose diagnostics")

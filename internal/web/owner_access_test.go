@@ -11,6 +11,7 @@ import (
 	"finplan/internal/finance"
 	"finplan/internal/pgtest"
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 )
 
 func TestHostedOwnerSuspension(t *testing.T) {
@@ -30,7 +31,7 @@ func testHostedOwnerSuspension(t *testing.T, open func(string) (*storage.Store, 
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { db.Close() })
+		t.Cleanup(func() { testutil.Close(t, db) })
 		app := Hosted(db, *u, time.Hour, fixture{"https://id.example/login"})
 		return db, client{t: t, handler: app}
 	}

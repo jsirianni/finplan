@@ -19,6 +19,7 @@ import (
 
 	"finplan/internal/finance"
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 )
 
 const origin = "https://plans.example"
@@ -51,7 +52,7 @@ func testServer(t *testing.T) *hosted {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { testutil.Close(t, db) })
 	u, _ := url.Parse(origin)
 	return &hosted{store: db, origin: *u, provider: fixture{"https://id.example/login"}, now: time.Now, ttl: time.Hour,
 		pending: make(map[string]pending), sessions: make(map[string]session)}

@@ -103,7 +103,7 @@ make build ARCH=arm64      # dist/finplan-linux-arm64
 make browser               # build a native binary, install Playwright and test in Chromium
 ```
 
-On a fresh Ubuntu runner use `make browser PLAYWRIGHT_FLAGS=--with-deps` to install Chromium's system dependencies. Revive and gosec versions are pinned in the Makefile. Playwright and its dependencies are locked in `browser/package-lock.json`. The browser tests start a separate server on a free loopback port with a temporary database for each test. The browser suite also validates the embedded specification and its examples, loads the offline reference and tests the asset workflow. Go tests compare registered routes and authentication requirements with the specification. PostgreSQL CI runs the full application coverage check above with the race detector.
+On a fresh Ubuntu runner use `make browser PLAYWRIGHT_FLAGS=--with-deps` to install Chromium's system dependencies. The Makefile pins golangci-lint v2 and runs it through Go. Both `make check` and `make lint` use the explicit list in [the lint configuration](.golangci.yml), including Revive, gosec and vet. Run `make security` for gosec alone. Findings include the file and line and fail the Go checks job. Playwright and its dependencies are locked in `browser/package-lock.json`. The browser tests start a separate server on a free loopback port with a temporary database for each test. The browser suite also validates the embedded specification and its examples, loads the offline reference and tests the asset workflow. Go tests compare registered routes and authentication requirements with the specification. PostgreSQL CI runs the full application coverage check above with the race detector.
 
 ## Internal interfaces
 
