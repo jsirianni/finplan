@@ -6,6 +6,10 @@ linters:
     - gosec
     - govet
     - revive
+    - staticcheck
+  settings:
+    staticcheck:
+      checks: ["SA*"]
 
 issues:
   max-issues-per-linter: 0
