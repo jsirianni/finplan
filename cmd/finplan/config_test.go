@@ -16,6 +16,7 @@ import (
 
 	"finplan/internal/config"
 	"github.com/spf13/pflag"
+	"go.uber.org/goleak"
 )
 
 func testConfig(t *testing.T, args []string, root func() (string, error)) (config.Config, error) {
@@ -83,6 +84,9 @@ func TestConfig(t *testing.T) {
 
 // A real proxy keeps the browser Host and Origin while changing the TCP destination.
 func TestMappedPort(t *testing.T) {
+	// Keep this sequential. Check after both proxy and server fixtures close.
+	before := goleak.IgnoreCurrent()
+	t.Cleanup(func() { goleak.VerifyNone(t, before) })
 	for _, source := range []string{"environment", "combined"} {
 		t.Run(source, func(t *testing.T) { testMappedPort(t, source == "combined") })
 	}

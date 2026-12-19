@@ -91,6 +91,7 @@ func TestProjectionAdmission(t *testing.T) {
 }
 
 func TestCancelledProjectionResponse(t *testing.T) {
+	checkRequestLeaks(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	calls := 0

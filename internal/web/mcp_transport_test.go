@@ -335,6 +335,7 @@ type cancelRead struct {
 func (r cancelRead) Read(b []byte) (int, error) { r.cancel(); return r.Reader.Read(b) }
 
 func TestMCPCancellation(t *testing.T) {
+	checkRequestLeaks(t)
 	h := mcpHost(t)
 	_, tok := mcpToken(t, h, "alice", analysisGrants)
 	ctx, cancel := context.WithCancel(t.Context())
