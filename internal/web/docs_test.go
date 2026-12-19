@@ -15,7 +15,7 @@ func TestPublicDocs(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			get := func(method, path, from string, status int) *httptest.ResponseRecorder {
 				t.Helper()
-				r := httptest.NewRequest(method, origin+path, nil)
+				r := httptest.NewRequestWithContext(t.Context(), method, origin+path, nil)
 				if from != "" {
 					r.Header.Set("Origin", from)
 				}

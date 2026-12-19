@@ -150,7 +150,7 @@ func calculationExample(t *testing.T, method, path string, op operation) {
 		}
 		query.Set(param.Name, string(param.Example))
 	}
-	r := httptest.NewRequest(method, path+"?"+query.Encode(), bytes.NewReader(input.Content["application/json"].Example))
+	r := httptest.NewRequestWithContext(t.Context(), method, path+"?"+query.Encode(), bytes.NewReader(input.Content["application/json"].Example))
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	mux := http.NewServeMux()

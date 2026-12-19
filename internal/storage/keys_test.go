@@ -34,7 +34,7 @@ func TestAPIKeyPersistence(t *testing.T) {
 			t.Fatal("invalid metadata")
 		}
 		var digest string
-		check(t, db.db.QueryRow("SELECT verifier FROM api_keys WHERE id=$1", meta.ID).Scan(&digest))
+		check(t, db.db.QueryRowContext(t.Context(), "SELECT verifier FROM api_keys WHERE id=$1", meta.ID).Scan(&digest))
 		if digest != fmt.Sprintf("%x", sha256.Sum256([]byte(secret))) {
 			t.Fatal("unexpected verifier")
 		}

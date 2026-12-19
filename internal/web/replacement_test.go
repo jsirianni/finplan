@@ -51,7 +51,7 @@ func testReplacement(t *testing.T, db *storage.Store, err error) {
 			if mode == "bearer" {
 				key := issue(t, c, "Editor")
 				put = func(body any, status int) {
-					checkBearer(t, handler, bearerRequest("PUT", base+path, key.Secret, body), status, nil)
+					checkBearer(t, handler, bearerRequest(t.Context(), "PUT", base+path, key.Secret, body), status, nil)
 				}
 			}
 

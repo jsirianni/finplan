@@ -88,7 +88,7 @@ func TestKeyCreationErrorContract(t *testing.T) {
 					closeDB()
 				}
 			})
-			r := httptest.NewRequest("POST", origin+path, pendingKeyBody{strings.NewReader(`{"LifetimeSeconds":3600,"Name":"Pending","Grants":["plans:read"]}`), onRead})
+			r := httptest.NewRequestWithContext(t.Context(), "POST", origin+path, pendingKeyBody{strings.NewReader(`{"LifetimeSeconds":3600,"Name":"Pending","Grants":["plans:read"]}`), onRead})
 			r.AddCookie(c.cookie)
 			r.Header.Set("Origin", origin)
 			r.Header.Set("X-Finplan-View", c.view)

@@ -487,10 +487,10 @@ func TestCleanupContention(t *testing.T) {
 		db, other := open(), open()
 		key, secret := issueKey(t, db, 900)
 		bearer := admit(t, other, secret)
-		tx, err := db.db.Begin()
+		tx, err := db.db.BeginTx(t.Context(), nil)
 		check(t, err)
 		defer func() { _ = tx.Rollback() }() // Fallback on early exit. Commit or explicit rollback reports completion.
-		_, err = tx.Exec("UPDATE api_keys SET name=name WHERE id=$1", key.ID)
+		_, err = tx.ExecContext(t.Context(), "UPDATE api_keys SET name=name WHERE id=$1", key.ID)
 		check(t, err)
 		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 		defer cancel()

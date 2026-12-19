@@ -166,7 +166,7 @@ func TestPostgresWaitingOlderBinary(t *testing.T) {
 func assertCount(t *testing.T, db *sql.DB, query string, want int) {
 	t.Helper()
 	var n int
-	check(t, db.QueryRow(query).Scan(&n))
+	check(t, db.QueryRowContext(t.Context(), query).Scan(&n))
 	if n != want {
 		t.Fatalf("%s: got %d, want %d", query, n, want)
 	}
@@ -205,7 +205,7 @@ func TestEmbeddedMigrations(t *testing.T) {
 			"INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code,ends_at,end_kind) VALUES ('key','absent','name',0,'verifier',1,900000,'expiry')",
 			"DELETE FROM users WHERE id='local'",
 		} {
-			if _, err := m.db.Exec(query); err == nil {
+			if _, err := m.db.ExecContext(t.Context(), query); err == nil {
 				t.Fatalf("missing constraint: %s", query)
 			}
 		}
@@ -235,7 +235,7 @@ func TestForwardMigrationRecovery(t *testing.T) {
 		}
 		assertCount(t, m.db, "SELECT count(*) FROM copied", 2)
 		assertCount(t, m.db, "SELECT max(version_id) FROM goose_db_version", 90001)
-		if _, err := m.db.Exec("UPDATE copied SET n=2"); err == nil {
+		if _, err := m.db.ExecContext(t.Context(), "UPDATE copied SET n=2"); err == nil {
 			t.Fatal("failed DDL was committed")
 		}
 		set["migrations/90002_change.sql"] = up("ALTER TABLE copied ADD COLUMN n INTEGER DEFAULT 0;")

@@ -62,7 +62,7 @@ func testServer(t *testing.T) *hosted {
 func (c client) request(method, path string, payload any, status int) *httptest.ResponseRecorder {
 	c.t.Helper()
 	b, _ := json.Marshal(payload)
-	r := httptest.NewRequest(method, origin+path, bytes.NewReader(b))
+	r := httptest.NewRequestWithContext(c.t.Context(), method, origin+path, bytes.NewReader(b))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Origin", origin)
 	r.Header.Set("X-Finplan-View", c.view)
@@ -130,7 +130,7 @@ func (c client) login(name string) client {
 
 func TestMalformedLoginPeer(t *testing.T) {
 	h := testServer(t)
-	r := httptest.NewRequest("GET", origin+"/auth/login", nil)
+	r := httptest.NewRequestWithContext(t.Context(), "GET", origin+"/auth/login", nil)
 	r.RemoteAddr = "invalid-peer"
 	if addr, ok := h.loginSource(r); ok || addr.IsValid() {
 		t.Fatal("accepted invalid login peer")
@@ -176,7 +176,7 @@ func TestLogin(t *testing.T) {
 	for _, tc := range []struct{ host, origin, site string }{
 		{"plans.example", "", "same-origin"}, {"plans.example", "https://other.example", "same-site"}, {"plans.example", origin, "cross-site"}, {"wrong.example", origin, "same-origin"},
 	} {
-		req := httptest.NewRequest("POST", origin+"/api/v1/logout", nil)
+		req := httptest.NewRequestWithContext(t.Context(), "POST", origin+"/api/v1/logout", nil)
 		req.Host = tc.host
 		req.Header.Set("Origin", tc.origin)
 		req.Header.Set("Sec-Fetch-Site", tc.site)
@@ -223,7 +223,7 @@ func TestLogoutDuringVerification(t *testing.T) {
 	p := pausedProvider{fixture{"https://id.example/login"}, make(chan struct{}), make(chan struct{})}
 	h.provider = p
 	flow, cb := c.start()
-	req := httptest.NewRequest("GET", origin+cb+"bob", nil)
+	req := httptest.NewRequestWithContext(t.Context(), "GET", origin+cb+"bob", nil)
 	req.AddCookie(c.cookie)
 	req.AddCookie(flow.cookie)
 	result := httptest.NewRecorder()
@@ -244,7 +244,7 @@ func TestLogoutDuringVerification(t *testing.T) {
 	if w := flow.request("GET", cb+"bob", nil, 400); len(w.Result().Cookies()) != 0 {
 		t.Fatal("duplicate callback changed cookies")
 	}
-	logout := httptest.NewRequest("POST", origin+"/api/v1/logout", nil)
+	logout := httptest.NewRequestWithContext(t.Context(), "POST", origin+"/api/v1/logout", nil)
 	logout.AddCookie(c.cookie)
 	logout.AddCookie(flow.cookie)
 	logout.Header.Set("Origin", origin)
@@ -307,7 +307,7 @@ func testSignInQuota(t *testing.T, a, same, neighbor string) {
 	session := c.login("alice")
 	start := func(peer string, status int, values ...string) *httptest.ResponseRecorder {
 		t.Helper()
-		r := httptest.NewRequest("GET", origin+"/auth/login", nil)
+		r := httptest.NewRequestWithContext(t.Context(), "GET", origin+"/auth/login", nil)
 		r.TLS = nil
 		r.RemoteAddr = peer + ":4321"
 		r.Header.Set("X-Forwarded-For", "198.51.100.42")
@@ -371,7 +371,7 @@ func TestBoundedSignIns(t *testing.T) {
 	for _, path := range []string{"/auth/login", "/api/v1/session"} {
 		wg.Go(func() {
 			for i := range 100 {
-				r := httptest.NewRequest("GET", origin+path, nil)
+				r := httptest.NewRequestWithContext(t.Context(), "GET", origin+path, nil)
 				r.RemoteAddr = "192.0.2." + strconv.Itoa(i+1) + ":1234"
 				r.AddCookie(c.cookie)
 				w := httptest.NewRecorder()
@@ -461,7 +461,7 @@ func TestLoopbackProvider(t *testing.T) {
 	u, _ := url.Parse("http://127.0.0.1:9345")
 	local := Hosted(h.store, *u, time.Hour, h.provider)
 	w := httptest.NewRecorder()
-	local.ServeHTTP(w, httptest.NewRequest("GET", u.String()+"/auth/login", nil))
+	local.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", u.String()+"/auth/login", nil))
 	c := w.Result().Cookies()[0]
 	if c.Secure || c.Name != "finplan-flow" || !c.HttpOnly {
 		t.Fatal("loopback cookie")
@@ -513,7 +513,7 @@ func TestSupersededCallbackCannotClearNewFlow(t *testing.T) {
 	}
 	first, old := anon.start()
 	jar.SetCookies(&h.origin, []*http.Cookie{first.cookie})
-	req := httptest.NewRequest("GET", origin+old+"alice", nil)
+	req := httptest.NewRequestWithContext(t.Context(), "GET", origin+old+"alice", nil)
 	for _, cookie := range jar.Cookies(&h.origin) {
 		req.AddCookie(cookie)
 	}

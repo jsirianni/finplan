@@ -109,7 +109,7 @@ func TestHTTPServerErrors(t *testing.T) {
 	handler := newLogs(&out, &diag).logServerErrors(web.New(failingStore{}, 8080))
 	request := func(method, path, body string, want int) {
 		t.Helper()
-		r := httptest.NewRequest(method, "http://localhost:8080"+path, strings.NewReader(body))
+		r := httptest.NewRequestWithContext(t.Context(), method, "http://localhost:8080"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
@@ -139,7 +139,7 @@ func TestHTTPServerErrors(t *testing.T) {
 func TestUnknownMethodDiagnostics(t *testing.T) {
 	var buf bytes.Buffer
 	h := newLogs(&buf, &buf).logServerErrors(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) }))
-	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("PRIVATE", "/PRIVATE?secret", nil))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), "PRIVATE", "/PRIVATE?secret", nil))
 	if strings.Contains(buf.String(), "PRIVATE") || !strings.Contains(buf.String(), "unavailable") || !strings.Contains(buf.String(), "other") {
 		t.Fatal("unsafe diagnostics")
 	}

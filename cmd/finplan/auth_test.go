@@ -97,7 +97,7 @@ func TestAuthConfig(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		req := httptest.NewRequest("GET", public+"/auth/login", nil)
+		req := httptest.NewRequestWithContext(t.Context(), "GET", public+"/auth/login", nil)
 		req.Header.Set("Origin", public)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, req)
@@ -145,7 +145,7 @@ func TestHostedMCPStartup(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, httptest.NewRequest("GET", "https://plans.example/.well-known/oauth-authorization-server", nil))
+	handler.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", "https://plans.example/.well-known/oauth-authorization-server", nil))
 	if w.Code != 200 {
 		t.Fatal("missing authorization server metadata")
 	}

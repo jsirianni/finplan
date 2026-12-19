@@ -49,11 +49,11 @@ func TestMCPWireBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := oauthRequest(h, "POST", mcpPath, nil); w.Code != 401 || !strings.Contains(w.Header().Get("WWW-Authenticate"), origin+resourceInfoPath) {
+	if w := oauthRequest(t.Context(), h, "POST", mcpPath, nil); w.Code != 401 || !strings.Contains(w.Header().Get("WWW-Authenticate"), origin+resourceInfoPath) {
 		t.Fatal("missing challenge")
 	}
 	for _, method := range []string{"GET", "HEAD", "OPTIONS", "DELETE"} {
-		r := httptest.NewRequest(method, origin+mcpPath, nil)
+		r := httptest.NewRequestWithContext(t.Context(), method, origin+mcpPath, nil)
 		r.Header.Set("Authorization", "Bearer "+token)
 		w := httptest.NewRecorder()
 		h.serve(w, r)
@@ -66,9 +66,9 @@ func TestMCPWireBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, bad := range []string{secret, "not-a-token"} {
-		requireOAuthStatus(t, mcpWire(h, bad, wireList), 401, "")
+		requireOAuthStatus(t, mcpWire(t.Context(), h, bad, wireList), 401, "")
 	}
-	checkBearer(t, boundary(h.serve), bearerRequest("GET", base+"plans", token, nil), 401, nil)
+	checkBearer(t, boundary(h.serve), bearerRequest(t.Context(), "GET", base+"plans", token, nil), 401, nil)
 	c := client{t: t, handler: boundary(h.serve)}.login("alice")
 	c.request("POST", mcpPath, nil, 401)
 	for _, tc := range []struct {
@@ -78,7 +78,7 @@ func TestMCPWireBoundary(t *testing.T) {
 		{"Cookie", "CANARY_COOKIE=1", 401}, {"Origin", "https://other.example", 403}, {"Content-Type", "text/plain", 415},
 		{"Mcp-Protocol-Version", "2025-01-01", 400}, {"Accept", "text/plain", 400},
 	} {
-		r := httptest.NewRequest("POST", origin+mcpPath, strings.NewReader(wireList))
+		r := httptest.NewRequestWithContext(t.Context(), "POST", origin+mcpPath, strings.NewReader(wireList))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Accept", "application/json, text/event-stream")
 		r.Header.Set("Authorization", "Bearer "+token)
@@ -89,9 +89,9 @@ func TestMCPWireBoundary(t *testing.T) {
 			t.Fatalf("unexpected response %s %d", tc.key, w.Code)
 		}
 	}
-	requireOAuthStatus(t, mcpWire(h, token, strings.Repeat(" ", 1<<20)+"x"), 413, "")
+	requireOAuthStatus(t, mcpWire(t.Context(), h, token, strings.Repeat(" ", 1<<20)+"x"), 413, "")
 	for _, raw := range []string{`[` + wireList + `]`, `{"id":1`, toolEnvelope("run_projection", `{"revision":1,"revision":9}`), toolEnvelope("run_projection", `{"annual_spending_delta_cents":{"fi":1,"f\u0069":2}}`)} {
-		requireOAuthStatus(t, mcpWire(h, token, raw), 400, "")
+		requireOAuthStatus(t, mcpWire(t.Context(), h, token, raw), 400, "")
 	}
 	for _, raw := range []string{
 		`{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{}}`,
@@ -100,7 +100,7 @@ func TestMCPWireBoundary(t *testing.T) {
 		toolEnvelope("list_plans", `{"api_key":"CANARY_TOKEN"}`),
 		toolEnvelope("run_projection", `{"secret":"`+strings.Repeat("CANARY", 700)+`"}`),
 	} {
-		w := mcpWire(h, token, raw)
+		w := mcpWire(t.Context(), h, token, raw)
 		var out struct {
 			Error  json.RawMessage
 			Result struct{ IsError bool }
@@ -110,15 +110,15 @@ func TestMCPWireBoundary(t *testing.T) {
 		}
 	}
 	get := func(id string) string { return toolEnvelope("get_plan", fmt.Sprintf(`{"plan_id":%q}`, id)) }
-	if got, want := mcpWire(h, other, get(p.ID)), mcpWire(h, other, get("missing")); got.Code != 200 || !strings.Contains(got.Body.String(), "Plan not found") || got.Body.String() != want.Body.String() {
+	if got, want := mcpWire(t.Context(), h, other, get(p.ID)), mcpWire(t.Context(), h, other, get("missing")); got.Code != 200 || !strings.Contains(got.Body.String(), "Plan not found") || got.Body.String() != want.Body.String() {
 		t.Fatal("plan isolation")
 	}
-	page := mcpWire(h, token, toolEnvelope("list_plans", `{}`))
+	page := mcpWire(t.Context(), h, token, toolEnvelope("list_plans", `{}`))
 	requireOAuthStatus(t, page, 200, "CANARY_NAME")
 	if !strings.Contains(page.Header().Get("Cache-Control"), "no-store") {
 		t.Fatal("tool response must never be cached")
 	}
-	w := mcpWire(h, token, wireList)
+	w := mcpWire(t.Context(), h, token, wireList)
 	var list struct {
 		Result struct {
 			Tools []struct {
@@ -144,12 +144,12 @@ func TestMCPWireBoundary(t *testing.T) {
 	if err := h.store.SetSuspended(t.Context(), "fixture", "test", "alice", true); err != nil {
 		t.Fatal(err)
 	}
-	requireOAuthStatus(t, mcpWire(h, token, wireList), 401, "")
+	requireOAuthStatus(t, mcpWire(t.Context(), h, token, wireList), 401, "")
 	if err := h.store.SetSuspended(t.Context(), "fixture", "test", "alice", false); err != nil {
 		t.Fatal(err)
 	}
-	requireOAuthStatus(t, mcpWire(h, token, wireList), 401, "")
-	requireOAuthStatus(t, mcpWire(h, other, wireList), 200, "list_plans")
+	requireOAuthStatus(t, mcpWire(t.Context(), h, token, wireList), 401, "")
+	requireOAuthStatus(t, mcpWire(t.Context(), h, other, wireList), 200, "list_plans")
 }
 
 func TestMCPCredentialLookup(t *testing.T) {
@@ -159,7 +159,7 @@ func TestMCPCredentialLookup(t *testing.T) {
 	_, current := mcpToken(t, h, "active", analysisGrants)
 	invalid := func(token string) {
 		t.Helper()
-		w := mcpWire(h, token, wireList)
+		w := mcpWire(t.Context(), h, token, wireList)
 		if w.Code != 401 || !strings.Contains(w.Header().Get("WWW-Authenticate"), `error="invalid_token"`) {
 			t.Fatal("invalid token did not receive a bearer challenge")
 		}
@@ -176,9 +176,9 @@ func TestMCPCredentialLookup(t *testing.T) {
 	delete(h.mcp.clients, exampleApp.ID)
 	invalid(current)
 	h.mcp.clients[exampleApp.ID] = exampleApp
-	requireOAuthStatus(t, mcpWire(h, current, wireList), 200, "list_plans")
+	requireOAuthStatus(t, mcpWire(t.Context(), h, current, wireList), 200, "list_plans")
 	testutil.Close(t, db)
-	w := mcpWire(h, current, wireList)
+	w := mcpWire(t.Context(), h, current, wireList)
 	if w.Code != 503 || w.Header().Get("WWW-Authenticate") != "" || w.Body.String() != "MCP authentication unavailable\n" {
 		t.Fatal("storage failure should not invalidate credentials or disclose diagnostics")
 	}
@@ -188,7 +188,7 @@ func TestMCPWireIDs(t *testing.T) {
 	h := mcpHost(t)
 	owner, token := mcpToken(t, h, "alice", analysisGrants)
 	call := func(id string) *httptest.ResponseRecorder {
-		return mcpWire(h, token, strings.Replace(toolEnvelope("list_plans", `{}`), `"id":2`, `"id":`+id, 1))
+		return mcpWire(t.Context(), h, token, strings.Replace(toolEnvelope("list_plans", `{}`), `"id":2`, `"id":`+id, 1))
 	}
 	for _, id := range []string{"1.5", "9223372036854775808", "-9223372036854775809", "null", "true"} {
 		requireOAuthStatus(t, call(id), 400, "request ID")
@@ -211,7 +211,7 @@ func TestMCPWireVersions(t *testing.T) {
 	h := mcpHost(t)
 	_, token := mcpToken(t, h, "alice", analysisGrants)
 	call := func(version, body string, additionalVersions ...string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("POST", origin+mcpPath, strings.NewReader(body))
+		r := httptest.NewRequestWithContext(t.Context(), "POST", origin+mcpPath, strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+token)
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Accept", "application/json, text/event-stream")
@@ -296,17 +296,17 @@ func TestMCPSharedCapacity(t *testing.T) {
 			projectionSlots <- struct{}{}
 			defer func() { <-projectionSlots }()
 		}
-		w := mcpWire(h, token, raw)
+		w := mcpWire(t.Context(), h, token, raw)
 		if w.Code != 503 || w.Header().Get("Retry-After") != "1" {
 			t.Fatal("missing overload guidance")
 		}
-		requireOAuthStatus(t, mcpWire(h, readOnly, raw), 403, "")
-		requireOAuthStatus(t, mcpWire(h, token, wireList), 200, "tools")
+		requireOAuthStatus(t, mcpWire(t.Context(), h, readOnly, raw), 403, "")
+		requireOAuthStatus(t, mcpWire(t.Context(), h, token, wireList), 200, "tools")
 	}()
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {
-			w := mcpWire(h, token, raw)
+			w := mcpWire(t.Context(), h, token, raw)
 			if w.Code != 200 || !strings.Contains(w.Body.String(), "ending_worth_cents") {
 				t.Errorf("concurrent projection failed (%d)", w.Code)
 			}
@@ -321,7 +321,7 @@ func TestMCPSharedCapacity(t *testing.T) {
 	if _, err := owner.Save(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
-	requireOAuthStatus(t, mcpWire(h, token, raw), 200, "Saved revision changed")
+	requireOAuthStatus(t, mcpWire(t.Context(), h, token, raw), 200, "Saved revision changed")
 	if len(projectionSlots) != 0 {
 		t.Fatal("leaked projection capacity")
 	}
@@ -347,9 +347,9 @@ func TestMCPCancellation(t *testing.T) {
 	h.serve(w, r)
 	requireOAuthStatus(t, w, 504, "")
 	c := client{t: t, handler: boundary(h.serve)}.login("alice")
-	auth := oauthRequest(h, "GET", authorizePath, authValues(origin, oauth2.GenerateVerifier()))
+	auth := oauthRequest(t.Context(), h, "GET", authorizePath, authValues(origin, oauth2.GenerateVerifier()))
 	cookie := auth.Result().Cookies()[0]
-	page := oauthRequest(h, "GET", consentPath, nil, cookie, c.cookie)
+	page := oauthRequest(t.Context(), h, "GET", consentPath, nil, cookie, c.cookie)
 	v := consentValues(t, page.Body.String())
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
@@ -371,7 +371,7 @@ func TestMCPAuthBounds(t *testing.T) {
 	h = mcpHost(t)
 	v := authValues(origin, oauth2.GenerateVerifier())
 	v.Set("state", strings.Repeat("x", 8192))
-	requireOAuthStatus(t, oauthRequest(h, "GET", authorizePath, v), 400, "")
+	requireOAuthStatus(t, oauthRequest(t.Context(), h, "GET", authorizePath, v), 400, "")
 }
 
 func TestMCPToolDeadline(t *testing.T) {

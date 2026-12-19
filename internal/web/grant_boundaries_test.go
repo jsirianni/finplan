@@ -48,7 +48,7 @@ func TestBearerTargets(t *testing.T) {
 					code, message = 403, deniedMessage
 				}
 				for _, p := range targets {
-					w := checkBearer(t, anon.handler, tc.request(method, key.Secret, p), code, nil)
+					w := checkBearer(t, anon.handler, tc.request(t, method, key.Secret, p), code, nil)
 					if w.Body.String() != message || !reflect.DeepEqual(own, snapshotOwner(t, a)) || !reflect.DeepEqual(foreign, snapshotOwner(t, b)) {
 						t.Fatal("target leaked or state changed", tc.id)
 					}
@@ -60,12 +60,12 @@ func TestBearerTargets(t *testing.T) {
 	analyze := issueWith(t, alice, "Analyze", []string{"plans:read", "projections:run"})
 	theirs.Assets[0].Amount = 1234567
 	var result finance.Projection
-	checkBearer(t, anon.handler, bearerRequest("POST", base+"project", analyze.Secret, theirs), 200, &result)
+	checkBearer(t, anon.handler, bearerRequest(t.Context(), "POST", base+"project", analyze.Secret, theirs), 200, &result)
 	if len(result.Rows) == 0 || result.Rows[0].Assets != 1234567 {
 		t.Fatal("preview ignored submitted inputs")
 	}
 	del := issueWith(t, alice, "Remove", []string{"plans:delete", "preferences:write"})
-	checkBearer(t, anon.handler, bearerRequest("DELETE", base+"plans/"+mine.ID, del.Secret, nil), 400, nil)
+	checkBearer(t, anon.handler, bearerRequest(t.Context(), "DELETE", base+"plans/"+mine.ID, del.Secret, nil), 400, nil)
 	if !reflect.DeepEqual(own, snapshotOwner(t, a)) {
 		t.Fatal("last plan deletion changed state")
 	}
@@ -78,12 +78,12 @@ func TestBearerTargets(t *testing.T) {
 	before := snapshotOwner(t, a)
 	for _, grants := range [][]string{{"plans:write"}, {"plans:delete"}, {"plans:write", "preferences:write"}} {
 		key := issueWith(t, alice, "Limited", grants)
-		w := checkBearer(t, anon.handler, bearerRequest("DELETE", base+"plans/"+mine.ID, key.Secret, nil), 403, nil)
+		w := checkBearer(t, anon.handler, bearerRequest(t.Context(), "DELETE", base+"plans/"+mine.ID, key.Secret, nil), 403, nil)
 		if w.Body.String() != deniedMessage || !reflect.DeepEqual(before, snapshotOwner(t, a)) {
 			t.Fatal("inactive plan deletion bypassed", grants)
 		}
 	}
-	checkBearer(t, anon.handler, bearerRequest("DELETE", base+"plans/"+mine.ID, del.Secret, nil), 204, nil)
+	checkBearer(t, anon.handler, bearerRequest(t.Context(), "DELETE", base+"plans/"+mine.ID, del.Secret, nil), 204, nil)
 	if snapshotOwner(t, a).prefs.Selected != active.ID {
 		t.Fatal("inactive deletion changed selection")
 	}
@@ -99,7 +99,7 @@ func TestBearerBeforeHandler(t *testing.T) {
 	dataRoutes(bearerRoutes{mux, 0}, nil) // Any store access panics.
 	for _, tc := range grantCases {
 		for _, method := range tc.methods() {
-			r := tc.request(method, "", finance.Plan{ID: "missing"})
+			r := tc.request(t, method, "", finance.Plan{ID: "missing"})
 			r.Body = unreadBody{}
 			r.URL.RawQuery = "offset=-1&age=bad"
 			w := httptest.NewRecorder()
@@ -125,7 +125,7 @@ func TestBearerBeforeCapacity(t *testing.T) {
 	for range cap(projectionSlots) {
 		wg.Go(func() {
 			w := heldResponse{httptest.NewRecorder(), started, release}
-			c.handler.ServeHTTP(w, bearerRequest("POST", base+"project", allowed.Secret, p))
+			c.handler.ServeHTTP(w, bearerRequest(t.Context(), "POST", base+"project", allowed.Secret, p))
 			if w.Code != 200 {
 				t.Error("held preview failed")
 			}
@@ -136,23 +136,23 @@ func TestBearerBeforeCapacity(t *testing.T) {
 	}
 	paths := map[string]string{"POST": base + "project", "PUT": base + "plans/" + p.ID}
 	for method, path := range paths {
-		r := bearerRequest(method, path, denied.Secret, nil)
+		r := bearerRequest(t.Context(), method, path, denied.Secret, nil)
 		r.Body = unreadBody{}
 		w := checkBearer(t, c.handler, r, 403, nil)
 		if w.Header().Get("Retry-After") != "" || w.Body.String() != deniedMessage {
 			t.Fatal("disclosed capacity")
 		}
-		w = checkBearer(t, c.handler, bearerRequest(method, path, allowed.Secret, p), 503, nil)
+		w = checkBearer(t, c.handler, bearerRequest(t.Context(), method, path, allowed.Secret, p), 503, nil)
 		if w.Header().Get("Retry-After") != "1" {
 			t.Fatal("missing busy hint")
 		}
 	}
 	finish()
 	for method, path := range paths {
-		checkBearer(t, c.handler, bearerRequest(method, path, allowed.Secret, nil), 400, nil)
-		checkBearer(t, c.handler, bearerRequest(method, path, allowed.Secret, p), 200, nil)
+		checkBearer(t, c.handler, bearerRequest(t.Context(), method, path, allowed.Secret, nil), 400, nil)
+		checkBearer(t, c.handler, bearerRequest(t.Context(), method, path, allowed.Secret, p), 200, nil)
 	}
-	checkBearer(t, c.handler, bearerRequest("PUT", paths["PUT"], allowed.Secret, p), 409, nil)
+	checkBearer(t, c.handler, bearerRequest(t.Context(), "PUT", paths["PUT"], allowed.Secret, p), 409, nil)
 }
 
 func TestBearerRoutingBoundaries(t *testing.T) {
@@ -171,15 +171,15 @@ func TestBearerRoutingBoundaries(t *testing.T) {
 			"POST " + base + "api-keys", "DELETE " + base + "api-keys/" + full.ID,
 		} {
 			method, path, _ := strings.Cut(route, " ")
-			checkBearer(t, c.handler, bearerRequest(method, path, key.Secret, nil), 403, nil)
+			checkBearer(t, c.handler, bearerRequest(t.Context(), method, path, key.Secret, nil), 403, nil)
 		}
-		checkBearer(t, c.handler, bearerRequest("GET", base+"x/../plans", key.Secret, nil), http.StatusTemporaryRedirect, nil)
+		checkBearer(t, c.handler, bearerRequest(t.Context(), "GET", base+"x/../plans", key.Secret, nil), http.StatusTemporaryRedirect, nil)
 		status := 403
 		if key.ID == full.ID {
 			status = 200
 		}
-		checkBearer(t, c.handler, bearerRequest("GET", base+"%70lans", key.Secret, nil), status, nil)
-		r := bearerRequest("GET", base+"plans", key.Secret, nil)
+		checkBearer(t, c.handler, bearerRequest(t.Context(), "GET", base+"%70lans", key.Secret, nil), status, nil)
+		r := bearerRequest(t.Context(), "GET", base+"plans", key.Secret, nil)
 		r.Header.Set("Sec-Fetch-Site", "cross-site")
 		checkBearer(t, c.handler, r, 403, nil)
 		state := snapshotOwner(t, h.sessions[c.cookie.Value].owner)

@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -52,9 +53,9 @@ func issueWith(t *testing.T, c client, name string, grants []string) issuedKey {
 }
 
 // Simulate a trusted TLS terminator. No cookies or browser headers are sent.
-func bearerRequest(method, path, secret string, payload any) *http.Request {
+func bearerRequest(ctx context.Context, method, path, secret string, payload any) *http.Request {
 	b, _ := json.Marshal(payload)
-	r := httptest.NewRequest(method, path, bytes.NewReader(b))
+	r := httptest.NewRequestWithContext(ctx, method, path, bytes.NewReader(b))
 	r.Host = "plans.example"
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer "+secret)
@@ -108,7 +109,7 @@ func TestAPIKeyAccess(t *testing.T) {
 	alice.api("POST", "logout", nil, 204, nil)
 	call := func(method, path string, payload any, status int, result any) {
 		t.Helper()
-		checkBearer(t, anon.handler, bearerRequest(method, base+path, first.Secret, payload), status, result)
+		checkBearer(t, anon.handler, bearerRequest(t.Context(), method, base+path, first.Secret, payload), status, result)
 	}
 	var plans []storage.Summary
 	call("GET", "plans", nil, 200, &plans)
@@ -146,8 +147,8 @@ func TestAPIKeyAccess(t *testing.T) {
 	call("DELETE", path, nil, 204, nil)
 	alice.api("DELETE", "api-keys/"+first.ID, nil, 204, nil)
 	call("GET", "plans", nil, 401, nil)
-	checkBearer(t, anon.handler, bearerRequest("GET", base+"plans", second.Secret, nil), 200, nil)
-	checkBearer(t, anon.handler, bearerRequest("GET", base+"plans", other.Secret, nil), 200, nil)
+	checkBearer(t, anon.handler, bearerRequest(t.Context(), "GET", base+"plans", second.Secret, nil), 200, nil)
+	checkBearer(t, anon.handler, bearerRequest(t.Context(), "GET", base+"plans", other.Secret, nil), 200, nil)
 }
 
 func TestAPIKeyBoundaries(t *testing.T) {
@@ -166,7 +167,7 @@ func TestAPIKeyBoundaries(t *testing.T) {
 	stale.request("GET", path, nil, 401)
 	stale.request("POST", path, nil, 401)
 	stale.request("DELETE", path+"/"+key.ID, nil, 401)
-	r := httptest.NewRequest("POST", origin+path, nil)
+	r := httptest.NewRequestWithContext(t.Context(), "POST", origin+path, nil)
 	r.AddCookie(alice.cookie)
 	r.Header.Set("X-Finplan-View", alice.view)
 	checkBearer(t, anon.handler, r, 403, nil)
@@ -174,10 +175,10 @@ func TestAPIKeyBoundaries(t *testing.T) {
 		{"GET", "/"}, {"GET", "/auth/login"}, {"GET", Callback}, {"GET", base + "session"},
 		{"POST", base + "logout"}, {"GET", path}, {"POST", path}, {"DELETE", path + "/" + key.ID},
 	} {
-		checkBearer(t, anon.handler, bearerRequest(tc.method, tc.path, key.Secret, nil), 403, nil)
+		checkBearer(t, anon.handler, bearerRequest(t.Context(), tc.method, tc.path, key.Secret, nil), 403, nil)
 	}
 	for _, authorization := range []string{"", "Basic " + key.Secret, "Bearer", "Bearer " + key.Secret + "extra", "Bearer " + key.Secret + ", Bearer " + key.Secret} {
-		r := bearerRequest("GET", base+"plans", key.Secret, nil)
+		r := bearerRequest(t.Context(), "GET", base+"plans", key.Secret, nil)
 		r.Header.Set("Authorization", authorization)
 		checkBearer(t, anon.handler, r, 401, nil)
 	}
@@ -187,15 +188,15 @@ func TestAPIKeyBoundaries(t *testing.T) {
 		func(r *http.Request) { r.AddCookie(alice.cookie); r.Header.Set("X-Finplan-View", alice.view) },
 		func(r *http.Request) { r.Header.Add("Authorization", "Bearer "+key.Secret) },
 	} {
-		r := bearerRequest("GET", base+"plans", key.Secret, nil)
+		r := bearerRequest(t.Context(), "GET", base+"plans", key.Secret, nil)
 		change(r)
 		checkBearer(t, anon.handler, r, 401, nil)
 	}
 	alice.api("GET", "plans", nil, 200, nil)
-	r = bearerRequest("GET", base+"plans", key.Secret, nil)
+	r = bearerRequest(t.Context(), "GET", base+"plans", key.Secret, nil)
 	r.Header.Set("Origin", "https://untrusted.example")
 	checkBearer(t, anon.handler, r, 403, nil)
-	r = bearerRequest("GET", base+"plans", key.Secret, nil)
+	r = bearerRequest(t.Context(), "GET", base+"plans", key.Secret, nil)
 	checkBearer(t, NewWithOrigin(h.store, 8080, origin), r, 401, nil)
 	h.origin.Scheme = "http"
 	r.Header.Set("X-Forwarded-Proto", "https")
@@ -234,7 +235,7 @@ func TestPendingKeyCreation(t *testing.T) {
 					alice.api("POST", "logout", nil, 204, nil)
 				case "replace":
 					flow, cb := alice.start()
-					r := httptest.NewRequest("GET", origin+cb+"bob", nil)
+					r := httptest.NewRequestWithContext(t.Context(), "GET", origin+cb+"bob", nil)
 					r.AddCookie(alice.cookie)
 					r.AddCookie(flow.cookie)
 					w := httptest.NewRecorder()
@@ -246,7 +247,7 @@ func TestPendingKeyCreation(t *testing.T) {
 					now = now.Add(h.ttl - time.Minute)
 				}
 			})
-			r := httptest.NewRequest("POST", origin+base+"api-keys", pendingKeyBody{strings.NewReader(`{"LifetimeSeconds":3600,"Name":"Pending","Grants":["plans:read"]}`), interrupt})
+			r := httptest.NewRequestWithContext(t.Context(), "POST", origin+base+"api-keys", pendingKeyBody{strings.NewReader(`{"LifetimeSeconds":3600,"Name":"Pending","Grants":["plans:read"]}`), interrupt})
 			r.AddCookie(alice.cookie)
 			r.Header.Set("Origin", origin)
 			r.Header.Set("X-Finplan-View", alice.view)
@@ -262,7 +263,7 @@ func TestPendingKeyCreation(t *testing.T) {
 			if len(keys) != 1 || !reflect.DeepEqual(keys[0], existing.listedKey) {
 				t.Fatal(keys)
 			}
-			checkBearer(t, anon.handler, bearerRequest("GET", base+"plans", existing.Secret, nil), 200, nil)
+			checkBearer(t, anon.handler, bearerRequest(t.Context(), "GET", base+"plans", existing.Secret, nil), 200, nil)
 		})
 	}
 }

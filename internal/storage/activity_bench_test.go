@@ -25,7 +25,7 @@ func BenchmarkActivityStorage(b *testing.B) {
 				b.Fatal(err)
 			}
 			if scenario != "append" {
-				_, err = db.db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<10000)
+				_, err = db.db.ExecContext(b.Context(), `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<10000)
  INSERT INTO api_key_activity SELECT owner_id,i,id,created_at,'listPlans',200 FROM api_keys CROSS JOIN n;
  UPDATE users SET activity_seq=10000`)
 				if err != nil {
@@ -48,7 +48,7 @@ func BenchmarkActivityStorage(b *testing.B) {
 			b.ReportMetric(float64(after.WaitCount-before.WaitCount), "waits")
 			b.ReportMetric(float64(after.WaitDuration-before.WaitDuration), "wait-ns")
 			var count int
-			if err = db.db.QueryRow("SELECT count(*) FROM api_key_activity").Scan(&count); err != nil {
+			if err = db.db.QueryRowContext(b.Context(), "SELECT count(*) FROM api_key_activity").Scan(&count); err != nil {
 				b.Fatal(err)
 			}
 			b.ReportMetric(float64(count), "retained")
