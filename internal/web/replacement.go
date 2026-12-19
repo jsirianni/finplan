@@ -27,8 +27,9 @@ func decodeReplacement[T any](raw json.RawMessage, dst *T) bool {
 	return completeValue(dec, reflect.TypeFor[T]()) && json.Unmarshal(raw, dst) == nil
 }
 
-// Plans and preferences use their exported Go field names as JSON keys.
-// Walk only the expected shape. The typed decode checks scalar types and ranges.
+// All keys must match exported field names exactly. Only pointer fields in
+// partial edits can be omitted. Plans and preferences have no such fields.
+// The typed decode checks scalar types and ranges.
 func completeValue(dec *json.Decoder, typ reflect.Type) bool {
 	tok, err := dec.Token()
 	if err != nil || tok == nil {
@@ -52,8 +53,13 @@ func completeValue(dec *json.Decoder, typ reflect.Type) bool {
 			}
 			seen[name] = true
 		}
+		for field := range typ.Fields() {
+			if !seen[field.Name] && field.Type.Kind() != reflect.Pointer {
+				return false
+			}
+		}
 		end, err := dec.Token()
-		return err == nil && end == json.Delim('}') && len(seen) == typ.NumField()
+		return err == nil && end == json.Delim('}')
 	case reflect.Slice:
 		if tok != json.Delim('[') {
 			return false

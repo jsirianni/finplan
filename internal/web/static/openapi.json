@@ -3,7 +3,7 @@
   "info": {
     "title": "Finplan API",
     "version": "1.0.0",
-    "description": "[Download the OpenAPI document](/openapi.json) without cookies or credentials. All examples are fictional.\n\n### Using a personal key\nSign in with Google on an HTTPS deployment. Open **… → API keys**, choose a lifetime and create a named key and store its secret immediately. Analyze grants only `plans:read` and `projections:run`. Choose additional permissions explicitly. Each operation lists all required grants. HEAD uses the corresponding GET permissions. Use only the data operations under Plans, Preferences and Calculations. Send `Authorization: Bearer <secret>` on each request, without cookies or a view header. Never include a key in a URL. Revoke it from the same menu.\n\nWith Node.js 24 and the Finplan source, set `FINPLAN_SERVER_PUBLIC_URL` to your HTTPS origin without a trailing slash and load `FINPLAN_API_KEY` from a secret store. Use a key with `plans:read` and `plans:write`. Run `node scripts/add-asset.mjs` to list plans. Set `FINPLAN_PLAN_ID` to a disposable plan and run again to add and verify $100 of cash.\n\n### Browser sessions\nUse the same origin. After Google sign-in, call getSession with the session cookie. Send the returned View as `X-Finplan-View` with the cookie for every other API request. Browser writes require the matching Origin. Session, API key and connected app management reject bearer keys. MCP tokens cannot authorize REST requests. The default local installation needs no authentication for data or getSession. Logout, key management and connected apps are unavailable locally.\n\n### Request conventions\nSend a single JSON object of at most 1 MiB for operations with a request body. Unknown fields are rejected. Use integer USD cents and basis points (100 = 1%). PUT replaces the complete resource. Validate the response status before decoding JSON. Authentication and origin errors before dispatch are plain text. If authorization ends during key creation, the 401 response is JSON. Check Content-Type before reading the error. Missing, expired, revoked or invalid credentials return 401. Insufficient grants return 403 before input validation or resource lookup. Another owner's plan, key or app connection is indistinguishable from a missing one (404)."
+    "description": "[Download the OpenAPI document](/openapi.json) without cookies or credentials. All examples are fictional.\n\n### Using a personal key\nSign in with Google on an HTTPS deployment. Open **… → API keys**, choose a lifetime and create a named key and store its secret immediately. Analyze grants only `plans:read` and `projections:run`. Choose additional permissions explicitly. Each operation lists all required grants. HEAD uses the corresponding GET permissions. Use only the data operations under Plans, Preferences and Calculations. Send `Authorization: Bearer <secret>` on each request, without cookies or a view header. Never include a key in a URL. Revoke it from the same menu.\n\nWith Node.js 24 and the Finplan source, set `FINPLAN_SERVER_PUBLIC_URL` to your HTTPS origin without a trailing slash and load `FINPLAN_API_KEY` from a secret store. Use a key with `plans:read` and `plans:write`. Run `node scripts/add-asset.mjs` to list plans. Set `FINPLAN_PLAN_ID` to a disposable plan and run again to add and verify $100 of cash.\n\n### Browser sessions\nUse the same origin. After Google sign-in, call getSession with the session cookie. Send the returned View as `X-Finplan-View` with the cookie for every other API request. Browser writes require the matching Origin. Revision history, restore, session, API key and connected app management reject bearer keys. MCP tokens cannot authorize REST requests. The default local installation needs no authentication for data or getSession. Logout, key management and connected apps are unavailable locally.\n\n### Request conventions\nSend a single JSON object of at most 1 MiB for operations with a request body. Comparison requests have a smaller 4 KiB limit. The complete serialized plan must fit in 1 MiB with space reserved for the largest escaped plan name and a 19-digit revision. Unknown fields are rejected. Use integer USD cents and basis points (100 = 1%). PUT replaces the complete resource. Validate the response status before decoding JSON. Authentication and origin errors before dispatch are plain text. If authorization ends during key creation, the 401 response is JSON. Check Content-Type before reading the error. Missing, expired, revoked or invalid credentials return 401. Insufficient grants return 403 before input validation or resource lookup. Another owner's plan, key or app connection is indistinguishable from a missing one (404)."
   },
   "servers": [
     {
@@ -396,6 +396,845 @@
           },
           "500": {
             "$ref": "#/components/responses/Internal"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
+    "/api/v1/compare": {
+      "post": {
+        "tags": [
+          "Calculations"
+        ],
+        "operationId": "compareScenarios",
+        "summary": "Compare two scenarios without saving",
+        "description": "Bearer keys require `plans:read` and `projections:run`. Supply current plan IDs and revisions from listPlans or getPlan. Finplan reads one consistent snapshot and runs both projections sequentially in one shared slot. Nothing changes in the plans, their history or preferences. Credential activity is recorded separately.\n\nUse `mode` for both scenarios. Nominal balances compare at the same year and opening or closing convention. Real balances also require the same starting year, even at zero inflation. Each plan uses its own inflation rate. When final years differ, `last_common_close` reports the last overlapping annual close separately. Neither an opening nor a different ending year substitutes for that close.\n\n**Reproduce both examples** with synthetic saved plans. Set Year to 2026, LifeAge to 67, Inflation to 0 and FIEnabled to true. Use one person aged 64 with FIAge 65, RetirementAge 66 and all income and growth zero. Use one cash asset starting in 2026 with Amount 20000000 and Return 0, no liabilities and no taxes. Set Spending to 6000000, FISpending to 4000000 and RetirementSpending to 3000000. Save the second plan with LifeAge 68 instead. Substitute the actual IDs and revisions in each request. The baseline ends at 7000000 cents. A temporary 500000-cent increase yields 6500000. The longer plan ends at 4000000, but its 2028 close equals the baseline's 7000000.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "One JSON object up to 4096 bytes including surrounding whitespace, with exact field names and no duplicates or nulls. Use plain JSON integers without decimal points or exponents for revisions and amounts. Choose exactly one of a saved alternative and relative annual spending changes. A negative amount reduces the phase's budget. Each resulting budget must stay within 0 to 1000000000000000 starting-year USD cents. A disabled FI phase cannot be changed.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "baseline": {
+                    "type": "object",
+                    "properties": {
+                      "plan_id": {
+                        "type": "string",
+                        "description": "Opaque saved plan ID, never a display name.",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9_-]+$"
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "description": "Expected current revision. Refresh both scenarios after a conflict.",
+                        "minimum": 1
+                      }
+                    },
+                    "description": "Unchanged saved plan.",
+                    "required": [
+                      "plan_id",
+                      "revision"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "One mode for both projections. Real uses each starting year's purchasing power.",
+                    "enum": [
+                      "nominal",
+                      "real"
+                    ]
+                  },
+                  "alternative": {
+                    "type": "object",
+                    "properties": {
+                      "plan_id": {
+                        "type": "string",
+                        "description": "Opaque saved plan ID, never a display name.",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9_-]+$"
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "description": "Expected current revision. Refresh both scenarios after a conflict.",
+                        "minimum": 1
+                      }
+                    },
+                    "description": "Saved alternative. Supply exactly one of alternative and annual_spending_delta_cents.",
+                    "required": [
+                      "plan_id",
+                      "revision"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "annual_spending_delta_cents": {
+                    "type": "object",
+                    "properties": {
+                      "accumulation": {
+                        "type": "integer",
+                        "description": "Change annual costs during accumulation.",
+                        "minimum": -1000000000000000,
+                        "maximum": 1000000000000000
+                      },
+                      "fi": {
+                        "type": "integer",
+                        "description": "Change costs during planned FI and the pre-retirement readiness benchmark. Requires FI enabled.",
+                        "minimum": -1000000000000000,
+                        "maximum": 1000000000000000
+                      },
+                      "retirement": {
+                        "type": "integer",
+                        "description": "Change retirement costs. Also sets the pre-retirement benchmark when FI is disabled.",
+                        "minimum": -1000000000000000,
+                        "maximum": 1000000000000000
+                      }
+                    },
+                    "description": "Temporary alternative. Add signed starting-year USD cents to the baseline's annual budgets for these phases only. A $5,000 increase is 500000. Omit alternative.",
+                    "minProperties": 1,
+                    "additionalProperties": false
+                  }
+                },
+                "description": "Use plain JSON integers for revisions and spending changes. Decimal points and exponents are invalid.",
+                "minProperties": 3,
+                "maxProperties": 3,
+                "required": [
+                  "baseline",
+                  "mode"
+                ],
+                "additionalProperties": false
+              },
+              "examples": {
+                "saved": {
+                  "summary": "Compare with a saved plan ending one year later",
+                  "value": {
+                    "mode": "real",
+                    "baseline": {
+                      "plan_id": "P3W5Q4",
+                      "revision": 11
+                    },
+                    "alternative": {
+                      "plan_id": "A7H2K6",
+                      "revision": 7
+                    }
+                  }
+                },
+                "temporary": {
+                  "summary": "Increase accumulation spending by $5,000 per year",
+                  "value": {
+                    "mode": "nominal",
+                    "baseline": {
+                      "plan_id": "P3W5Q4",
+                      "revision": 11
+                    },
+                    "annual_spending_delta_cents": {
+                      "accumulation": 500000
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Two summaries and signed differences, alternative minus baseline. All money is integer USD cents. A present zero is meaningful. A missing milestone has no year or age. Year and age differences require both scenarios to reach it. Newly reached or lost describes occurrence within each scenario's own horizon. Unavailable balance differences have explicit reasons. No accounts, names or annual histories are returned.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "baseline": {
+                      "type": "object",
+                      "properties": {
+                        "plan_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "pattern": "^[A-Za-z0-9_-]+$"
+                        },
+                        "revision": {
+                          "type": "integer",
+                          "description": "Source revision, unchanged.",
+                          "minimum": 1
+                        },
+                        "start_year": {
+                          "type": "integer",
+                          "description": "Opening calendar year."
+                        },
+                        "end_year": {
+                          "type": "integer",
+                          "description": "Exclusive end of projection, after the final annual close."
+                        },
+                        "mode": {
+                          "type": "string",
+                          "description": "Net worth uses nominal USD or real USD in starting-year purchasing power.",
+                          "enum": [
+                            "nominal",
+                            "real"
+                          ]
+                        },
+                        "applied_delta_cents": {
+                          "type": "object",
+                          "properties": {
+                            "accumulation": {
+                              "type": "integer",
+                              "description": "Change annual costs during accumulation.",
+                              "minimum": -1000000000000000,
+                              "maximum": 1000000000000000
+                            },
+                            "fi": {
+                              "type": "integer",
+                              "description": "Change costs during planned FI and the pre-retirement readiness benchmark. Requires FI enabled.",
+                              "minimum": -1000000000000000,
+                              "maximum": 1000000000000000
+                            },
+                            "retirement": {
+                              "type": "integer",
+                              "description": "Change retirement costs. Also sets the pre-retirement benchmark when FI is disabled.",
+                              "minimum": -1000000000000000,
+                              "maximum": 1000000000000000
+                            }
+                          },
+                          "description": "Temporary annual changes in starting-year USD cents. Omitted for baseline.",
+                          "minProperties": 1,
+                          "additionalProperties": false
+                        },
+                        "ending_worth_cents": {
+                          "type": "integer",
+                          "description": "Net worth at the final close, in USD cents.",
+                          "minimum": -1000000000000000,
+                          "maximum": 1000000000000000
+                        },
+                        "retirement_worth_cents": {
+                          "type": "integer",
+                          "description": "Net worth in USD cents at retirement opening. If already retired, this is the opening balance of start_year. Retirement at the horizon uses the final close. Omitted beyond the horizon.",
+                          "minimum": -1000000000000000,
+                          "maximum": 1000000000000000
+                        },
+                        "fi_ready": {
+                          "type": "boolean",
+                          "description": "Whether the opening snapshot meets the FI target, independent of the planned phase."
+                        },
+                        "fi_year": {
+                          "type": "integer",
+                          "description": "First calendar year of FI readiness. Omitted if unreached."
+                        },
+                        "fi_age": {
+                          "type": "integer",
+                          "description": "Primary person's age at first readiness. Omitted if unreached.",
+                          "minimum": 18,
+                          "maximum": 120
+                        },
+                        "shortfall_year": {
+                          "type": "integer",
+                          "description": "First calendar year with a newly unfunded expense. Omitted if none."
+                        },
+                        "progress_bp": {
+                          "type": "integer",
+                          "description": "Opening FI progress in basis points. 10000 means 100%.",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "fi_enabled": {
+                          "type": "boolean",
+                          "description": "Whether the planned FI phase is enabled. Readiness is always calculated."
+                        },
+                        "fi_start_year": {
+                          "type": "integer",
+                          "description": "First planned FI calendar year, independent of readiness. Omitted when disabled."
+                        },
+                        "retirement_start_year": {
+                          "type": "integer",
+                          "description": "First retirement calendar year. Retirement takes precedence over FI."
+                        },
+                        "annual_spending_cents": {
+                          "type": "object",
+                          "properties": {
+                            "accumulation": {
+                              "type": "integer",
+                              "description": "Annual living costs before planned FI or retirement.",
+                              "minimum": 0,
+                              "maximum": 1000000000000000
+                            },
+                            "fi": {
+                              "type": "integer",
+                              "description": "Annual living costs during planned FI. Omitted when disabled.",
+                              "minimum": 0,
+                              "maximum": 1000000000000000
+                            },
+                            "retirement": {
+                              "type": "integer",
+                              "description": "Annual living costs from retirement.",
+                              "minimum": 0,
+                              "maximum": 1000000000000000
+                            }
+                          },
+                          "description": "Annual household living costs in starting-year USD cents, by the primary person's phase.",
+                          "minProperties": 1,
+                          "required": [
+                            "accumulation",
+                            "retirement"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "start_age": {
+                          "type": "integer",
+                          "description": "Primary person's age at opening.",
+                          "minimum": 18,
+                          "maximum": 120
+                        },
+                        "inflation_bp": {
+                          "type": "integer",
+                          "description": "Annual inflation in basis points. 100 means 1%.",
+                          "minimum": -500,
+                          "maximum": 2000
+                        },
+                        "ending_close_year": {
+                          "type": "integer",
+                          "description": "Calendar year of the final annual close, end_year minus one."
+                        },
+                        "retirement_balance_year": {
+                          "type": "integer",
+                          "description": "Actual calendar year of retirement worth. Omitted outside the projection."
+                        },
+                        "retirement_balance_timing": {
+                          "type": "string",
+                          "description": "Opening of the reported year, its annual close for retirement at the horizon, or outside_horizon when unavailable.",
+                          "enum": [
+                            "opening",
+                            "close",
+                            "outside_horizon"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "plan_id",
+                        "revision",
+                        "start_year",
+                        "end_year",
+                        "mode",
+                        "ending_worth_cents",
+                        "fi_ready",
+                        "progress_bp",
+                        "fi_enabled",
+                        "retirement_start_year",
+                        "annual_spending_cents",
+                        "start_age",
+                        "inflation_bp",
+                        "ending_close_year",
+                        "retirement_balance_timing"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "alternative": {
+                      "type": "object",
+                      "properties": {
+                        "plan_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "pattern": "^[A-Za-z0-9_-]+$"
+                        },
+                        "revision": {
+                          "type": "integer",
+                          "description": "Source revision, unchanged.",
+                          "minimum": 1
+                        },
+                        "start_year": {
+                          "type": "integer",
+                          "description": "Opening calendar year."
+                        },
+                        "end_year": {
+                          "type": "integer",
+                          "description": "Exclusive end of projection, after the final annual close."
+                        },
+                        "mode": {
+                          "type": "string",
+                          "description": "Net worth uses nominal USD or real USD in starting-year purchasing power.",
+                          "enum": [
+                            "nominal",
+                            "real"
+                          ]
+                        },
+                        "applied_delta_cents": {
+                          "type": "object",
+                          "properties": {
+                            "accumulation": {
+                              "type": "integer",
+                              "description": "Change annual costs during accumulation.",
+                              "minimum": -1000000000000000,
+                              "maximum": 1000000000000000
+                            },
+                            "fi": {
+                              "type": "integer",
+                              "description": "Change costs during planned FI and the pre-retirement readiness benchmark. Requires FI enabled.",
+                              "minimum": -1000000000000000,
+                              "maximum": 1000000000000000
+                            },
+                            "retirement": {
+                              "type": "integer",
+                              "description": "Change retirement costs. Also sets the pre-retirement benchmark when FI is disabled.",
+                              "minimum": -1000000000000000,
+                              "maximum": 1000000000000000
+                            }
+                          },
+                          "description": "Temporary annual changes in starting-year USD cents. Omitted for baseline.",
+                          "minProperties": 1,
+                          "additionalProperties": false
+                        },
+                        "ending_worth_cents": {
+                          "type": "integer",
+                          "description": "Net worth at the final close, in USD cents.",
+                          "minimum": -1000000000000000,
+                          "maximum": 1000000000000000
+                        },
+                        "retirement_worth_cents": {
+                          "type": "integer",
+                          "description": "Net worth in USD cents at retirement opening. If already retired, this is the opening balance of start_year. Retirement at the horizon uses the final close. Omitted beyond the horizon.",
+                          "minimum": -1000000000000000,
+                          "maximum": 1000000000000000
+                        },
+                        "fi_ready": {
+                          "type": "boolean",
+                          "description": "Whether the opening snapshot meets the FI target, independent of the planned phase."
+                        },
+                        "fi_year": {
+                          "type": "integer",
+                          "description": "First calendar year of FI readiness. Omitted if unreached."
+                        },
+                        "fi_age": {
+                          "type": "integer",
+                          "description": "Primary person's age at first readiness. Omitted if unreached.",
+                          "minimum": 18,
+                          "maximum": 120
+                        },
+                        "shortfall_year": {
+                          "type": "integer",
+                          "description": "First calendar year with a newly unfunded expense. Omitted if none."
+                        },
+                        "progress_bp": {
+                          "type": "integer",
+                          "description": "Opening FI progress in basis points. 10000 means 100%.",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "fi_enabled": {
+                          "type": "boolean",
+                          "description": "Whether the planned FI phase is enabled. Readiness is always calculated."
+                        },
+                        "fi_start_year": {
+                          "type": "integer",
+                          "description": "First planned FI calendar year, independent of readiness. Omitted when disabled."
+                        },
+                        "retirement_start_year": {
+                          "type": "integer",
+                          "description": "First retirement calendar year. Retirement takes precedence over FI."
+                        },
+                        "annual_spending_cents": {
+                          "type": "object",
+                          "properties": {
+                            "accumulation": {
+                              "type": "integer",
+                              "description": "Annual living costs before planned FI or retirement.",
+                              "minimum": 0,
+                              "maximum": 1000000000000000
+                            },
+                            "fi": {
+                              "type": "integer",
+                              "description": "Annual living costs during planned FI. Omitted when disabled.",
+                              "minimum": 0,
+                              "maximum": 1000000000000000
+                            },
+                            "retirement": {
+                              "type": "integer",
+                              "description": "Annual living costs from retirement.",
+                              "minimum": 0,
+                              "maximum": 1000000000000000
+                            }
+                          },
+                          "description": "Annual household living costs in starting-year USD cents, by the primary person's phase.",
+                          "minProperties": 1,
+                          "required": [
+                            "accumulation",
+                            "retirement"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "start_age": {
+                          "type": "integer",
+                          "description": "Primary person's age at opening.",
+                          "minimum": 18,
+                          "maximum": 120
+                        },
+                        "inflation_bp": {
+                          "type": "integer",
+                          "description": "Annual inflation in basis points. 100 means 1%.",
+                          "minimum": -500,
+                          "maximum": 2000
+                        },
+                        "ending_close_year": {
+                          "type": "integer",
+                          "description": "Calendar year of the final annual close, end_year minus one."
+                        },
+                        "retirement_balance_year": {
+                          "type": "integer",
+                          "description": "Actual calendar year of retirement worth. Omitted outside the projection."
+                        },
+                        "retirement_balance_timing": {
+                          "type": "string",
+                          "description": "Opening of the reported year, its annual close for retirement at the horizon, or outside_horizon when unavailable.",
+                          "enum": [
+                            "opening",
+                            "close",
+                            "outside_horizon"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "plan_id",
+                        "revision",
+                        "start_year",
+                        "end_year",
+                        "mode",
+                        "ending_worth_cents",
+                        "fi_ready",
+                        "progress_bp",
+                        "fi_enabled",
+                        "retirement_start_year",
+                        "annual_spending_cents",
+                        "start_age",
+                        "inflation_bp",
+                        "ending_close_year",
+                        "retirement_balance_timing"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "differences": {
+                      "type": "object",
+                      "properties": {
+                        "fi_status": {
+                          "type": "string",
+                          "description": "Whether FI readiness was reached within each projection. Newly reached means alternative only, lost means baseline only.",
+                          "enum": [
+                            "both",
+                            "newly_reached",
+                            "lost",
+                            "neither"
+                          ]
+                        },
+                        "fi_year_delta": {
+                          "type": "integer",
+                          "description": "Calendar years later (+) or earlier (-), only if both reached FI readiness.",
+                          "minimum": -10000,
+                          "maximum": 10000
+                        },
+                        "fi_age_delta": {
+                          "type": "integer",
+                          "description": "Difference in primary ages at readiness, only if both reached it.",
+                          "minimum": -10000,
+                          "maximum": 10000
+                        },
+                        "shortfall_status": {
+                          "type": "string",
+                          "description": "Newly reached means a shortfall only in the alternative. Lost means a shortfall only in the baseline.",
+                          "enum": [
+                            "both",
+                            "newly_reached",
+                            "lost",
+                            "neither"
+                          ]
+                        },
+                        "shortfall_year_delta": {
+                          "type": "integer",
+                          "description": "Years later (+) or earlier (-) for the first shortfall, only if both had one.",
+                          "minimum": -10000,
+                          "maximum": 10000
+                        },
+                        "progress_delta_bp": {
+                          "type": "integer",
+                          "description": "Difference in opening FI progress in basis points for the same starting year.",
+                          "minimum": -10000,
+                          "maximum": 10000
+                        },
+                        "progress_unavailable": {
+                          "type": "string",
+                          "enum": [
+                            "different_opening_years"
+                          ]
+                        },
+                        "retirement_worth_delta_cents": {
+                          "type": "integer",
+                          "description": "Signed USD cents at the same retirement balance date and timing.",
+                          "minimum": -2000000000000000,
+                          "maximum": 2000000000000000
+                        },
+                        "retirement_worth_unavailable": {
+                          "type": "string",
+                          "enum": [
+                            "outside_horizon",
+                            "different_retirement_dates",
+                            "different_purchasing_power_years"
+                          ]
+                        },
+                        "ending_worth_delta_cents": {
+                          "type": "integer",
+                          "description": "Signed USD cents at the same final close.",
+                          "minimum": -2000000000000000,
+                          "maximum": 2000000000000000
+                        },
+                        "ending_worth_unavailable": {
+                          "type": "string",
+                          "enum": [
+                            "different_ending_years",
+                            "different_purchasing_power_years"
+                          ]
+                        }
+                      },
+                      "description": "Alternative minus baseline. Zero is a valid result. Unavailable amounts have reasons instead of numbers.",
+                      "required": [
+                        "fi_status",
+                        "shortfall_status"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "last_common_close": {
+                      "type": "object",
+                      "properties": {
+                        "year": {
+                          "type": "integer",
+                          "description": "Last calendar year both scenarios close. Omitted if periods do not overlap."
+                        },
+                        "baseline_worth_cents": {
+                          "type": "integer",
+                          "description": "Baseline net worth at this close in its stated dollar basis.",
+                          "minimum": -1000000000000000,
+                          "maximum": 1000000000000000
+                        },
+                        "alternative_worth_cents": {
+                          "type": "integer",
+                          "description": "Alternative net worth at this close in its stated dollar basis.",
+                          "minimum": -1000000000000000,
+                          "maximum": 1000000000000000
+                        },
+                        "worth_delta_cents": {
+                          "type": "integer",
+                          "description": "Alternative minus baseline in USD cents, only on a common basis.",
+                          "minimum": -2000000000000000,
+                          "maximum": 2000000000000000
+                        },
+                        "unavailable": {
+                          "type": "string",
+                          "enum": [
+                            "no_common_close",
+                            "different_purchasing_power_years"
+                          ]
+                        }
+                      },
+                      "description": "Only for different final years. Compare the last shared annual close separately from each scenario's own ending worth.",
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "baseline",
+                    "alternative",
+                    "differences"
+                  ],
+                  "additionalProperties": false
+                },
+                "examples": {
+                  "saved": {
+                    "summary": "Compare with a saved plan ending one year later",
+                    "value": {
+                      "baseline": {
+                        "plan_id": "P3W5Q4",
+                        "revision": 11,
+                        "start_year": 2026,
+                        "end_year": 2029,
+                        "mode": "real",
+                        "ending_worth_cents": 7000000,
+                        "retirement_worth_cents": 10000000,
+                        "fi_ready": true,
+                        "fi_year": 2026,
+                        "fi_age": 64,
+                        "progress_bp": 10000,
+                        "fi_enabled": true,
+                        "fi_start_year": 2027,
+                        "retirement_start_year": 2028,
+                        "annual_spending_cents": {
+                          "accumulation": 6000000,
+                          "fi": 4000000,
+                          "retirement": 3000000
+                        },
+                        "start_age": 64,
+                        "inflation_bp": 0,
+                        "ending_close_year": 2028,
+                        "retirement_balance_year": 2028,
+                        "retirement_balance_timing": "opening"
+                      },
+                      "alternative": {
+                        "plan_id": "A7H2K6",
+                        "revision": 7,
+                        "start_year": 2026,
+                        "end_year": 2030,
+                        "mode": "real",
+                        "ending_worth_cents": 4000000,
+                        "retirement_worth_cents": 10000000,
+                        "fi_ready": true,
+                        "fi_year": 2026,
+                        "fi_age": 64,
+                        "progress_bp": 10000,
+                        "fi_enabled": true,
+                        "fi_start_year": 2027,
+                        "retirement_start_year": 2028,
+                        "annual_spending_cents": {
+                          "accumulation": 6000000,
+                          "fi": 4000000,
+                          "retirement": 3000000
+                        },
+                        "start_age": 64,
+                        "inflation_bp": 0,
+                        "ending_close_year": 2029,
+                        "retirement_balance_year": 2028,
+                        "retirement_balance_timing": "opening"
+                      },
+                      "differences": {
+                        "fi_status": "both",
+                        "fi_year_delta": 0,
+                        "fi_age_delta": 0,
+                        "shortfall_status": "neither",
+                        "progress_delta_bp": 0,
+                        "retirement_worth_delta_cents": 0,
+                        "ending_worth_unavailable": "different_ending_years"
+                      },
+                      "last_common_close": {
+                        "year": 2028,
+                        "baseline_worth_cents": 7000000,
+                        "alternative_worth_cents": 7000000,
+                        "worth_delta_cents": 0
+                      }
+                    }
+                  },
+                  "temporary": {
+                    "summary": "Increase accumulation spending by $5,000 per year",
+                    "value": {
+                      "baseline": {
+                        "plan_id": "P3W5Q4",
+                        "revision": 11,
+                        "start_year": 2026,
+                        "end_year": 2029,
+                        "mode": "nominal",
+                        "ending_worth_cents": 7000000,
+                        "retirement_worth_cents": 10000000,
+                        "fi_ready": true,
+                        "fi_year": 2026,
+                        "fi_age": 64,
+                        "progress_bp": 10000,
+                        "fi_enabled": true,
+                        "fi_start_year": 2027,
+                        "retirement_start_year": 2028,
+                        "annual_spending_cents": {
+                          "accumulation": 6000000,
+                          "fi": 4000000,
+                          "retirement": 3000000
+                        },
+                        "start_age": 64,
+                        "inflation_bp": 0,
+                        "ending_close_year": 2028,
+                        "retirement_balance_year": 2028,
+                        "retirement_balance_timing": "opening"
+                      },
+                      "alternative": {
+                        "plan_id": "P3W5Q4",
+                        "revision": 11,
+                        "start_year": 2026,
+                        "end_year": 2029,
+                        "mode": "nominal",
+                        "applied_delta_cents": {
+                          "accumulation": 500000
+                        },
+                        "ending_worth_cents": 6500000,
+                        "retirement_worth_cents": 9500000,
+                        "fi_ready": true,
+                        "fi_year": 2026,
+                        "fi_age": 64,
+                        "progress_bp": 10000,
+                        "fi_enabled": true,
+                        "fi_start_year": 2027,
+                        "retirement_start_year": 2028,
+                        "annual_spending_cents": {
+                          "accumulation": 6500000,
+                          "fi": 4000000,
+                          "retirement": 3000000
+                        },
+                        "start_age": 64,
+                        "inflation_bp": 0,
+                        "ending_close_year": 2028,
+                        "retirement_balance_year": 2028,
+                        "retirement_balance_timing": "opening"
+                      },
+                      "differences": {
+                        "fi_status": "both",
+                        "fi_year_delta": 0,
+                        "fi_age_delta": 0,
+                        "shortfall_status": "neither",
+                        "progress_delta_bp": 0,
+                        "retirement_worth_delta_cents": -500000,
+                        "ending_worth_delta_cents": -500000
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlanNotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
+          "409": {
+            "description": "A saved revision changed. Refresh both plans and review the assumptions before repeating the comparison.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "plan has changed in another window"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/ProjectionBusy"
           },
           "504": {
             "$ref": "#/components/responses/Timeout"
@@ -1172,6 +2011,449 @@
         }
       }
     },
+    "/api/v1/plans/{id}/assets": {
+      "post": {
+        "tags": [
+          "Plans"
+        ],
+        "operationId": "addAsset",
+        "summary": "Append an asset",
+        "description": "Bearer keys require `plans:read` and `plans:write`. Send one complete asset and the current Revision. The collection accepts up to 256 items. After an uncertain response, check the saved plan before considering another append. Use exact, unique, non-null fields and integer numbers. Omit query parameters. The complete result must fit in 1 MiB and project successfully. On 409, fetch again and review the intended change.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Plan ID from listPlans.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "example": "plan-example"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "Revision",
+                  "Asset"
+                ],
+                "properties": {
+                  "Revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Expected current plan revision. Obtain it from getPlan or listPlans."
+                  },
+                  "Asset": {
+                    "$ref": "#/components/schemas/Asset"
+                  }
+                }
+              },
+              "example": {
+                "Revision": 3,
+                "Asset": {
+                  "Name": "Example cash",
+                  "Type": "cash",
+                  "Amount": 10000,
+                  "Start": 2027,
+                  "Return": 0
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Appended item and its zero-based position in the committed plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "Revision",
+                    "Position",
+                    "Asset"
+                  ],
+                  "properties": {
+                    "Revision": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "description": "Committed plan revision, exactly one greater than the request."
+                    },
+                    "Position": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "Asset": {
+                      "$ref": "#/components/schemas/Asset"
+                    }
+                  }
+                },
+                "example": {
+                  "Revision": 4,
+                  "Position": 1,
+                  "Asset": {
+                    "Name": "Example cash",
+                    "Type": "cash",
+                    "Amount": 10000,
+                    "Start": 2027,
+                    "Return": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlanNotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/ProjectionBusy"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
+    "/api/v1/plans/{id}/assets/{position}": {
+      "patch": {
+        "tags": [
+          "Plans"
+        ],
+        "operationId": "updateAsset",
+        "summary": "Edit an asset",
+        "description": "Bearer keys require `plans:read` and `plans:write`. Locate the item by its zero-based position in getPlan at the specified Revision. Names can repeat. Supply at least one Asset field. Omitted fields stay unchanged. Use exact, unique, non-null fields and integer numbers. Omit query parameters. The complete result must fit in 1 MiB and project successfully. On 409, fetch again and review the intended change.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Plan ID from listPlans.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "example": "plan-example"
+          },
+          {
+            "name": "position",
+            "in": "path",
+            "required": true,
+            "description": "Zero-based index in getPlan Assets at the requested Revision. Use canonical decimal digits without a sign or leading zeroes.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "example": 0
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "Revision",
+                  "Asset"
+                ],
+                "properties": {
+                  "Revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Expected current plan revision. Obtain it from getPlan or listPlans."
+                  },
+                  "Asset": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "minProperties": 1,
+                    "properties": {
+                      "Name": {
+                        "$ref": "#/components/schemas/Asset/properties/Name"
+                      },
+                      "Type": {
+                        "$ref": "#/components/schemas/Asset/properties/Type"
+                      },
+                      "Amount": {
+                        "$ref": "#/components/schemas/Asset/properties/Amount"
+                      },
+                      "Start": {
+                        "$ref": "#/components/schemas/Asset/properties/Start"
+                      },
+                      "Return": {
+                        "$ref": "#/components/schemas/Asset/properties/Return"
+                      }
+                    }
+                  }
+                }
+              },
+              "example": {
+                "Revision": 3,
+                "Asset": {
+                  "Amount": 0,
+                  "Return": 600
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Complete updated item and its position in the committed plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "Revision",
+                    "Position",
+                    "Asset"
+                  ],
+                  "properties": {
+                    "Revision": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "description": "Committed plan revision, exactly one greater than the request."
+                    },
+                    "Position": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "Asset": {
+                      "$ref": "#/components/schemas/Asset"
+                    }
+                  }
+                },
+                "example": {
+                  "Revision": 4,
+                  "Position": 0,
+                  "Asset": {
+                    "Name": "General investments",
+                    "Type": "equity",
+                    "Amount": 0,
+                    "Start": 2027,
+                    "Return": 600
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlanNotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/ProjectionBusy"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
+    "/api/v1/plans/{id}/assets/{position}/remove": {
+      "post": {
+        "tags": [
+          "Plans"
+        ],
+        "operationId": "removeAsset",
+        "summary": "Remove an asset",
+        "description": "Bearer keys require `plans:read` and `plans:write`. Locate the item by its zero-based position in getPlan at the specified Revision. Names can repeat. Removing a single asset does not require plans:delete. Later positions shift down by one. Use exact, unique, non-null fields and integer numbers. Omit query parameters. The complete result must fit in 1 MiB and project successfully. On 409, fetch again and review the intended change.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Plan ID from listPlans.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "example": "plan-example"
+          },
+          {
+            "name": "position",
+            "in": "path",
+            "required": true,
+            "description": "Zero-based index in getPlan Assets at the requested Revision. Use canonical decimal digits without a sign or leading zeroes.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "example": 0
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "Revision"
+                ],
+                "properties": {
+                  "Revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Expected current plan revision. Obtain it from getPlan or listPlans."
+                  }
+                }
+              },
+              "example": {
+                "Revision": 3
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Removed item and its former position in the requested revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "Revision",
+                    "Position",
+                    "Asset"
+                  ],
+                  "properties": {
+                    "Revision": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "description": "Committed plan revision, exactly one greater than the request."
+                    },
+                    "Position": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "Asset": {
+                      "$ref": "#/components/schemas/Asset"
+                    }
+                  }
+                },
+                "example": {
+                  "Revision": 4,
+                  "Position": 0,
+                  "Asset": {
+                    "Name": "General investments",
+                    "Type": "equity",
+                    "Amount": 12000000,
+                    "Start": 2027,
+                    "Return": 800
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlanNotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/ProjectionBusy"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
     "/api/v1/plans/{id}/duplicate": {
       "post": {
         "tags": [
@@ -1302,6 +2584,1298 @@
           },
           "500": {
             "$ref": "#/components/responses/Internal"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
+    "/api/v1/plans/{id}/liabilities": {
+      "post": {
+        "tags": [
+          "Plans"
+        ],
+        "operationId": "addLiability",
+        "summary": "Append a liability",
+        "description": "Bearer keys require `plans:read` and `plans:write`. Send one complete liability and the current Revision. The collection accepts up to 256 items. After an uncertain response, check the saved plan before considering another append. Use exact, unique, non-null fields and integer numbers. Omit query parameters. The complete result must fit in 1 MiB and project successfully. On 409, fetch again and review the intended change.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Plan ID from listPlans.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "example": "plan-example"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "Revision",
+                  "Liability"
+                ],
+                "properties": {
+                  "Revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Expected current plan revision. Obtain it from getPlan or listPlans."
+                  },
+                  "Liability": {
+                    "$ref": "#/components/schemas/Liability"
+                  }
+                }
+              },
+              "example": {
+                "Revision": 3,
+                "Liability": {
+                  "Name": "Tuition",
+                  "Type": "expense",
+                  "Amount": 500000,
+                  "Start": 2028,
+                  "Duration": 4,
+                  "Rate": 200
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Appended item and its zero-based position in the committed plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "Revision",
+                    "Position",
+                    "Liability"
+                  ],
+                  "properties": {
+                    "Revision": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "description": "Committed plan revision, exactly one greater than the request."
+                    },
+                    "Position": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "Liability": {
+                      "$ref": "#/components/schemas/Liability"
+                    }
+                  }
+                },
+                "example": {
+                  "Revision": 4,
+                  "Position": 1,
+                  "Liability": {
+                    "Name": "Tuition",
+                    "Type": "expense",
+                    "Amount": 500000,
+                    "Start": 2028,
+                    "Duration": 4,
+                    "Rate": 200
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlanNotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/ProjectionBusy"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
+    "/api/v1/plans/{id}/liabilities/{position}": {
+      "patch": {
+        "tags": [
+          "Plans"
+        ],
+        "operationId": "updateLiability",
+        "summary": "Edit a liability",
+        "description": "Bearer keys require `plans:read` and `plans:write`. Locate the item by its zero-based position in getPlan at the specified Revision. Names can repeat. Supply at least one Liability field. Omitted fields stay unchanged. Use exact, unique, non-null fields and integer numbers. Omit query parameters. The complete result must fit in 1 MiB and project successfully. On 409, fetch again and review the intended change.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Plan ID from listPlans.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "example": "plan-example"
+          },
+          {
+            "name": "position",
+            "in": "path",
+            "required": true,
+            "description": "Zero-based index in getPlan Liabilities at the requested Revision. Use canonical decimal digits without a sign or leading zeroes.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "example": 0
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "Revision",
+                  "Liability"
+                ],
+                "properties": {
+                  "Revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Expected current plan revision. Obtain it from getPlan or listPlans."
+                  },
+                  "Liability": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "minProperties": 1,
+                    "properties": {
+                      "Name": {
+                        "$ref": "#/components/schemas/Liability/properties/Name"
+                      },
+                      "Type": {
+                        "$ref": "#/components/schemas/Liability/properties/Type"
+                      },
+                      "Amount": {
+                        "$ref": "#/components/schemas/Liability/properties/Amount"
+                      },
+                      "Start": {
+                        "$ref": "#/components/schemas/Liability/properties/Start"
+                      },
+                      "Duration": {
+                        "$ref": "#/components/schemas/Liability/properties/Duration"
+                      },
+                      "Rate": {
+                        "$ref": "#/components/schemas/Liability/properties/Rate"
+                      }
+                    }
+                  }
+                }
+              },
+              "example": {
+                "Revision": 3,
+                "Liability": {
+                  "Duration": 2,
+                  "Rate": 0
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Complete updated item and its position in the committed plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "Revision",
+                    "Position",
+                    "Liability"
+                  ],
+                  "properties": {
+                    "Revision": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "description": "Committed plan revision, exactly one greater than the request."
+                    },
+                    "Position": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "Liability": {
+                      "$ref": "#/components/schemas/Liability"
+                    }
+                  }
+                },
+                "example": {
+                  "Revision": 4,
+                  "Position": 0,
+                  "Liability": {
+                    "Name": "Car loan",
+                    "Type": "loan",
+                    "Amount": 800000,
+                    "Start": 2027,
+                    "Duration": 2,
+                    "Rate": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlanNotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/ProjectionBusy"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
+    "/api/v1/plans/{id}/liabilities/{position}/remove": {
+      "post": {
+        "tags": [
+          "Plans"
+        ],
+        "operationId": "removeLiability",
+        "summary": "Remove a liability",
+        "description": "Bearer keys require `plans:read` and `plans:write`. Locate the item by its zero-based position in getPlan at the specified Revision. Names can repeat. Removing a single liability does not require plans:delete. Later positions shift down by one. Use exact, unique, non-null fields and integer numbers. Omit query parameters. The complete result must fit in 1 MiB and project successfully. On 409, fetch again and review the intended change.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Plan ID from listPlans.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "example": "plan-example"
+          },
+          {
+            "name": "position",
+            "in": "path",
+            "required": true,
+            "description": "Zero-based index in getPlan Liabilities at the requested Revision. Use canonical decimal digits without a sign or leading zeroes.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "example": 0
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "Revision"
+                ],
+                "properties": {
+                  "Revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Expected current plan revision. Obtain it from getPlan or listPlans."
+                  }
+                }
+              },
+              "example": {
+                "Revision": 3
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Removed item and its former position in the requested revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "Revision",
+                    "Position",
+                    "Liability"
+                  ],
+                  "properties": {
+                    "Revision": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "description": "Committed plan revision, exactly one greater than the request."
+                    },
+                    "Position": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "Liability": {
+                      "$ref": "#/components/schemas/Liability"
+                    }
+                  }
+                },
+                "example": {
+                  "Revision": 4,
+                  "Position": 0,
+                  "Liability": {
+                    "Name": "Car loan",
+                    "Type": "loan",
+                    "Amount": 800000,
+                    "Start": 2027,
+                    "Duration": 3,
+                    "Rate": 500
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlanNotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/ProjectionBusy"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
+    "/api/v1/plans/{id}/people/{position}/income": {
+      "patch": {
+        "tags": [
+          "Plans"
+        ],
+        "operationId": "updateIncome",
+        "summary": "Edit one person’s income assumptions",
+        "description": "Bearer keys require `plans:read` and `plans:write`. Use the zero-based position in getPlan People at the specified Revision. Send one or more income fields or Growth. Omitted values stay unchanged. FI income is stored even when FI is disabled. Use exact, unique, non-null fields and integer numbers. Omit query parameters. The complete result must fit in 1 MiB and project successfully. On 409, fetch again and review the intended change.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Plan ID from listPlans.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "example": "plan-example"
+          },
+          {
+            "name": "position",
+            "in": "path",
+            "required": true,
+            "description": "Zero-based index in getPlan People at the requested Revision. Use canonical decimal digits without a sign or leading zeroes.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "example": 0
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "Revision"
+                ],
+                "minProperties": 2,
+                "properties": {
+                  "Revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Expected current plan revision. Obtain it from getPlan or listPlans."
+                  },
+                  "Income": {
+                    "$ref": "#/components/schemas/Person/properties/Income"
+                  },
+                  "FIIncome": {
+                    "$ref": "#/components/schemas/Person/properties/FIIncome"
+                  },
+                  "RetirementIncome": {
+                    "$ref": "#/components/schemas/Person/properties/RetirementIncome"
+                  },
+                  "Growth": {
+                    "$ref": "#/components/schemas/Person/properties/Growth"
+                  }
+                }
+              },
+              "example": {
+                "Revision": 3,
+                "Income": 8300000,
+                "Growth": 0
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated person and position in the committed plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "Revision",
+                    "Position",
+                    "Person"
+                  ],
+                  "properties": {
+                    "Revision": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "description": "Committed plan revision, exactly one greater than the request."
+                    },
+                    "Position": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "Person": {
+                      "$ref": "#/components/schemas/Person"
+                    }
+                  }
+                },
+                "example": {
+                  "Revision": 4,
+                  "Position": 0,
+                  "Person": {
+                    "Age": 40,
+                    "FIAge": 55,
+                    "RetirementAge": 67,
+                    "Growth": 0,
+                    "Income": 8300000,
+                    "FIIncome": 0,
+                    "RetirementIncome": 2500000
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlanNotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/ProjectionBusy"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
+    "/api/v1/plans/{id}/revisions": {
+      "get": {
+        "tags": [
+          "Plans"
+        ],
+        "operationId": "listRevisions",
+        "summary": "List saved revisions",
+        "description": "Local owner or protected browser session only. Newest first. Pass NextBefore as the exclusive before cursor until null. Each plan retains the latest 32 revisions, including current.",
+        "security": [
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "description": "Plan ID from listPlans.",
+              "minLength": 1
+            },
+            "example": "plan-example",
+            "required": true,
+            "in": "path"
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "format": "int64"
+            },
+            "example": 8
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List saved revisions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "Items",
+                    "NextBefore"
+                  ],
+                  "properties": {
+                    "Items": {
+                      "type": "array",
+                      "maxItems": 10,
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "Revision",
+                          "At",
+                          "Source",
+                          "KeyID",
+                          "RestoredFrom"
+                        ],
+                        "properties": {
+                          "Revision": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "format": "int64"
+                          },
+                          "At": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "Source": {
+                            "enum": [
+                              "baseline",
+                              "local",
+                              "apiKey",
+                              "browser",
+                              "restore"
+                            ]
+                          },
+                          "KeyID": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "RestoredFrom": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1,
+                            "format": "int64"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "NextBefore": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 1,
+                      "format": "int64"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "example": {
+                  "Items": [
+                    {
+                      "Revision": 7,
+                      "At": "2027-01-01T00:00:00Z",
+                      "Source": "browser",
+                      "KeyID": null,
+                      "RestoredFrom": null
+                    }
+                  ],
+                  "NextBefore": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlanNotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
+    "/api/v1/plans/{id}/revisions/{revision}": {
+      "get": {
+        "tags": [
+          "Plans"
+        ],
+        "operationId": "getRevision",
+        "summary": "Preview a saved revision",
+        "description": "Local owner or protected browser session only. Compare ordered inputs by position with Current from the same snapshot. The plan name is retained during restore.",
+        "security": [
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "description": "Plan ID from listPlans.",
+              "minLength": 1
+            },
+            "example": "plan-example",
+            "required": true,
+            "in": "path"
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "format": "int64"
+            },
+            "example": 7
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Preview a saved revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "Metadata",
+                    "Historical",
+                    "Current"
+                  ],
+                  "properties": {
+                    "Metadata": {
+                      "type": "object",
+                      "required": [
+                        "Revision",
+                        "At",
+                        "Source",
+                        "KeyID",
+                        "RestoredFrom"
+                      ],
+                      "properties": {
+                        "Revision": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "format": "int64"
+                        },
+                        "At": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "Source": {
+                          "enum": [
+                            "baseline",
+                            "local",
+                            "apiKey",
+                            "browser",
+                            "restore"
+                          ]
+                        },
+                        "KeyID": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "RestoredFrom": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1,
+                          "format": "int64"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "Historical": {
+                      "$ref": "#/components/schemas/Plan"
+                    },
+                    "Current": {
+                      "$ref": "#/components/schemas/Plan"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "example": {
+                  "Metadata": {
+                    "Revision": 7,
+                    "At": "2027-01-01T00:00:00Z",
+                    "Source": "browser",
+                    "KeyID": null,
+                    "RestoredFrom": null
+                  },
+                  "Historical": {
+                    "ID": "plan-example",
+                    "Name": "Coast scenario",
+                    "Revision": 7,
+                    "Year": 2027,
+                    "LifeAge": 90,
+                    "FIEnabled": true,
+                    "Gross": false,
+                    "State": "",
+                    "Inflation": 300,
+                    "WithdrawalRate": 400,
+                    "DebtRate": 1500,
+                    "Spending": 4800000,
+                    "FISpending": 4100000,
+                    "RetirementSpending": 3500000,
+                    "People": [
+                      {
+                        "Age": 40,
+                        "FIAge": 55,
+                        "RetirementAge": 67,
+                        "Growth": 300,
+                        "Income": 8200000,
+                        "FIIncome": 0,
+                        "RetirementIncome": 2500000
+                      }
+                    ],
+                    "Assets": [
+                      {
+                        "Name": "General investments",
+                        "Type": "equity",
+                        "Amount": 12000000,
+                        "Start": 2027,
+                        "Return": 800
+                      },
+                      {
+                        "Name": "Example cash",
+                        "Type": "cash",
+                        "Amount": 10000,
+                        "Start": 2027,
+                        "Return": 0
+                      }
+                    ],
+                    "Liabilities": [
+                      {
+                        "Name": "Car loan",
+                        "Type": "loan",
+                        "Amount": 800000,
+                        "Start": 2027,
+                        "Duration": 3,
+                        "Rate": 500
+                      }
+                    ]
+                  },
+                  "Current": {
+                    "ID": "plan-example",
+                    "Name": "Coast scenario",
+                    "Revision": 8,
+                    "Year": 2027,
+                    "LifeAge": 90,
+                    "FIEnabled": true,
+                    "Gross": false,
+                    "State": "",
+                    "Inflation": 300,
+                    "WithdrawalRate": 400,
+                    "DebtRate": 1500,
+                    "Spending": 4800000,
+                    "FISpending": 4100000,
+                    "RetirementSpending": 4000000,
+                    "People": [
+                      {
+                        "Age": 40,
+                        "FIAge": 55,
+                        "RetirementAge": 67,
+                        "Growth": 300,
+                        "Income": 8200000,
+                        "FIIncome": 0,
+                        "RetirementIncome": 2500000
+                      }
+                    ],
+                    "Assets": [
+                      {
+                        "Name": "General investments",
+                        "Type": "equity",
+                        "Amount": 12000000,
+                        "Start": 2027,
+                        "Return": 800
+                      },
+                      {
+                        "Name": "Example cash",
+                        "Type": "cash",
+                        "Amount": 10000,
+                        "Start": 2027,
+                        "Return": 0
+                      }
+                    ],
+                    "Liabilities": [
+                      {
+                        "Name": "Car loan",
+                        "Type": "loan",
+                        "Amount": 800000,
+                        "Start": 2027,
+                        "Duration": 3,
+                        "Rate": 500
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlanNotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
+    "/api/v1/plans/{id}/revisions/{revision}/restore": {
+      "post": {
+        "tags": [
+          "Plans"
+        ],
+        "operationId": "restoreRevision",
+        "summary": "Restore saved inputs as a new revision",
+        "description": "Local owner or protected browser session only. Confirm after preview. Supply the current Revision in the request body. If stale, preview again. The path identifies the earlier version.",
+        "security": [
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "description": "Plan ID from listPlans.",
+              "minLength": 1
+            },
+            "example": "plan-example",
+            "required": true,
+            "in": "path"
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "format": "int64"
+            },
+            "example": 7
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "Revision"
+                ],
+                "properties": {
+                  "Revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "format": "int64"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "example": {
+                "Revision": 8
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Restore saved inputs as a new revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                },
+                "example": {
+                  "ID": "plan-example",
+                  "Name": "Coast scenario",
+                  "Revision": 9,
+                  "Year": 2027,
+                  "LifeAge": 90,
+                  "FIEnabled": true,
+                  "Gross": false,
+                  "State": "",
+                  "Inflation": 300,
+                  "WithdrawalRate": 400,
+                  "DebtRate": 1500,
+                  "Spending": 4800000,
+                  "FISpending": 4100000,
+                  "RetirementSpending": 3500000,
+                  "People": [
+                    {
+                      "Age": 40,
+                      "FIAge": 55,
+                      "RetirementAge": 67,
+                      "Growth": 300,
+                      "Income": 8200000,
+                      "FIIncome": 0,
+                      "RetirementIncome": 2500000
+                    }
+                  ],
+                  "Assets": [
+                    {
+                      "Name": "General investments",
+                      "Type": "equity",
+                      "Amount": 12000000,
+                      "Start": 2027,
+                      "Return": 800
+                    },
+                    {
+                      "Name": "Example cash",
+                      "Type": "cash",
+                      "Amount": 10000,
+                      "Start": 2027,
+                      "Return": 0
+                    }
+                  ],
+                  "Liabilities": [
+                    {
+                      "Name": "Car loan",
+                      "Type": "loan",
+                      "Amount": 800000,
+                      "Start": 2027,
+                      "Duration": 3,
+                      "Rate": 500
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlanNotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/ProjectionBusy"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
+    "/api/v1/plans/{id}/spending": {
+      "patch": {
+        "tags": [
+          "Plans"
+        ],
+        "operationId": "updateSpending",
+        "summary": "Edit annual household spending",
+        "description": "Bearer keys require `plans:read` and `plans:write`. Send one or more spending fields in cents. Omitted fields stay unchanged. FI spending is stored even when FI is disabled. Use exact, unique, non-null fields and integer numbers. Omit query parameters. The complete result must fit in 1 MiB and project successfully. On 409, fetch again and review the intended change.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "BrowserSession": [],
+            "View": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Plan ID from listPlans.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "example": "plan-example"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "Revision"
+                ],
+                "minProperties": 2,
+                "properties": {
+                  "Revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Expected current plan revision. Obtain it from getPlan or listPlans."
+                  },
+                  "Spending": {
+                    "$ref": "#/components/schemas/Plan/properties/Spending"
+                  },
+                  "FISpending": {
+                    "$ref": "#/components/schemas/Plan/properties/FISpending"
+                  },
+                  "RetirementSpending": {
+                    "$ref": "#/components/schemas/Plan/properties/RetirementSpending"
+                  }
+                }
+              },
+              "example": {
+                "Revision": 3,
+                "Spending": 5300000
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "All three annual spending amounts in the committed plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "Revision",
+                    "Spending",
+                    "FISpending",
+                    "RetirementSpending"
+                  ],
+                  "properties": {
+                    "Revision": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "description": "Committed plan revision, exactly one greater than the request."
+                    },
+                    "Spending": {
+                      "$ref": "#/components/schemas/Plan/properties/Spending"
+                    },
+                    "FISpending": {
+                      "$ref": "#/components/schemas/Plan/properties/FISpending"
+                    },
+                    "RetirementSpending": {
+                      "$ref": "#/components/schemas/Plan/properties/RetirementSpending"
+                    }
+                  }
+                },
+                "example": {
+                  "Revision": 4,
+                  "Spending": 5300000,
+                  "FISpending": 4100000,
+                  "RetirementSpending": 4000000
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlanNotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Canceled"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/ProjectionBusy"
           },
           "504": {
             "$ref": "#/components/responses/Timeout"
@@ -1717,7 +4291,10 @@
     "schemas": {
       "Name": {
         "type": "string",
-        "description": "Nonblank name, at most 256 UTF-8 bytes. Plan names are trimmed on save.",
+        "description": "Nonblank name without NUL characters, at most 256 UTF-8 bytes. Plan names are trimmed on save.",
+        "not": {
+          "pattern": "\\u0000"
+        },
         "pattern": "\\S",
         "maxLength": 256
       },
@@ -1825,7 +4402,10 @@
           },
           "State": {
             "type": "string",
-            "description": "US state or DC, uppercase two-letter code when Gross is true. An empty string selects the default estimate. Ignored when Gross is false."
+            "not": {
+              "pattern": "\\u0000"
+            },
+            "description": "US state or DC, uppercase two-letter code when Gross is true. An empty string selects the default estimate. Preserved without affecting taxes when Gross is false. NUL characters are invalid."
           },
           "Inflation": {
             "type": "integer",
@@ -1851,7 +4431,7 @@
           },
           "FISpending": {
             "$ref": "#/components/schemas/Amount",
-            "description": "Annual FI living costs in cents. Ignored when FIEnabled is false."
+            "description": "Annual FI living costs in cents. Validated and saved even when FIEnabled is false."
           },
           "RetirementSpending": {
             "$ref": "#/components/schemas/Amount",
@@ -1926,7 +4506,7 @@
           },
           "FIIncome": {
             "$ref": "#/components/schemas/Amount",
-            "description": "Annual income during FI in cents. Ignored when FIEnabled is false."
+            "description": "Annual income during FI in cents. Validated and saved even when FIEnabled is false."
           },
           "RetirementIncome": {
             "$ref": "#/components/schemas/Amount",
@@ -2751,6 +5331,7 @@
               "list_plans",
               "get_plan",
               "run_projection",
+              "compare_scenarios",
               "estimate_benefit",
               ""
             ],
@@ -2831,6 +5412,15 @@
               "createPlan",
               "getPlan",
               "savePlan",
+              "addAsset",
+              "updateAsset",
+              "removeAsset",
+              "addLiability",
+              "updateLiability",
+              "removeLiability",
+              "updateIncome",
+              "updateSpending",
+              "compareScenarios",
               "deletePlan",
               "duplicatePlan",
               "getPreferences",
@@ -2846,6 +5436,15 @@
               "POST /api/v1/plans",
               "GET /api/v1/plans/{id}",
               "PUT /api/v1/plans/{id}",
+              "POST /api/v1/plans/{id}/assets",
+              "PATCH /api/v1/plans/{id}/assets/{position}",
+              "POST /api/v1/plans/{id}/assets/{position}/remove",
+              "POST /api/v1/plans/{id}/liabilities",
+              "PATCH /api/v1/plans/{id}/liabilities/{position}",
+              "POST /api/v1/plans/{id}/liabilities/{position}/remove",
+              "PATCH /api/v1/plans/{id}/people/{position}/income",
+              "PATCH /api/v1/plans/{id}/spending",
+              "POST /api/v1/compare",
               "DELETE /api/v1/plans/{id}",
               "POST /api/v1/plans/{id}/duplicate",
               "GET /api/v1/preferences",

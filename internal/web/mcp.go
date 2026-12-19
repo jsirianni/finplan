@@ -20,10 +20,11 @@ import (
 )
 
 var mcpPolicy = map[string]storage.GrantSet{
-	"list_plans":       storage.PlansRead,
-	"get_plan":         storage.PlansRead,
-	"run_projection":   analysisGrants,
-	"estimate_benefit": storage.ProjectionsRun,
+	"list_plans":        storage.PlansRead,
+	"get_plan":          storage.PlansRead,
+	"compare_scenarios": analysisGrants,
+	"run_projection":    analysisGrants,
+	"estimate_benefit":  storage.ProjectionsRun,
 }
 
 func mcpScopes(name string) []string { return grantedNames(mcpPolicy[name]) }
@@ -89,7 +90,12 @@ func mcpAuthorize(next mcp.MethodHandler) mcp.MethodHandler {
 		if len(params.Arguments) > 4096 {
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "Tool input too large"}
 		}
-		if state.tool == "run_projection" {
+		// Match REST's int64 syntax before the SDK normalizes 1.0 and 1e2
+		// to integers. The SDK still enforces the closed comparison schema.
+		if state.tool == "compare_scenarios" && json.Unmarshal(params.Arguments, new(compareInput)) != nil {
+			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "Invalid comparison arguments"}
+		}
+		if state.tool == "run_projection" || state.tool == "compare_scenarios" {
 			select {
 			case projectionSlots <- struct{}{}:
 				state.slot = true

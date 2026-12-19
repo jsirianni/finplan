@@ -177,6 +177,7 @@ func assertSeed(t *testing.T, db *sql.DB) {
 	assertCount(t, db, "SELECT count(*) FROM users", 1)
 	assertCount(t, db, "SELECT count(*) FROM preferences", 1)
 	assertCount(t, db, "SELECT count(*) FROM plans", 1)
+	assertCount(t, db, "SELECT count(*) FROM plan_revisions WHERE revision=1 AND source='baseline'", 1)
 	assertCount(t, db, `SELECT count(*) FROM users u JOIN preferences p ON u.id=p.owner_id
 		JOIN plans s ON p.selected=s.id AND u.id=s.owner_id
 		WHERE u.id='local' AND NOT u.suspended AND u.auth_version=0 AND s.name='Baseline'`, 1)

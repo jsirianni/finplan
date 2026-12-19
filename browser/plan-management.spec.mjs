@@ -47,7 +47,7 @@ test('rename and delete respect cancellation, selection fallback and the last pl
   await expect(options).toHaveText(['Alternative', 'Baseline', 'Revised'])
 
   await open('Delete')
-  await expect(dialog).toContainText('Permanently delete “Revised”?')
+  await expect(dialog).toContainText('Permanently delete “Revised” and all its revision history?')
   await cancel({ ...draft, Name: 'Revised', Revision: draft.Revision + 1 })
   await open('Delete')
   await confirm('Delete')

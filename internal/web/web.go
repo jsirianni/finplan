@@ -28,7 +28,10 @@ type PlanStore interface {
 	Get(context.Context, string) (finance.Plan, error)
 	Create(context.Context, string) (finance.Plan, error)
 	Duplicate(context.Context, string, string) (finance.Plan, error)
-	Save(context.Context, finance.Plan) (finance.Plan, error)
+	SaveRevision(context.Context, finance.Plan, storage.Operation, int64) (finance.Plan, error)
+	GetPair(context.Context, string, string) (finance.Plan, finance.Plan, error)
+	RevisionPage(context.Context, string, int64) (storage.RevisionPage, error)
+	GetRevision(context.Context, string, int64) (storage.RevisionDetail, error)
 	Delete(context.Context, string) error
 	Preferences(context.Context) (storage.Preferences, error)
 	SetPreferences(context.Context, storage.Preferences) error
@@ -98,6 +101,7 @@ func browserRoutes(mux routeRegistrar, store PlanStore, info func() sessionInfo)
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, files, "static/"+file) })
 	}
 	mux.HandleFunc("GET "+base+"session", endpoint(func(*http.Request) (any, error) { return info(), nil }))
+	revisionRoutes(mux, store)
 	dataRoutes(mux, store)
 }
 
@@ -119,8 +123,24 @@ func pageOffset(r *http.Request) (int, error) {
 	return int(n), nil
 }
 
-// Only these routes are shared between browser sessions and API keys.
+func saveCandidate(ctx context.Context, store PlanStore, p finance.Plan, op storage.Operation, restoreRevision int64) (finance.Plan, error) {
+	if _, err := finance.ProjectContext(ctx, p); err != nil {
+		return finance.Plan{}, fmt.Errorf("%w: %s", storage.ErrInvalid, err.Error())
+	}
+	return store.SaveRevision(ctx, p, op, restoreRevision)
+}
+
 func dataRoutes(mux routeRegistrar, store PlanStore) {
+	mux.HandleFunc("POST "+base+"plans/{id}/assets", editHandler(store, storage.AddAsset))
+	mux.HandleFunc("PATCH "+base+"plans/{id}/assets/{position}", editHandler(store, storage.UpdateAsset))
+	mux.HandleFunc("POST "+base+"plans/{id}/assets/{position}/remove", editHandler(store, storage.RemoveAsset))
+	mux.HandleFunc("POST "+base+"plans/{id}/liabilities", editHandler(store, storage.AddLiability))
+	mux.HandleFunc("PATCH "+base+"plans/{id}/liabilities/{position}", editHandler(store, storage.UpdateLiability))
+	mux.HandleFunc("POST "+base+"plans/{id}/liabilities/{position}/remove", editHandler(store, storage.RemoveLiability))
+	mux.HandleFunc("PATCH "+base+"plans/{id}/people/{position}/income", editHandler(store, storage.UpdateIncome))
+	mux.HandleFunc("PATCH "+base+"plans/{id}/spending", editHandler(store, storage.UpdateSpending))
+	mux.HandleFunc("POST "+base+"compare", compareHandler(store))
+
 	mux.HandleFunc("GET "+base+"plans", endpoint(func(r *http.Request) (any, error) {
 		offset, err := pageOffset(r)
 		if err != nil {
@@ -143,10 +163,7 @@ func dataRoutes(mux routeRegistrar, store PlanStore) {
 		if p.ID != r.PathValue("id") {
 			return nil, fmt.Errorf("%w: plan ID mismatch", storage.ErrInvalid)
 		}
-		if _, err := finance.ProjectContext(r.Context(), p); err != nil {
-			return nil, fmt.Errorf("%w: %s", storage.ErrInvalid, err.Error())
-		}
-		return store.Save(r.Context(), p)
+		return saveCandidate(r.Context(), store, p, storage.SavePlan, 0)
 	})))
 	mux.HandleFunc("GET "+base+"preferences", endpoint(func(r *http.Request) (any, error) { return store.Preferences(r.Context()) }))
 	mux.HandleFunc("PUT "+base+"preferences", body(func(r *http.Request, raw json.RawMessage) (any, error) {

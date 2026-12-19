@@ -76,7 +76,7 @@ func (l runtimeLogs) logServerErrors(next http.Handler) http.Handler {
 		if response.status >= 500 && response.status < 600 {
 			method, pattern := r.Method, r.Pattern
 			switch method {
-			case "GET", "HEAD", "POST", "PUT", "DELETE":
+			case "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE":
 			default:
 				method = "other"
 			}

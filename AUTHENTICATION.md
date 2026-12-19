@@ -53,7 +53,7 @@ Browser sessions first GET `/api/v1/session` and send the returned public `View`
 
 An operator can [enable MCP](MCP.md) for registered apps on a hosted HTTPS server. This adds public OAuth discovery and allows a cross-site GET to `/oauth/authorize`. Overwrite `X-Finplan-Client-IP` at the proxy for that route and `/oauth/consent` as for `/auth/login`. Consent requires a signed-in owner and a same-origin form submission.
 
-Review the requested scopes and duration before approving. In **… → Connected apps**, check permissions, expiration and **Activity**, or choose **Disconnect** to revoke a connection. Browser sign-out leaves approved connections active. Each app uses its own owner-bound OAuth tokens for [four read-only tools](MCP-TOOLS.md). Keep REST keys, Google credentials and browser cookies out of MCP requests.
+Review the requested scopes and duration before approving. In **… → Connected apps**, check permissions, expiration and **Activity**, or choose **Disconnect** to revoke a connection. Browser sign-out leaves approved connections active. Each app uses its own owner-bound OAuth tokens for [five read-only tools](MCP-TOOLS.md). Keep REST keys, Google credentials and browser cookies out of MCP requests.
 
 ## Hosted collection limits
 
@@ -77,6 +77,9 @@ Send one `Authorization: Bearer <api-key>` header on [v1 data requests](README.m
 | --- | --- | --- |
 | GET `plans`, GET `plans/{id}` | `plans:read` | List names, IDs and revisions or read all saved inputs. |
 | POST `project`, GET `benefit` | `projections:run` | Calculate from submitted inputs only. |
+| [Targeted edits](EDITS.md) | `plans:read` + `plans:write` | Return item information or position. Removing an item leaves the plan intact. Internal projection validation needs no separate grant. |
+| POST `compare` | `plans:read` + `projections:run` | Compare requested revisions or apply temporary spending changes. MCP requires the same two scopes. |
+| GET revision list and details, POST restore | Browser only | Local owner or hosted owner with session, view and origin checks. Unavailable to API keys and MCP, even with all permissions. |
 | PUT `plans/{id}` | `plans:write` | Replace all inputs at the supplied revision. Validation returns no projection and leaves selection unchanged. |
 | POST `plans` | `plans:write` + `preferences:write` | Create and select a new default plan. |
 | POST `plans/{id}/duplicate` | `plans:read` + `plans:write` + `preferences:write` | Read the source, return a copy and select it. |
@@ -127,7 +130,7 @@ node scripts/add-asset.mjs
 unset FINPLAN_API_KEY FINPLAN_PLAN_ID
 ```
 
-The script fetches the complete plan, appends to `Assets`, sends the whole document including its original `Revision` to PUT `/api/v1/plans/{id}`, and reads it back to verify the revision and all fields. On HTTP 409, fetch the latest plan and review the concurrent changes. Reapply just the intended addition to the new document if still missing, then PUT with that document's revision. Never copy a newer revision onto a stale plan. If a request times out, check the saved plan before retrying.
+The [example client](scripts/add-asset.mjs) discovers the targeted append operation through OpenAPI. It sends the original revision and one cash asset worth 10,000 cents, then checks the saved plan. After a conflict or uncertain response, read the latest inputs and review the intended addition before doing anything else. A matching asset does not prove which writer added it. Never repeat an uncertain append with a newer revision automatically.
 
 ## Suspend or restore a hosted owner
 

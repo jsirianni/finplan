@@ -31,6 +31,22 @@ CREATE TABLE plans (
 
 CREATE INDEX plans_by_owner ON plans(owner_id, name, id);
 
+-- Immutable, complete inputs. Key IDs and restore references may outlive
+-- their original rows. Only deleting the plan should cascade into history.
+CREATE TABLE plan_revisions (
+    plan_id TEXT NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+    revision BIGINT NOT NULL CHECK (revision > 0 AND revision = CAST(revision AS BIGINT)),
+    at_ms BIGINT NOT NULL CHECK (at_ms BETWEEN 0 AND 253402300799999 AND at_ms = CAST(at_ms AS BIGINT)),
+    source TEXT NOT NULL CHECK (source IN ('baseline','local','browser','apiKey','restore')),
+    key_id TEXT CHECK (length(key_id) BETWEEN 1 AND 128),
+    restored_from BIGINT CHECK (restored_from > 0 AND restored_from < revision - 1 AND restored_from = CAST(restored_from AS BIGINT)),
+    snapshot TEXT NOT NULL CHECK (octet_length(snapshot) BETWEEN 1 AND 1048576),
+    CHECK ((source='apiKey') = (key_id IS NOT NULL)),
+    CHECK ((source='restore') = (restored_from IS NOT NULL)),
+    CHECK (source <> 'baseline' OR revision=1),
+    PRIMARY KEY (plan_id, revision)
+);
+
 CREATE TABLE people (
     plan_id TEXT NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
     position INTEGER NOT NULL,
@@ -102,7 +118,8 @@ CREATE TABLE api_key_activity (
     key_id TEXT NOT NULL,
     at_ms BIGINT NOT NULL CHECK (at_ms BETWEEN 0 AND 253402300799999 AND at_ms = CAST(at_ms AS BIGINT)),
     operation_id TEXT CHECK (operation_id IN ('listPlans','getPlan','createPlan','duplicatePlan','savePlan',
-        'deletePlan','getPreferences','savePreferences','estimateBenefit','projectPlan')),
+        'deletePlan','getPreferences','savePreferences','estimateBenefit','projectPlan','compareScenarios',
+        'addAsset','updateAsset','removeAsset','addLiability','updateLiability','removeLiability','updateIncome','updateSpending')),
     status SMALLINT NOT NULL CHECK (status IN (200,204,400,403,404,408,409,500,503,504)),
     CHECK (operation_id IS NOT NULL OR status=403),
     PRIMARY KEY (owner_id,seq)
@@ -159,7 +176,7 @@ CREATE TABLE mcp_activity (
     at_ms BIGINT NOT NULL CHECK (at_ms BETWEEN 0 AND 253402300799999 AND at_ms = CAST(at_ms AS BIGINT)),
     tool TEXT NOT NULL,
     outcome TEXT NOT NULL CHECK (outcome IN ('success','denied','failed')),
-    CHECK (tool IN ('list_plans','get_plan','run_projection','estimate_benefit') OR (tool='' AND outcome='denied')),
+    CHECK (tool IN ('list_plans','get_plan','run_projection','estimate_benefit','compare_scenarios') OR (tool='' AND outcome='denied')),
     PRIMARY KEY (owner_id,seq)
 );
 CREATE INDEX mcp_activity_by_time ON mcp_activity(owner_id,at_ms,seq);

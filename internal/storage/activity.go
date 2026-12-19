@@ -22,32 +22,45 @@ type Operation string
 
 // Stable operation IDs shared with the API reference.
 const (
-	ListPlans       Operation = "listPlans"
-	GetPlan         Operation = "getPlan"
-	CreatePlan      Operation = "createPlan"
-	DuplicatePlan   Operation = "duplicatePlan"
-	SavePlan        Operation = "savePlan"
-	DeletePlan      Operation = "deletePlan"
-	GetPreferences  Operation = "getPreferences"
-	SavePreferences Operation = "savePreferences"
-	EstimateBenefit Operation = "estimateBenefit"
-	ProjectPlan     Operation = "projectPlan"
+	AddAsset         Operation = "addAsset"
+	UpdateAsset      Operation = "updateAsset"
+	RemoveAsset      Operation = "removeAsset"
+	AddLiability     Operation = "addLiability"
+	UpdateLiability  Operation = "updateLiability"
+	RemoveLiability  Operation = "removeLiability"
+	UpdateIncome     Operation = "updateIncome"
+	UpdateSpending   Operation = "updateSpending"
+	CompareScenarios Operation = "compareScenarios"
+	ListPlans        Operation = "listPlans"
+	GetPlan          Operation = "getPlan"
+	CreatePlan       Operation = "createPlan"
+	DuplicatePlan    Operation = "duplicatePlan"
+	SavePlan         Operation = "savePlan"
+	DeletePlan       Operation = "deletePlan"
+	GetPreferences   Operation = "getPreferences"
+	SavePreferences  Operation = "savePreferences"
+	EstimateBenefit  Operation = "estimateBenefit"
+	ProjectPlan      Operation = "projectPlan"
 )
 
-// Mutation reports whether a success is recorded with the business change.
-func (op Operation) Mutation() bool {
+func (op Operation) savesPlan() bool {
 	switch op {
-	case CreatePlan, DuplicatePlan, SavePlan, DeletePlan, SavePreferences:
+	case SavePlan, AddAsset, UpdateAsset, RemoveAsset, AddLiability, UpdateLiability, RemoveLiability, UpdateIncome, UpdateSpending:
 		return true
 	}
 	return false
+}
+
+// Mutation reports whether a success is recorded with the business change.
+func (op Operation) Mutation() bool {
+	return op.savesPlan() || op == CreatePlan || op == DuplicatePlan || op == DeletePlan || op == SavePreferences
 }
 
 func (op Operation) valid(status int) bool {
 	switch op {
 	case "":
 		return status == 403
-	case ListPlans, GetPlan, GetPreferences, EstimateBenefit, ProjectPlan:
+	case ListPlans, GetPlan, GetPreferences, EstimateBenefit, ProjectPlan, CompareScenarios:
 	default:
 		if !op.Mutation() {
 			return false
@@ -61,7 +74,7 @@ func (op Operation) valid(status int) bool {
 	case 400, 403, 404, 408, 409, 500, 504:
 		return true
 	case 503:
-		return op == SavePlan || op == ProjectPlan
+		return op == ProjectPlan || op == CompareScenarios || op.savesPlan()
 	}
 	return false
 }
