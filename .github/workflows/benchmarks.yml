@@ -1,0 +1,45 @@
+name: Go benchmarks
+
+on:
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  samples:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Collect benchmark samples
+        shell: bash
+        run: |
+          mkdir results
+          {
+            git rev-parse HEAD
+            go version
+            echo "$RUNNER_OS $RUNNER_ARCH $ImageOS $ImageVersion"
+            uname -a
+            lscpu
+          } > results/environment.txt
+          make -s benchmark | tee results/candidate.txt
+          for name in BenchmarkFullPlanPreview BenchmarkBearerActivity BenchmarkActivityStorage; do
+            if ! grep -Eq "^${name}([/-]|[[:space:]]).* ns/op.* B/op.* allocs/op" results/candidate.txt; then
+              echo "::error::Missing measurements for $name"
+              exit 1
+            fi
+          done
+      - name: Save raw measurements and environment
+        if: ${{ !cancelled() && hashFiles('results/*.txt') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-benchmarks-${{ github.sha }}
+          path: results/*.txt
