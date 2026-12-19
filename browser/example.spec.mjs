@@ -22,6 +22,9 @@ test('the asset example discovers operations from OpenAPI and verifies a bearer-
   const before = await get()
   const result = await run(ID)
   expect(result.stdout).toContain('Verified Example cash')
+  const activity = await (await page.request.get(url + '/api/v1/api-key-activity', { headers })).json()
+  expect(activity.Items.filter(item => item.OperationID === 'addAsset')).toHaveLength(1)
+  expect(activity.Items.some(item => item.OperationID === 'savePlan')).toBe(false)
   const after = await get()
   expect(after).toEqual({
     ...before, Revision: before.Revision + 1,
@@ -32,18 +35,32 @@ test('the asset example discovers operations from OpenAPI and verifies a bearer-
   expect(await get()).toEqual(after)
 })
 
-test('plan listing stops at the last page and rejects repeated pages', async () => {
-  const run = (mode, id = '') => promisify(execFile)(process.execPath,
+function runFixture(mode, id = '') {
+  return promisify(execFile)(process.execPath,
     ['--import', './plan-list-fixture.mjs', '../scripts/add-asset.mjs'], {
       cwd: import.meta.dirname, timeout: 5000,
       env: { ...process.env, LIST_MODE: mode, FINPLAN_SERVER_PUBLIC_URL: 'https://fixture.invalid',
         FINPLAN_API_KEY: 'fake', FINPLAN_PLAN_ID: id }
     })
+}
 
-  expect(JSON.parse((await run('legacy')).stdout)).toHaveLength(100)
-  await expect(run('legacy', 'missing')).rejects.toThrow(/not in your plan list/)
-  await expect(run('repeat')).rejects.toThrow(/repeated plan ID/)
-  await expect(run('repeat', 'missing')).rejects.toThrow(/repeated plan ID/)
-  const paged = JSON.parse((await run('pages')).stdout)
+test('plan listing stops at the last page and rejects repeated pages', async () => {
+  expect(JSON.parse((await runFixture('legacy')).stdout)).toHaveLength(100)
+  await expect(runFixture('legacy', 'missing')).rejects.toThrow(/not in your plan list/)
+  await expect(runFixture('repeat')).rejects.toThrow(/repeated plan ID/)
+  await expect(runFixture('repeat', 'missing')).rejects.toThrow(/repeated plan ID/)
+  const paged = JSON.parse((await runFixture('pages')).stdout)
   expect(paged.map(p => p.ID)).toEqual(Array.from({ length: 101 }, (_, i) => String(i)))
+})
+
+test('the asset example reconciles uncertain outcomes without repeating an append', async () => {
+  for (const mode of ['timeout', 'unknown']) {
+    const result = await runFixture(mode, '0')
+    expect(result.stderr).toContain('without retrying')
+    expect(result.stdout).toContain('Verified Example cash at revision 8')
+  }
+  await expect(runFixture('conflict', '0')).rejects.toThrow(/Edit conflict \(409\)/)
+  for (const mode of ['lost', 'changed', 'wrong-position']) {
+    await expect(runFixture(mode, '0')).rejects.toThrow(/Could not verify the append/)
+  }
 })
