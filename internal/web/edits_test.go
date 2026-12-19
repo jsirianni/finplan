@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -310,7 +311,7 @@ func TestEditValidation(t *testing.T) {
 		reject("POST", "liabilities/"+position+"/remove", `{"Revision":2}`)
 		reject("PATCH", "people/"+position+"/income", `{"Revision":2,"Income":0}`)
 	}
-	if new(editResult).apply(&p, storage.SavePlan, "", nil) != errEdit {
+	if !errors.Is(new(editResult).apply(&p, storage.SavePlan, "", nil), errEdit) {
 		t.Fatal("unexpected operation permitted")
 	}
 	check := func() {
