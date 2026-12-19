@@ -162,3 +162,9 @@ Keep the full package to reproduce the order of tests leading up to the failure.
 - `internal/finance` is independent of storage and HTTP. `Project(Plan)` returns the annual records and summary or a validation error. `Projection.Today` converts a fresh nominal result once. The Go engine uses integer cents and basis points. Browser inputs use dollars and percentages.
 - `internal/storage` owns SQL, embedded Goose migrations, optimistic revisions and transactional updates. It stores identities, plan inputs and preferences. SQLite and PostgreSQL share the same queries, ordered child records and ownership checks.
 - `internal/web` serves the embedded files and a JSON API. [Hosted sessions](AUTHENTICATION.md#deployment) require additional headers. JSON uses the exported Go field names. Under `/api/v1`, use GET/POST `plans`, GET/PUT/DELETE `plans/{id}`, POST `plans/{id}/duplicate`, GET/PUT `preferences` and POST `project?real=true` for a preview without saving. GET `benefit?earnings=5000000&years=35&age=67` estimates annual Social Security in cents. POST and PUT require JSON. Stale revisions return 409.
+
+## Go vulnerability scanning
+
+Run `make govulncheck` from the repository root with Go, GNU Make, a POSIX shell and network access. The target installs a pinned scanner in a temporary directory and checks reachable code against the Go vulnerability database. CI runs it on pull requests, merge groups, pushes to `main` and daily at 06:23 UTC.
+
+For a finding, review the affected symbols, call paths and fixed versions in the report. Update the affected dependency or Go toolchain and rerun the target. An installation or scan error also fails the job and means the check did not complete.
