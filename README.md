@@ -73,16 +73,17 @@ go build -trimpath -o finplan.exe ./cmd/finplan
 
 Run `go test -count=1 ./...` with no service for SQLite alone. For both backends, set [FINPLAN_TEST_POSTGRES_URL](DATABASE.md#integration-tests) to a disposable database. Then run `.\scripts\check.ps1` for vet, uncached tests and strict statement coverage of every application package.
 
-The PostgreSQL CI job summarizes coverage by package and lists every missed source range in the job log. Any missed application statement fails the job. The profile stays on the runner. Both checks measure the binary's packages, excluding the test-only `internal/pgtest` helper.
+The PostgreSQL CI job summarizes coverage by package and lists every missed source range in the job log. Both CI and the local check require statement records for every application package in the binary and fail on any unexecuted statement. The test-only `internal/pgtest` helper is outside the binary. The CI profile stays on the runner.
 
-Coverage depends on the host. Linux CI uses the race detector and builds Unix SQLite ownership and link checks in `permissions_unix.go`. Windows builds `permissions_other.go` and the PowerShell check disables cgo. Run the following on Linux to apply the strict local policy to that platform. Use `awk -f scripts/coverage-summary.awk coverage.out` on the resulting profile to see the CI summary.
+Coverage depends on the host. Linux CI uses the race detector and builds Unix SQLite ownership and link checks in `permissions_unix.go`. Windows builds `permissions_other.go` and the PowerShell check disables cgo. Run the following on Linux to check coverage and see the CI summary.
 
 ```sh
 export CGO_ENABLED=0
 go vet ./...
 packages=$(go list -deps -f '{{if .Module}}{{if .Module.Main}}{{.ImportPath}}{{end}}{{end}}' ./cmd/finplan)
 go test -count=1 -covermode=atomic -coverprofile=coverage.out $packages
-awk 'NR > 1 {total += $2; if ($2 > 0 && $3 == 0) {print; missed++}} END {exit (total == 0 || missed > 0)}' coverage.out
+bash scripts/test-coverage-summary.sh
+awk -v expected="$packages" -f scripts/coverage-summary.awk coverage.out
 go build -trimpath -o finplan ./cmd/finplan
 ```
 
@@ -102,7 +103,7 @@ make build ARCH=arm64      # dist/finplan-linux-arm64
 make browser               # build a native binary, install Playwright and test in Chromium
 ```
 
-On a fresh Ubuntu runner use `make browser PLAYWRIGHT_FLAGS=--with-deps` to install Chromium's system dependencies. Revive and gosec versions are pinned in the Makefile. Playwright and its dependencies are locked in `browser/package-lock.json`. The browser tests start a separate server on a free loopback port with a temporary database for each test. The browser suite also validates the embedded specification and its examples, loads the offline reference and tests the asset workflow. Go tests compare registered routes and authentication requirements with the specification. PostgreSQL CI enforces full statement coverage for the CLI, configuration, migration runner and PostgreSQL initialization code. The full application coverage check above remains available locally.
+On a fresh Ubuntu runner use `make browser PLAYWRIGHT_FLAGS=--with-deps` to install Chromium's system dependencies. Revive and gosec versions are pinned in the Makefile. Playwright and its dependencies are locked in `browser/package-lock.json`. The browser tests start a separate server on a free loopback port with a temporary database for each test. The browser suite also validates the embedded specification and its examples, loads the offline reference and tests the asset workflow. Go tests compare registered routes and authentication requirements with the specification. PostgreSQL CI runs the full application coverage check above with the race detector.
 
 ## Internal interfaces
 

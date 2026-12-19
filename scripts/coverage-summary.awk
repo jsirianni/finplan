@@ -1,5 +1,6 @@
-# Consume the application's Go coverprofile. A block's second field is its
-# statement count and the third is the exact execution count.
+# Pass the same go list output used for go test via -v expected="$packages".
+# A block's second field is its statement count and the third is the exact
+# execution count.
 NR == 1 || /^finplan\/internal\/pgtest\// { next }
 {
     path = $1
@@ -10,7 +11,6 @@ NR == 1 || /^finplan\/internal\/pgtest\// { next }
     total[pkg] += $2
 
     if (path ~ /^internal\/storage\/migrate\.go:/) migration += $2
-    enforced += $2
     if ($2 == 0 || $3 != 0) next
 
     failed += $2
@@ -34,6 +34,14 @@ END {
         pkg = order[i]
         printf "| `%s` | %d | %d | %s%s |\n", pkg, total[pkg], missed[pkg], locations[pkg], (blocks[pkg] > 5 ? ", ..." : "")
     }
-    if (!enforced || !migration) print "\n**Required coverage records are missing.**"
-    exit (!enforced || !migration || failed > 0)
+    count = split(expected, required)
+    for (i = 1; i <= count; i++) {
+        pkg = required[i]
+        sub(/^finplan\//, "", pkg)
+        if (total[pkg] > 0) continue
+        print "\n**Missing coverage records for `" pkg "`.**"
+        missing = 1
+    }
+    if (!count || !migration) print "\n**Required package list or migration coverage is missing.**"
+    exit (!count || !migration || missing || failed > 0)
 }
