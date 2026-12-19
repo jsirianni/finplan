@@ -184,7 +184,7 @@ func TestRevisionAuthorization(t *testing.T) {
 	path := "plans/" + plan.ID
 	list := path + "/revisions"
 	plan.Spending = 234567
-	checkBearer(t, guest.handler, bearerRequest("PUT", base+path, key.Secret, plan), 200, nil)
+	checkBearer(t, guest.handler, bearerRequest(t.Context(), "PUT", base+path, key.Secret, plan), 200, nil)
 	before := snapshotOwner(t, owner)
 	stale := alice
 	stale.view = bob.view
@@ -200,11 +200,11 @@ func TestRevisionAuthorization(t *testing.T) {
 			if secret == token {
 				status = 401
 			}
-			checkBearer(t, guest.handler, bearerRequest(route.method, base+route.path, secret, body), status, nil)
+			checkBearer(t, guest.handler, bearerRequest(t.Context(), route.method, base+route.path, secret, body), status, nil)
 		}
 	}
 	for _, untrusted := range []string{"", "https://example.invalid"} {
-		r := httptest.NewRequest("POST", origin+base+list+"/1/restore", strings.NewReader(`{"Revision":2}`))
+		r := httptest.NewRequestWithContext(t.Context(), "POST", origin+base+list+"/1/restore", strings.NewReader(`{"Revision":2}`))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", untrusted)
 		r.Header.Set("X-Finplan-View", alice.view)
