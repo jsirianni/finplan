@@ -9,6 +9,7 @@ import (
 	"finplan/internal/finance"
 	"finplan/internal/pgtest"
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 )
 
 func TestPlanReplacement(t *testing.T) {
@@ -26,7 +27,7 @@ func testReplacement(t *testing.T, db *storage.Store, err error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer testutil.Close(t, db)
 	u, _ := url.Parse(origin)
 	handler := Hosted(db, *u, time.Hour, fixture{"https://id.example/login"})
 	for _, mode := range []string{"browser", "bearer"} {

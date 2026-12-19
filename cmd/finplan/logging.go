@@ -19,6 +19,13 @@ func newLogs(stdout, stderr io.Writer) runtimeLogs {
 	return runtimeLogs{slog.New(slog.NewJSONHandler(stdout, options)), slog.New(slog.NewJSONHandler(stderr, options))}
 }
 
+// Report shutdown failures without logging potentially sensitive driver errors.
+func (l runtimeLogs) closeResource(c io.Closer, resource string) {
+	if err := c.Close(); err != nil {
+		l.err.Error("cannot close resource", "resource", resource)
+	}
+}
+
 // Only pass fixed operator guidance. Underlying errors may contain secrets.
 func (l runtimeLogs) failure(reason string) error {
 	l.err.Error("startup failed", "reason", reason)

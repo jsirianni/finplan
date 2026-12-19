@@ -24,7 +24,7 @@ func withServerLogs(c config.Config, console runtimeLogs, start func(runtimeLogs
 		return console.failure("cannot open logging.file.path, use a writable log file separate from configuration and data")
 	}
 	file := rotatingFile(c.Logging)
-	defer file.Close()
+	defer console.closeResource(file, "log file")
 	sink := logSink{file, console.err}
 	logs := newLogs(sink, sink)
 	// Call the handler directly for the first event. Lumberjack can still

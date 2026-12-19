@@ -106,12 +106,12 @@ func runServer(ctx context.Context, cfg config.Config, logs runtimeLogs, listen 
 	if err != nil {
 		return logs.failure(err.Error())
 	}
-	defer store.Close()
+	defer logs.closeResource(store, "database")
 	ln, err := listen("tcp4", net.JoinHostPort(c.Bind, strconv.Itoa(c.Port)))
 	if err != nil {
 		return logs.failure("cannot bind listener")
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }() // Serve owns the listener. Cover early returns before Serve.
 	var handler http.Handler
 	if auth.Origin != nil {
 		handler, err = hosted(ctx, auth, store.WithLimits(cfg.Limits), logs.err.Warn)

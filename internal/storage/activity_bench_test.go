@@ -3,6 +3,8 @@ package storage
 import (
 	"path/filepath"
 	"testing"
+
+	"finplan/internal/testutil"
 )
 
 // Use a file so each sample includes SQLite journal and pool costs.
@@ -13,7 +15,7 @@ func BenchmarkActivityStorage(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			defer db.Close()
+			defer testutil.Close(b, db)
 			_, secret, err := db.CreateAPIKey(b.Context(), "benchmark", PlansRead, 900, allowIssue)
 			if err != nil {
 				b.Fatal(err)

@@ -74,13 +74,13 @@ func (s *Store) MCPHistory(ctx context.Context, cursor string) ([]MCPEvent, *str
 	if err != nil {
 		return nil, nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // Preserve scan failures. Successful reads check rows.Err or Close.
 	events := []MCPEvent{}
 	p := position{rank: 1}
 	for rows.Next() {
 		if len(events) == PageSize {
 			next := p.cursor()
-			return events, &next, nil
+			return events, &next, rows.Close()
 		}
 		var e MCPEvent
 		if err := rows.Scan(&p.at, &p.seq, &e.ID, &e.Tool, &e.Outcome); err != nil {

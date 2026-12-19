@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"finplan/internal/config"
+	"finplan/internal/testutil"
 )
 
 func TestFileServerLifecycle(t *testing.T) {
@@ -149,7 +150,7 @@ func TestRotationAndRetention(t *testing.T) {
 				t.Fatal(err)
 			}
 			w := rotatingFile(config.Logging{Path: path, MaxSizeMB: 1, MaxBackups: test.backups, MaxAgeDays: test.age, Compress: test.compress})
-			defer w.Close()
+			defer testutil.Close(t, w)
 			before := bytes.Repeat([]byte("x"), 1024*1024)
 			if _, err := w.Write(before); err != nil {
 				t.Fatal(err)
@@ -195,9 +196,8 @@ func rotationComplete(dir string, want []byte, compressed bool) bool {
 			if err != nil {
 				return false
 			}
-			defer r.Close()
 			data, err = io.ReadAll(r)
-			if err != nil {
+			if closeErr := r.Close(); err != nil || closeErr != nil {
 				return false
 			}
 		}

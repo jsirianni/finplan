@@ -339,7 +339,7 @@ func TestCanceledSaveWaitingForConnection(t *testing.T) {
 		s.db.SetMaxOpenConns(1)
 		conn, err := s.db.Conn(t.Context())
 		check(t, err)
-		defer conn.Close()
+		defer func() { _ = conn.Close() }() // Explicitly released and checked below.
 		waits := s.db.Stats().WaitCount
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()

@@ -16,7 +16,7 @@ func manageOwner(ctx context.Context, operation, subject string, d config.Databa
 	if err != nil {
 		return logs.failure(err.Error())
 	}
-	defer db.Close()
+	defer logs.closeResource(db, "database")
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	err = db.SetSuspended(ctx, "google", "https://accounts.google.com", subject, operation == "suspend")
@@ -47,7 +47,7 @@ func openOwnerDatabase(d config.Database) (*storage.Store, string, error) {
 	if err != nil {
 		return nil, "", missing
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }() // Read-only directory handle, no writes to flush.
 	info, err := root.Lstat(name)
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, "", missing

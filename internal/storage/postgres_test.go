@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"finplan/internal/pgtest"
+	"finplan/internal/testutil"
 
 	"github.com/jackc/pgx/v5/stdlib"
 )
@@ -53,7 +54,7 @@ func TestPostgresMigration(t *testing.T) {
 	cfg, err := postgresConfig(raw)
 	check(t, err)
 	db := stdlib.OpenDB(*cfg)
-	defer db.Close()
+	defer testutil.Close(t, db)
 	// Race the initial creation of both Goose's history and the application schema.
 	results := make(chan error, 2)
 	for range 2 {
@@ -77,7 +78,7 @@ func TestPostgresMigration(t *testing.T) {
 	// A different search_path in the same database has its own history.
 	other, err := OpenPostgres(pgtest.URL(t))
 	check(t, err)
-	defer other.Close()
+	defer testutil.Close(t, other)
 	assertSeed(t, other.db)
 	assertCount(t, other.db, "SELECT count(*) FROM goose_db_version WHERE version_id=9999", 0)
 }
@@ -87,14 +88,14 @@ func TestPostgresMigrationLock(t *testing.T) {
 	cfg, err := postgresConfig(raw)
 	check(t, err)
 	db := stdlib.OpenDB(*cfg)
-	defer db.Close()
+	defer testutil.Close(t, db)
 	s := &Store{db: db}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	// Hold the same lock on a separate connection to exercise the startup deadline.
 	tx, err := db.BeginTx(ctx, nil)
 	check(t, err)
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // Fallback on early exit. Commit or explicit rollback reports completion.
 	_, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", migrationLockID)
 	check(t, err)
 	short, stop := context.WithTimeout(ctx, 250*time.Millisecond)
@@ -106,7 +107,7 @@ func TestPostgresMigrationLock(t *testing.T) {
 	// Independent pools cannot reenter a leaked advisory lock. Race two
 	// upgrades, then retry after an error and a cancelled statement.
 	other := &Store{db: stdlib.OpenDB(*cfg)}
-	defer other.Close()
+	defer testutil.Close(t, other)
 	files := migrationSet(t)
 	files["migrations/90001_once.sql"] = up("CREATE TABLE once_only (id INTEGER);")
 	done := make(chan error, 2)
@@ -144,7 +145,7 @@ func TestPostgresReadOnlyMigration(t *testing.T) {
 func TestPostgresSelectionAfterDelete(t *testing.T) {
 	s, err := OpenPostgres(pgtest.URL(t))
 	check(t, err)
-	defer s.Close()
+	defer testutil.Close(t, s)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	fallback := prefs(t, s)
@@ -155,7 +156,7 @@ func TestPostgresSelectionAfterDelete(t *testing.T) {
 	// connection until SetPreferences has taken its first statement snapshot.
 	tx, err := s.db.BeginTx(ctx, nil)
 	check(t, err)
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // Fallback on early exit. Commit or explicit rollback reports completion.
 	_, err = tx.ExecContext(ctx, "UPDATE preferences SET selected=$1 WHERE owner_id=$2", fallback.Selected, s.owner)
 	check(t, err)
 	_, err = tx.ExecContext(ctx, "DELETE FROM plans WHERE id=$1", target.ID)
@@ -188,7 +189,7 @@ func TestPostgresSelectionAfterDelete(t *testing.T) {
 func TestPostgresFullPlanInsertCount(t *testing.T) {
 	s, err := OpenPostgres(pgtest.URL(t))
 	check(t, err)
-	defer s.Close()
+	defer testutil.Close(t, s)
 	runSQL(t, s.db, `CREATE TABLE inserts (child TEXT);
         CREATE FUNCTION count_insert() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN

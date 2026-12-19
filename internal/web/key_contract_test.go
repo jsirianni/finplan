@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 )
 
 func TestKeyCreationErrorContract(t *testing.T) {
@@ -56,7 +57,7 @@ func TestKeyCreationErrorContract(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer db.Close()
+			defer testutil.Close(t, db)
 			h.store = db
 			now := time.Now()
 			h.now = func() time.Time { return now }
@@ -135,7 +136,7 @@ func TestKeyCreationErrorContract(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer reopened.Close()
+			defer testutil.Close(t, reopened)
 			owner, grants, err := reopened.ForAPIKey(t.Context(), existing.Secret)
 			if err != nil {
 				t.Fatal("original key was lost")

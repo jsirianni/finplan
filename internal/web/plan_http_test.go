@@ -14,6 +14,7 @@ import (
 
 	"finplan/internal/finance"
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 )
 
 func TestPlanWritesOverHTTP(t *testing.T) {
@@ -21,7 +22,7 @@ func TestPlanWritesOverHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer testutil.Close(t, db)
 	ctx := t.Context()
 	p, err := db.Create(ctx, "Editing")
 	if err != nil {
@@ -52,7 +53,7 @@ func TestPlanWritesOverHTTP(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer resp.Body.Close()
+		defer testutil.Close(t, resp.Body)
 		if resp.StatusCode != 200 {
 			t.Fatal(url, resp.Status)
 		}
@@ -90,7 +91,7 @@ func TestPlanWritesOverHTTP(t *testing.T) {
 			t.Error(err)
 			return result{}
 		}
-		defer resp.Body.Close()
+		defer testutil.Close(t, resp.Body)
 		data, err := io.ReadAll(resp.Body)
 		if err != nil || resp.Header.Get("Content-Type") != "application/json" {
 			t.Errorf("expected JSON response, got %q, read error %v", resp.Header.Get("Content-Type"), err)

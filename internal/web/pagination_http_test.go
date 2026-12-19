@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 )
 
 func TestHostedPaginationOverHTTP(t *testing.T) {
@@ -99,7 +100,7 @@ func TestHostedPaginationOverHTTP(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer resp.Body.Close()
+				defer testutil.Close(t, resp.Body)
 				if resp.StatusCode != status {
 					t.Fatalf("%s %s%s returned %d, want %d", method, collection, suffix, resp.StatusCode, status)
 				}

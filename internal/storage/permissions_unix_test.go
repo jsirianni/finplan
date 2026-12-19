@@ -80,7 +80,7 @@ func TestSQLitePrivateFiles(t *testing.T) {
 	runSQL(t, s.db, "PRAGMA journal_mode=DELETE")
 	tx, err := s.db.BeginTx(t.Context(), nil)
 	check(t, err)
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // Fallback on early exit. Commit or explicit rollback reports completion.
 	_, err = tx.ExecContext(t.Context(), "UPDATE preferences SET theme='dark'")
 	check(t, err)
 	checkSQLiteMode(t, path+"-journal", 0o600)

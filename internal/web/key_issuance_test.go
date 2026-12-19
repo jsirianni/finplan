@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 )
 
 func TestAPIKeyIssuance(t *testing.T) {
@@ -92,7 +93,7 @@ func TestAPIKeyCorruptPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer testutil.Close(t, db)
 	h.store = db
 	c := client{t: t, handler: boundary(h.serve)}.login("alice")
 	bad := issueWith(t, c, "Damaged", []string{"plans:read"})
@@ -104,7 +105,7 @@ func TestAPIKeyCorruptPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw.SetMaxOpenConns(1)
-	defer raw.Close()
+	defer testutil.Close(t, raw)
 	if _, err = raw.Exec("PRAGMA ignore_check_constraints=ON"); err != nil {
 		t.Fatal(err)
 	}

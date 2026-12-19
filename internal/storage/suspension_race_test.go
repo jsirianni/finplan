@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"finplan/internal/pgtest"
+	"finplan/internal/testutil"
 
 	"github.com/jackc/pgx/v5/stdlib"
 )
@@ -124,7 +125,7 @@ func testIssueAndSuspend(t *testing.T, issuer *Store, open func() *Store, issueF
 
 	update := make(chan struct{})
 	competitor := sql.OpenDB(competingConnector{issuer.db.Driver(), connect, update})
-	defer competitor.Close()
+	defer testutil.Close(t, competitor)
 	competitor.SetMaxOpenConns(1)
 	done := make(chan error, 1)
 	overlap := func(owner *Store, write func(*Store) error) error {
@@ -134,8 +135,8 @@ func testIssueAndSuspend(t *testing.T, issuer *Store, open func() *Store, issueF
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-done:
-			return errors.New("competing write returned before reaching the owner update")
+		case err := <-done:
+			return errors.Join(err, errors.New("competing write returned before reaching the owner update"))
 		case <-update:
 			return nil
 		}

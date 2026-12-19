@@ -258,7 +258,7 @@ func TestMCPOverlappingConsent(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer db.Close()
+				defer testutil.Close(t, db)
 				h.store = db
 			}
 			ctx := t.Context()

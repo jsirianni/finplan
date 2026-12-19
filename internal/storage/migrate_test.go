@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"finplan/internal/pgtest"
+	"finplan/internal/testutil"
 
 	"github.com/gofrs/flock"
 	"github.com/pressly/goose/v3"
@@ -136,7 +137,7 @@ func TestSQLiteMigrationLockTimeout(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "busy.db")
 	guard := flock.New(path + sqliteLockSuffix)
 	check(t, guard.Lock())
-	defer guard.Close()
+	defer func() { _ = guard.Close() }() // Explicitly unlocked and checked below.
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	_, err := open(ctx, "sqlite", path, migrations)
@@ -149,10 +150,10 @@ func TestPostgresWaitingOlderBinary(t *testing.T) {
 	raw := pgtest.URL(t)
 	first, err := OpenPostgres(raw)
 	check(t, err)
-	defer first.Close()
+	defer testutil.Close(t, first)
 	second, err := OpenPostgres(raw)
 	check(t, err)
-	defer second.Close()
+	defer testutil.Close(t, second)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	// The second binary has no pending migrations of its own.

@@ -14,6 +14,7 @@ import (
 
 	"finplan/internal/pgtest"
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 )
 
 func BenchmarkBearerActivity(b *testing.B) {
@@ -21,7 +22,7 @@ func BenchmarkBearerActivity(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	defer db.Close()
+	defer testutil.Close(b, db)
 	owner, err := db.ForIdentity(b.Context(), "fixture", "test", "alice")
 	if err != nil {
 		b.Fatal(err)
@@ -116,7 +117,7 @@ func TestParallelBearerActivity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer db.Close()
+			defer testutil.Close(t, db)
 			u, _ := url.Parse(origin)
 			h := Hosted(db, *u, time.Hour, fixture{})
 			var owners []*storage.Store

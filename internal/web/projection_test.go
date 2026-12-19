@@ -12,6 +12,7 @@ import (
 
 	"finplan/internal/finance"
 	"finplan/internal/storage"
+	"finplan/internal/testutil"
 )
 
 type heldResponse struct {
@@ -37,7 +38,7 @@ func TestProjectionAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer testutil.Close(t, db)
 	ctx := t.Context()
 	p, err := db.Create(ctx, "Saved")
 	if err != nil {
