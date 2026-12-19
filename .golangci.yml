@@ -6,6 +6,7 @@ linters:
     - gosec
     - govet
     - revive
+    - misspell
     - tparallel
     - thelper
     - nilnesserr
