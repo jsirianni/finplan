@@ -339,6 +339,7 @@ function showAccount(){
 const pageSize=100
 function setupKeys(){
   const dialog=$('keys'), form=$('key-form'), list=$('key-list')
+  const content=$('key-content')
   const choices=[...form.querySelectorAll('input[name=grant]')]
   const selected=()=>choices.filter(box=>box.checked).map(box=>box.value)
   let generation=0
@@ -385,7 +386,6 @@ function setupKeys(){
     updateAccess()
   }
   const clearSecret=()=>{
-    generation++
     $('secret').textContent=''
     $('disclosure').hidden=true
     form.hidden=false
@@ -400,12 +400,18 @@ function setupKeys(){
   const current=request=>request===generation&&!leaving&&dialog.open
   async function run(action){
     const request=generation
+    content.inert=true
     dialog.inert=true
     refresh.textContent='Refresh'
     $('key-error').textContent=''
     try{await action()}
     catch(e){if(current(request))$('key-error').textContent=e.message}
-    finally{if(request===generation)dialog.inert=false}
+    finally{
+      if(request===generation){
+        content.inert=false
+        dialog.inert=false
+      }
+    }
   }
   function instant(parent,label,value,missing='Unavailable'){
     const line=document.createElement('small')
@@ -480,10 +486,14 @@ function setupKeys(){
     }
   }
   async function load(more=false){
+    // A pending read must never prevent dismissal of the one-time secret.
+    dialog.inert=false
     const request=generation
     const path=activity?'api-key-activity'+(more?'?cursor='+encodeURIComponent(cursor):''):
       'api-keys'+(more?'?offset='+list.childElementCount:'')
     const target=activity?history:list
+    const empty=activity?$('activity-empty'):$('key-empty')
+    empty.hidden=true
     const previous=updated.textContent
     updated.textContent='Loading…'
     try{
@@ -492,6 +502,7 @@ function setupKeys(){
       const rows=activity?page.Items.map(activityRow):page.map(keyRow)
       if(more)target.append(...rows)
       else target.replaceChildren(...rows)
+      empty.hidden=target.childElementCount!==0
       if(activity){
         cursor=page.NextCursor
         $('more-activity').hidden=!cursor
@@ -531,7 +542,7 @@ function setupKeys(){
     e.preventDefault()
     const Name=$('key-name').value.trim()
     const Grants=selected(), request=generation
-    if(!Name||!Grants.length||dialog.inert)return
+    if(!Name||!Grants.length||content.inert)return
     run(async()=>{
       const LifetimeSeconds=Number($('key-lifetime').value)
       const created=await keyWrite('api-keys','POST',{Name,Grants,LifetimeSeconds})
@@ -548,14 +559,17 @@ function setupKeys(){
   $('dismiss-key').onclick=clearSecret
   $('close-keys').onclick=()=>dialog.close()
   dialog.oncancel=e=>{if(dialog.inert)e.preventDefault()}
-  dialog.onclose=()=>{
+  const reset=()=>{
+    generation++
     clearSecret()
+    content.inert=false
     dialog.inert=false
     list.replaceChildren()
     history.replaceChildren()
   }
-  window.addEventListener('pagehide',clearSecret)
-  return ()=>{if(dialog.open&&!dialog.inert)run(load)}
+  dialog.onclose=reset
+  window.addEventListener('pagehide',reset)
+  return ()=>{if(dialog.open&&!content.inert)run(load)}
 }
 async function api(path,method='GET',body){
   const headers={'Content-Type':'application/json'}

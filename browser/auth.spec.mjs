@@ -171,6 +171,62 @@ test('named API keys show the secret once and revoke independently', async ({ pa
   }
 })
 
+for (const action of ['Escape', 'I saved it']) {
+  test(`a slow list refresh allows secret dismissal with ${action}`, async ({ page, url }) => {
+    await page.goto(url)
+    await signIn(page, 'alice')
+    await page.locator('#manage summary').click()
+    await page.locator('#manage-keys').click()
+    const dialog = page.locator('#keys')
+    await dialog.getByLabel('Key name').fill('Trial')
+    const pending = Promise.withResolvers()
+    await page.route('**/api/v1/api-keys', route => {
+      if (route.request().method() === 'GET') return pending.resolve(route)
+      return route.continue()
+    })
+    await dialog.locator('#create-key').click()
+    const refresh = await pending.promise
+    await expect(dialog.locator('#secret')).not.toBeEmpty()
+    if (action === 'Escape') await page.keyboard.press('Escape')
+    else await dialog.getByRole('button', { name: action }).click()
+    await expect(dialog.locator('#secret')).toBeEmpty()
+    const finished = page.waitForResponse(r => r.request() === refresh.request())
+    await refresh.continue()
+    await (await finished).finished()
+    if (action === 'Escape') {
+      await expect(dialog).toBeHidden()
+      await expect(dialog.locator('#key-list li')).toHaveCount(0)
+    } else {
+      await expect(dialog.locator('#key-list')).toContainText('Trial')
+    }
+    await expect(dialog.locator('#secret')).toBeEmpty()
+    await expect(dialog.locator('#disclosure')).toBeHidden()
+  })
+}
+
+test('only successful empty responses show the key and activity empty states', async ({ page, url }) => {
+  await page.goto(url)
+  await signIn(page, 'alice')
+  await page.locator('#manage summary').click()
+  const dialog = page.locator('#keys')
+  for (const [button, path, message] of [
+    ['#manage-keys', 'api-keys', 'No keys to show'],
+    ['#show-activity', 'api-key-activity', 'No recent activity']
+  ]) {
+    const pending = Promise.withResolvers()
+    await page.route('**/api/v1/' + path, route => pending.resolve(route), { times: 1 })
+    await page.locator(button).click()
+    const firstPage = await pending.promise
+    await expect(dialog.locator('#key-updated')).toHaveText('Loading…')
+    await expect(dialog.getByText(message)).toBeHidden()
+    await firstPage.abort()
+    await expect(dialog.getByRole('alert')).toContainText('Unable to load')
+    await expect(dialog.getByText(message)).toBeHidden()
+    await dialog.getByRole('button', { name: 'Retry' }).click()
+    await expect(dialog.getByText(message)).toBeVisible()
+  }
+})
+
 test('a saved delete-only key still explains its missing permission', async ({ page, url }) => {
   await page.goto(url)
   await signIn(page, 'alice')
@@ -217,6 +273,10 @@ test('key errors preserve the requested grants and damaged keys remain revocable
   await page.locator('#manage-keys').click()
   await expect(dialog).toContainText('Invalid permissions')
   await expect(dialog).toContainText('Permissions unavailable')
+  await page.route('**/api/v1/api-keys', route => route.abort(), { times: 1 })
+  await dialog.locator('#refresh-keys').click()
+  await expect(dialog.getByRole('alert')).toContainText('out of date')
+  await expect(dialog.getByRole('listitem')).toHaveCount(2)
   page.once('dialog', d => d.accept())
   await dialog.getByRole('listitem').filter({ hasText: 'Broken' }).getByRole('button', { name: 'Revoke' }).click()
   await expect(dialog.getByRole('listitem')).toHaveCount(1)
