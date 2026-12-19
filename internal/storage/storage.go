@@ -176,7 +176,7 @@ func user(ctx context.Context, tx *sql.Tx, id, provider, issuer, subject string)
 	if _, err = tx.ExecContext(ctx, "INSERT INTO preferences (owner_id,theme,real_terms) VALUES ($1,'light',false)", id); err != nil {
 		return "", err
 	}
-	_, err = insert(ctx, tx, id, finance.Default(time.Now().Year()), "Baseline")
+	_, err = insert(ctx, tx, id, finance.Default(time.Now().Year()), "Baseline", Revision{Source: "baseline"})
 	return id, err
 }
 
@@ -264,7 +264,7 @@ func (s *Store) create(ctx context.Context, op Operation, p finance.Plan, name s
 			}
 		}
 		var err error
-		p, err = insert(ctx, tx, s.owner, p, name)
+		p, err = insert(ctx, tx, s.owner, p, name, s.revisionSource(0))
 		return err
 	})
 	return p, err
@@ -277,7 +277,7 @@ func validate(p finance.Plan) error {
 	return nil
 }
 
-func insert(ctx context.Context, tx *sql.Tx, owner string, p finance.Plan, name string) (finance.Plan, error) {
+func insert(ctx context.Context, tx *sql.Tx, owner string, p finance.Plan, name string, source Revision) (finance.Plan, error) {
 	p.ID, p.Name, p.Revision = rand.Text(), strings.TrimSpace(name), 1
 	if err := validate(p); err != nil {
 		return finance.Plan{}, err
@@ -288,7 +288,7 @@ func insert(ctx context.Context, tx *sql.Tx, owner string, p finance.Plan, name 
 		p.State, p.Inflation, p.WithdrawalRate, p.DebtRate, p.Spending, p.FISpending, p.RetirementSpending); err != nil {
 		return finance.Plan{}, err
 	}
-	if err := addChildren(ctx, tx, p); err != nil {
+	if err := writeInputs(ctx, tx, p, source); err != nil {
 		return finance.Plan{}, err
 	}
 	_, err := tx.ExecContext(ctx, "UPDATE preferences SET selected=$1 WHERE owner_id=$2", p.ID, owner)
@@ -297,16 +297,31 @@ func insert(ctx context.Context, tx *sql.Tx, owner string, p finance.Plan, name 
 
 // Save atomically replaces a plan whose revision still matches the stored version.
 func (s *Store) Save(ctx context.Context, p finance.Plan) (finance.Plan, error) {
+	return s.SaveRevision(ctx, p, SavePlan, 0)
+}
+
+// SaveRevision commits a complete candidate and its history under one revision
+// check. A positive restoreRevision identifies the older inputs to verify.
+func (s *Store) SaveRevision(ctx context.Context, p finance.Plan, op Operation, restoreRevision int64) (finance.Plan, error) {
+	if !op.savesPlan() || restoreRevision < 0 || restoreRevision > 0 && (op != SavePlan || !s.canReadRevisions() || restoreRevision >= p.Revision) {
+		return finance.Plan{}, ErrInvalid
+	}
 	p.Name = strings.TrimSpace(p.Name)
+	if p.Assets == nil {
+		p.Assets = []finance.Asset{}
+	}
+	if p.Liabilities == nil {
+		p.Liabilities = []finance.Liability{}
+	}
 	if err := validate(p); err != nil {
 		return finance.Plan{}, err
 	}
-	err := s.mutate(ctx, SavePlan, func(tx *sql.Tx) error {
+	err := s.mutate(ctx, op, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, `UPDATE plans SET name=$1,start_year=$2,life_age=$3,fi_enabled=$4,gross=$5,state=$6,
             inflation=$7,withdrawal_rate=$8,debt_rate=$9,spending=$10,fi_spending=$11,retirement_spending=$12,revision=revision+1
-            WHERE id=$13 AND revision=$14 AND owner_id=$15 RETURNING revision`, p.Name, p.Year, p.LifeAge, p.FIEnabled, p.Gross,
+            WHERE id=$13 AND revision=$14 AND owner_id=$15 AND (NOT $16 OR name=$1) RETURNING revision`, p.Name, p.Year, p.LifeAge, p.FIEnabled, p.Gross,
 			p.State, p.Inflation, p.WithdrawalRate, p.DebtRate, p.Spending, p.FISpending, p.RetirementSpending,
-			p.ID, p.Revision, s.owner).Scan(&p.Revision)
+			p.ID, p.Revision, s.owner, restoreRevision > 0).Scan(&p.Revision)
 		if errors.Is(err, sql.ErrNoRows) {
 			var revision int64
 			if e := tx.QueryRowContext(ctx, "SELECT revision FROM plans WHERE id=$1 AND owner_id=$2", p.ID, s.owner).Scan(&revision); e != nil {
@@ -317,6 +332,11 @@ func (s *Store) Save(ctx context.Context, p finance.Plan) (finance.Plan, error) 
 		if err != nil {
 			return err
 		}
+		if restoreRevision > 0 {
+			if err := verifyRestore(ctx, tx, p, restoreRevision); err != nil {
+				return err
+			}
+		}
 		for _, query := range []string{
 			"DELETE FROM people WHERE plan_id=$1",
 			"DELETE FROM assets WHERE plan_id=$1",
@@ -326,7 +346,7 @@ func (s *Store) Save(ctx context.Context, p finance.Plan) (finance.Plan, error) 
 				return err
 			}
 		}
-		return addChildren(ctx, tx, p)
+		return writeInputs(ctx, tx, p, s.revisionSource(restoreRevision))
 	})
 	return p, err
 }

@@ -35,6 +35,27 @@ Progress is net worth divided by the displayed target, bounded to 0–100%. A ze
 
 This is a planning indicator. Comparing net worth after subtracting debt with a target that also includes loan payments can count principal twice and make readiness conservative. Conversely, liquidating property can make a plan look more sustainable than it would be in practice. Check the entire cash-flow path for later shortfalls.
 
+## Scenario comparisons
+
+[`compare_scenarios`](MCP-TOOLS.md#compare_scenarios) and `POST /api/v1/compare` use the ordinary projection engine twice. They read the current saved inputs at the requested revisions in a single snapshot. A temporary alternative adds signed annual amounts in starting-year USD cents only to the named spending phases. For example, `{"accumulation":500000}` adds $5,000 to each accumulation year's base budget. The usual inflation adjustment then applies. Changing an FI or retirement budget can also change the earlier FI benchmark described above.
+
+All differences are **alternative minus baseline**. Each scenario retains its own start year, primary age, phase dates, inflation, budgets and summary. A phase may lie outside the projection. A present zero is a valid measurement. If balances cannot be compared, the result gives a reason in place of a numeric difference.
+
+| Measure | Alignment rule |
+| --- | --- |
+| FI readiness | Compare the calendar years and primary ages at the first qualifying snapshots separately. Readiness at the close of 2030 is reported at the boundary in 2031. People of different ages can reach FI in the same year at different ages. |
+| First shortfall | Compare the calendar years in which the first newly unfunded expense occurs. A positive difference means a later shortfall. |
+| Opening FI progress | Compare basis points at the same opening year. Otherwise return `different_opening_years`. |
+| Retirement worth | Check the actual `retirement_balance_year` and `retirement_balance_timing`. Already retired uses the opening snapshot. Retirement exactly at the exclusive end uses the final annual close. A later retirement gives `outside_horizon`. Different balance years or opening versus close gives `different_retirement_dates`. |
+| Ending worth | Compare net worth only at the same final close, the year before each exclusive `end_year`. Different dates give `different_ending_years`. |
+| Last common close | For unequal end years, take the earlier final close if it falls in both annual series. Include both net worths and, when compatible, the signed difference. Disjoint periods give `no_common_close`. |
+
+Milestones describe each plan **within its own horizon**. The statuses `both`, `newly_reached`, `lost` and `neither` mean both plans, the alternative alone, the baseline alone or neither plan reached the milestone. Only `both` yields year or age differences. A longer horizon can reveal a shortfall that the shorter plan never modeled.
+
+Nominal amounts compare at matching balance dates, regardless of starting year. In real mode, each scenario converts using its own inflation rate. Different rates still express balances in the same purchasing power when both start in the same year. Different starting years give `different_purchasing_power_years` for otherwise aligned dates. Finplan preserves individual values and makes no assumption about inflation between base years.
+
+For example, a 2026–2030 plan and a 2028–2032 plan (both ranges inclusive) share the 2030 annual close. Compare nominal 2030 closing balances directly. In real mode the first balance uses 2026 dollars and the second uses 2028 dollars, so the common-close difference is unavailable. A plan opening in 2031 shares no annual close with the first plan. Its opening may include newly activated assets or debts.
+
 ## Tax and Social Security model
 
 The embedded **Kaironome US 2026** assumptions reproduce the reviewed calculator's simplified rules. They are estimates for comparing scenarios and do not update automatically or constitute tax filing guidance.

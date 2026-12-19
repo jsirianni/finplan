@@ -1,13 +1,13 @@
 # Connect an app to Finplan
 
-Finplan can serve four read-only [Model Context Protocol tools](MCP-TOOLS.md) at `https://plans.example.org/mcp`. A connected app can identify a saved plan, read its annual spending and phase dates, compare two projections and estimate Social Security benefits. Finplan calculates each result locally. The client interprets questions and compares results. No model, OpenAI API key, additional database or separate service is required.
+Finplan can serve five read-only [Model Context Protocol tools](MCP-TOOLS.md) at `https://plans.example.org/mcp`. A connected app can identify a saved plan, read its annual spending and phase dates, run a projection, compare two scenarios and estimate Social Security benefits. Finplan calculates the results and signed differences locally. No model, OpenAI API key, additional database or separate service is required.
 
 **MCP is off by default.** Offline local use and the [REST API](README.md#rest-api) work independently. Only enable it for clients you trust to receive private financial information.
 
 ## Grant, review or revoke access
 
 1. Start the connection in an app registered by the Finplan operator. Check the Finplan hostname and sign in with Google if asked.
-2. Check your displayed account and the client ID. Choose the requested permissions you want to share. `plans:read` covers names, IDs, revisions, spending and timing across **all current and future plans**. `projections:run` permits benefit estimates. Together they allow a client to see financial summaries, including net worth and FI milestones, derived from the full plan.
+2. Check your displayed account and the client ID. Choose the requested permissions you want to share. `plans:read` covers names, IDs, current revisions, spending and timing across **all current and future plans**. `projections:run` permits benefit estimates. Together they allow projections and [scenario comparisons](MCP-TOOLS.md#compare_scenarios), including temporary spending changes. These reveal starting age, inflation, net worth, FI milestones and shortfalls derived from saved inputs. Apps cannot inspect earlier revisions, restore them or edit plans.
 3. Choose 15 minutes, 1 hour, 1 day, 7 days, **30 days** (default) or 90 days. Select **Allow access** or **Cancel**. A successful exchange replaces your previous connection to this client. To change permissions or renew consent, reconnect.
 4. In Finplan open **… → Connected apps** to review each connection's ID, permissions, last use and expiration. Select **Activity** to review recent calls. Match the connection ID even if the same app has been authorized more than once.
 5. To revoke access, choose **Disconnect** and confirm. The next request or renewal fails. Already authorized work may finish. Remove the connection on the client side as well. Revocation cannot erase results the client already received.
@@ -16,7 +16,7 @@ Signing out of the browser leaves approved connections active. Suspending an own
 
 ## Initialize a development database
 
-This pre-GA change edits `internal/storage/migrations/00001_initial.sql` in place for consent versions, grants, refresh verifiers and activity. It affects every installation, even with MCP disabled. An older database already marked Goose version 1 lacks these changes. There is no conversion, backfill or automatic reset.
+This pre-GA change edits `internal/storage/migrations/00001_initial.sql` in place for plan history and the expanded activity records, including `compare_scenarios`. It affects every installation, even with MCP disabled. An older database already marked Goose version 1 lacks these changes. There is no conversion, backfill or automatic reset.
 
 Stop the server and preserve the old database and sidecars privately. For a disposable SQLite installation select a new filename with `--database-path`. For PostgreSQL create a fresh empty database or an empty schema owned by the application role and configure the URL's `search_path`. See [database setup](DATABASE.md). Start Finplan to initialize it, restart with the same settings to verify persistence, then sign in, recreate test plans, reissue REST keys and reconnect clients. Keep the previous database separate.
 
@@ -79,7 +79,7 @@ Use `POST /mcp`, `Content-Type: application/json` and `Accept: application/json,
 The SDK handles missing headers during legacy negotiation. Clients must read `structuredContent`. Results have no duplicate financial text block. Use `tools/list` for the exact schemas and `tools/call` for operations. The [worked examples](MCP-TOOLS.md) cover resolving a duplicate name, signed deltas for individual phases, stale revisions, benefit estimates and interpreting the final balance.
 
 - Requests have a 1 MiB limit, with 4 KiB for tool arguments. Responses are capped at 2 MiB, list pages at 100 plans. No batches, household exports or annual projection rows.
-- Browser, REST and MCP share four projection slots. Finplan reads an owner-scoped snapshot, releases storage resources, applies temporary changes to a copy and uses the existing validated calculation functions. Closing the request cancels work. A 25-second application deadline also applies. There is no session for a later cancellation message to address.
+- Browser, REST and MCP share four projection slots. Finplan reads the requested revisions in one owner-scoped snapshot, releases storage resources and applies temporary changes to a copy. A comparison runs both projections sequentially in one slot under the same 25-second request deadline. Closing the request cancels work. There is no session for a later cancellation message to address.
 - Authorization queries are limited to 8 KiB and form bodies to 16 KiB. A pending authorization lasts five minutes, with 32 per source and 4,096 total. One-use codes expire after one minute with at most 4,096 outstanding. A restart clears pending flows and sessions. Completed connections survive restart.
 - Connected apps records only the connection ID, time, known tool and outcome of authenticated calls. Unknown operations omit the supplied name. Up to 10,000 events per owner are visible for 30 days, separate from REST key history. Recording is best effort. SDK logging is disabled and protocol errors use fixed messages. Neither financial data nor credentials belong in telemetry. A connected app can retain results under its own policies.
 
@@ -97,7 +97,7 @@ The SDK handles missing headers during legacy negotiation. Clients must read `st
 
 ## Verification
 
-Run `go test -count=1 ./internal/web -run MCP` for the local TLS workflow, direct wire tests and permission matrix. `TestMCPSpendingWorkflow` signs in through a test identity provider, resolves duplicate names, compares a baseline and a 500,000-cent increase to direct Finplan calculations, attempts an unsupported deletion, checks the original plan and preferences and disconnects. Run [the complete suite](README.md#build-and-verify) with disposable PostgreSQL for both database engines, race detection and strict application coverage. [Browser checks](BROWSER-CHECKS.md) exercise consent and Connected apps. All use synthetic data. Statement coverage measures Finplan code and cannot establish third-party interoperability or model behavior.
+Run `go test -count=1 ./internal/web -run 'MCP|Compare'` for the local TLS workflow, direct wire tests, comparisons and permission matrix. `TestCompareScenarios` checks both transports against ordinary projections and verifies saved inputs, revision history and preferences stay unchanged. `TestMCPCompareAdmission` checks overload and recovery. Run [the complete suite](README.md#build-and-verify) with disposable PostgreSQL for both database engines, race detection and strict application coverage. [Browser checks](BROWSER-CHECKS.md) exercise consent and Connected apps. All use synthetic data. Statement coverage measures Finplan code and cannot establish third-party interoperability or model behavior.
 
 ### Optional ChatGPT check
 

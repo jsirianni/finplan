@@ -65,7 +65,11 @@ The database connection does not change HTTP access. Both drivers support [local
 
 ## Initialization and upgrades
 
-**Pre-GA development.** Start with a fresh SQLite file or empty PostgreSQL schema for expiring API keys. For a disposable SQLite database, stop the server and choose a new filename with `--database-path`. For PostgreSQL, create an empty schema owned by the test role and point `search_path` at it. Earlier builds may have already applied Goose version 1 without the key deadlines and activity table. Goose skips applied versions. Sign in and issue new keys with explicit grants and lifetimes. Finplan never clears existing data automatically.
+**A fresh development database is required.** Revision snapshots and the new REST and MCP activity constraints are part of `00001_initial.sql`. Goose skips an already applied version 1. There is no conversion or history backfill. Finplan never resets a database automatically.
+
+1. Stop all instances. Preserve the old database and matching binary if you need access to the old data.
+2. For disposable SQLite installations, select an unused file in a private directory with `--database-path`. For PostgreSQL, create a new, empty schema owned by the application role and set `search_path` in the connection URL to that schema.
+3. Start Finplan and check that the new Baseline has revision 1. Sign in again for hosted use, reissue any necessary API keys with explicit grants and lifetimes, and reconnect MCP clients.
 
 The server and owner commands use the same embedded Goose migrations. Goose records applied versions in `goose_db_version` in the selected database or schema. No external migration command is required. Finplan takes a lock before reading the version and holds it through migrations and local owner initialization, even when no changes are pending. A waiting instance checks the version after acquiring the lock. Finplan refuses a newer schema and never falls back to another database driver.
 
@@ -73,6 +77,24 @@ The server and owner commands use the same embedded Goose migrations. Goose reco
 - PostgreSQL reserves one pool connection for a transaction-scoped advisory lock. Goose and owner initialization use a separate connection. The startup budget is 30 seconds.
 
 Each forward migration commits independently. Finplan then creates the local owner, preferences and selected Baseline in a separate transaction if the owner is missing. Reopening preserves existing plans and preferences. Each hosted identity receives its own data on first login.
+
+### Plan revisions
+
+Finplan keeps **the latest 32 revisions per plan, including the current one**. The initial Baseline, each new plan and each duplicate start at 1. A duplicate copies only the current inputs and starts its own history. The `plan_revisions` table holds a complete JSON copy of the saved plan and ordered inputs, including inactive values and zeroes. There are no calculated results, preferences or credentials in the JSON. Separate columns record the UTC save time, source and, when applicable, the public API key ID or the revision restored. The ID can remain visible after the key and its activity have expired. Local saves use `local` (Local owner) because a local browser and a script share the same identity. Hosted sessions use `browser` and API key edits use `apiKey`.
+
+Each successful save, including an autosave, full replacement, targeted edit or restore, advances the revision once. The current plan, ordered rows, snapshot, pruning and any API key success event commit together. Starting at revision 33, an indexed delete removes revisions at or below the new revision minus 32. A rollback keeps the prior history intact. The limit gives 31 earlier recovery points with one new snapshot and normally one removal per save at capacity. Rapid edits can use up those points quickly. There is no time limit on retained revisions of an idle plan.
+
+Each complete JSON snapshot must fit in **1 MiB**, including the ID and JSON escaping. The size check budgets for a 256-byte plan name that expands to 1,536 bytes plus quotes and a 19-digit revision. This keeps saved inputs restorable after a rename or a change in the revision's digit count. The existing limits of two people, 256 assets and 256 liabilities still apply. With a typical 4 KiB snapshot, 32 saves use about 128 KiB per plan. At the size limit, allow up to 32 MiB of snapshot payload per plan, or 1,600 MiB at the default hosted quota of 50 plans. Local owners have no plan count quota. Budget additional space for current rows, metadata, indexes, transaction logs and backups. SQLite can retain freed pages for reuse and PostgreSQL retains old row versions until cleanup. Pruning bounds live history, without guaranteeing immediate disk reclamation or secure erasure.
+
+Protect databases, logs used for database recovery, replicas and backups as sensitive financial data. They can retain older or deleted values. **Permanent deletion removes the plan and all its revisions.** Revision history cannot undelete a plan. Maintain separate backups and apply a retention policy to them.
+
+### Recovering a saved edit
+
+Use **Plan actions → Revision history** as the local owner or through the hosted owner's signed-in browser. Review the selected revision against the current inputs and confirm the restore. For example, restoring 7 while viewing 8 creates 9 and leaves 8 available. This keeps the current plan name, ID, owner, other plans, selection, display preferences and credentials. The source revision number stays on the restore even if its original snapshot is subsequently pruned.
+
+The browser lists ten revisions at a time through `GET /api/v1/plans/{id}/revisions`. Pass a non-null `NextBefore` as `?before=` to continue with strictly older revisions. Append `/{revision}` to preview both plans from one database snapshot. Send `POST /api/v1/plans/{id}/revisions/{revision}/restore` with the previewed current revision, for example `{"Revision":8}`. Hosted requests require the session and current view header. Writes also require the configured origin. REST API keys and MCP tokens have no history access.
+
+Finplan validates the candidate and projects it before opening the write transaction. The write checks the expected revision again. If another save wins, refresh the preview after a 409. A pruned revision returns 404. If the inputs fail current validation, the existing plan remains unchanged. Review the earlier inputs and make the necessary edits manually. After a timeout, check the latest history before attempting another restore.
 
 ### Recovery
 

@@ -1,0 +1,1098 @@
+{
+  "POST /api/v1/plans/{id}/assets": {
+    "tags": [
+      "Plans"
+    ],
+    "operationId": "addAsset",
+    "summary": "Append an asset",
+    "description": "Bearer keys require `plans:read` and `plans:write`. Send one complete asset and the current Revision. The collection accepts up to 256 items. After an uncertain response, check the saved plan before considering another append. Use exact, unique, non-null fields and integer numbers. Omit query parameters. The complete result must fit in 1 MiB and project successfully. On 409, fetch again and review the intended change.",
+    "parameters": [
+      {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Plan ID from listPlans.",
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        },
+        "example": "plan-example"
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "Revision",
+              "Asset"
+            ],
+            "properties": {
+              "Revision": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Expected current plan revision. Obtain it from getPlan or listPlans."
+              },
+              "Asset": {
+                "$ref": "#/components/schemas/Asset"
+              }
+            }
+          },
+          "example": {
+            "Revision": 3,
+            "Asset": {
+              "Name": "Example cash",
+              "Type": "cash",
+              "Amount": 10000,
+              "Start": 2027,
+              "Return": 0
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "Appended item and its zero-based position in the committed plan.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "Revision",
+                "Position",
+                "Asset"
+              ],
+              "properties": {
+                "Revision": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "description": "Committed plan revision, exactly one greater than the request."
+                },
+                "Position": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                },
+                "Asset": {
+                  "$ref": "#/components/schemas/Asset"
+                }
+              }
+            },
+            "example": {
+              "Revision": 4,
+              "Position": 1,
+              "Asset": {
+                "Name": "Example cash",
+                "Type": "cash",
+                "Amount": 10000,
+                "Start": 2027,
+                "Return": 0
+              }
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "404": {
+        "$ref": "#/components/responses/PlanNotFound"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
+      },
+      "409": {
+        "$ref": "#/components/responses/Conflict"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "503": {
+        "$ref": "#/components/responses/ProjectionBusy"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "PATCH /api/v1/plans/{id}/assets/{position}": {
+    "tags": [
+      "Plans"
+    ],
+    "operationId": "updateAsset",
+    "summary": "Edit an asset",
+    "description": "Bearer keys require `plans:read` and `plans:write`. Locate the item by its zero-based position in getPlan at the specified Revision. Names can repeat. Supply at least one Asset field. Omitted fields stay unchanged. Use exact, unique, non-null fields and integer numbers. Omit query parameters. The complete result must fit in 1 MiB and project successfully. On 409, fetch again and review the intended change.",
+    "parameters": [
+      {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Plan ID from listPlans.",
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        },
+        "example": "plan-example"
+      },
+      {
+        "name": "position",
+        "in": "path",
+        "required": true,
+        "description": "Zero-based index in getPlan Assets at the requested Revision. Use canonical decimal digits without a sign or leading zeroes.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "example": 0
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "Revision",
+              "Asset"
+            ],
+            "properties": {
+              "Revision": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Expected current plan revision. Obtain it from getPlan or listPlans."
+              },
+              "Asset": {
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "Name": {
+                    "$ref": "#/components/schemas/Asset/properties/Name"
+                  },
+                  "Type": {
+                    "$ref": "#/components/schemas/Asset/properties/Type"
+                  },
+                  "Amount": {
+                    "$ref": "#/components/schemas/Asset/properties/Amount"
+                  },
+                  "Start": {
+                    "$ref": "#/components/schemas/Asset/properties/Start"
+                  },
+                  "Return": {
+                    "$ref": "#/components/schemas/Asset/properties/Return"
+                  }
+                }
+              }
+            }
+          },
+          "example": {
+            "Revision": 3,
+            "Asset": {
+              "Amount": 0,
+              "Return": 600
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "Complete updated item and its position in the committed plan.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "Revision",
+                "Position",
+                "Asset"
+              ],
+              "properties": {
+                "Revision": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "description": "Committed plan revision, exactly one greater than the request."
+                },
+                "Position": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                },
+                "Asset": {
+                  "$ref": "#/components/schemas/Asset"
+                }
+              }
+            },
+            "example": {
+              "Revision": 4,
+              "Position": 0,
+              "Asset": {
+                "Name": "General investments",
+                "Type": "equity",
+                "Amount": 0,
+                "Start": 2027,
+                "Return": 600
+              }
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "404": {
+        "$ref": "#/components/responses/PlanNotFound"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
+      },
+      "409": {
+        "$ref": "#/components/responses/Conflict"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "503": {
+        "$ref": "#/components/responses/ProjectionBusy"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "POST /api/v1/plans/{id}/assets/{position}/remove": {
+    "tags": [
+      "Plans"
+    ],
+    "operationId": "removeAsset",
+    "summary": "Remove an asset",
+    "description": "Bearer keys require `plans:read` and `plans:write`. Locate the item by its zero-based position in getPlan at the specified Revision. Names can repeat. Removing a single asset does not require plans:delete. Later positions shift down by one. Use exact, unique, non-null fields and integer numbers. Omit query parameters. The complete result must fit in 1 MiB and project successfully. On 409, fetch again and review the intended change.",
+    "parameters": [
+      {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Plan ID from listPlans.",
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        },
+        "example": "plan-example"
+      },
+      {
+        "name": "position",
+        "in": "path",
+        "required": true,
+        "description": "Zero-based index in getPlan Assets at the requested Revision. Use canonical decimal digits without a sign or leading zeroes.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "example": 0
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "Revision"
+            ],
+            "properties": {
+              "Revision": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Expected current plan revision. Obtain it from getPlan or listPlans."
+              }
+            }
+          },
+          "example": {
+            "Revision": 3
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "Removed item and its former position in the requested revision.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "Revision",
+                "Position",
+                "Asset"
+              ],
+              "properties": {
+                "Revision": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "description": "Committed plan revision, exactly one greater than the request."
+                },
+                "Position": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                },
+                "Asset": {
+                  "$ref": "#/components/schemas/Asset"
+                }
+              }
+            },
+            "example": {
+              "Revision": 4,
+              "Position": 0,
+              "Asset": {
+                "Name": "General investments",
+                "Type": "equity",
+                "Amount": 12000000,
+                "Start": 2027,
+                "Return": 800
+              }
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "404": {
+        "$ref": "#/components/responses/PlanNotFound"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
+      },
+      "409": {
+        "$ref": "#/components/responses/Conflict"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "503": {
+        "$ref": "#/components/responses/ProjectionBusy"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "POST /api/v1/plans/{id}/liabilities": {
+    "tags": [
+      "Plans"
+    ],
+    "operationId": "addLiability",
+    "summary": "Append a liability",
+    "description": "Bearer keys require `plans:read` and `plans:write`. Send one complete liability and the current Revision. The collection accepts up to 256 items. After an uncertain response, check the saved plan before considering another append. Use exact, unique, non-null fields and integer numbers. Omit query parameters. The complete result must fit in 1 MiB and project successfully. On 409, fetch again and review the intended change.",
+    "parameters": [
+      {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Plan ID from listPlans.",
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        },
+        "example": "plan-example"
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "Revision",
+              "Liability"
+            ],
+            "properties": {
+              "Revision": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Expected current plan revision. Obtain it from getPlan or listPlans."
+              },
+              "Liability": {
+                "$ref": "#/components/schemas/Liability"
+              }
+            }
+          },
+          "example": {
+            "Revision": 3,
+            "Liability": {
+              "Name": "Tuition",
+              "Type": "expense",
+              "Amount": 500000,
+              "Start": 2028,
+              "Duration": 4,
+              "Rate": 200
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "Appended item and its zero-based position in the committed plan.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "Revision",
+                "Position",
+                "Liability"
+              ],
+              "properties": {
+                "Revision": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "description": "Committed plan revision, exactly one greater than the request."
+                },
+                "Position": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                },
+                "Liability": {
+                  "$ref": "#/components/schemas/Liability"
+                }
+              }
+            },
+            "example": {
+              "Revision": 4,
+              "Position": 1,
+              "Liability": {
+                "Name": "Tuition",
+                "Type": "expense",
+                "Amount": 500000,
+                "Start": 2028,
+                "Duration": 4,
+                "Rate": 200
+              }
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "404": {
+        "$ref": "#/components/responses/PlanNotFound"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
+      },
+      "409": {
+        "$ref": "#/components/responses/Conflict"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "503": {
+        "$ref": "#/components/responses/ProjectionBusy"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "PATCH /api/v1/plans/{id}/liabilities/{position}": {
+    "tags": [
+      "Plans"
+    ],
+    "operationId": "updateLiability",
+    "summary": "Edit a liability",
+    "description": "Bearer keys require `plans:read` and `plans:write`. Locate the item by its zero-based position in getPlan at the specified Revision. Names can repeat. Supply at least one Liability field. Omitted fields stay unchanged. Use exact, unique, non-null fields and integer numbers. Omit query parameters. The complete result must fit in 1 MiB and project successfully. On 409, fetch again and review the intended change.",
+    "parameters": [
+      {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Plan ID from listPlans.",
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        },
+        "example": "plan-example"
+      },
+      {
+        "name": "position",
+        "in": "path",
+        "required": true,
+        "description": "Zero-based index in getPlan Liabilities at the requested Revision. Use canonical decimal digits without a sign or leading zeroes.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "example": 0
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "Revision",
+              "Liability"
+            ],
+            "properties": {
+              "Revision": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Expected current plan revision. Obtain it from getPlan or listPlans."
+              },
+              "Liability": {
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "Name": {
+                    "$ref": "#/components/schemas/Liability/properties/Name"
+                  },
+                  "Type": {
+                    "$ref": "#/components/schemas/Liability/properties/Type"
+                  },
+                  "Amount": {
+                    "$ref": "#/components/schemas/Liability/properties/Amount"
+                  },
+                  "Start": {
+                    "$ref": "#/components/schemas/Liability/properties/Start"
+                  },
+                  "Duration": {
+                    "$ref": "#/components/schemas/Liability/properties/Duration"
+                  },
+                  "Rate": {
+                    "$ref": "#/components/schemas/Liability/properties/Rate"
+                  }
+                }
+              }
+            }
+          },
+          "example": {
+            "Revision": 3,
+            "Liability": {
+              "Duration": 2,
+              "Rate": 0
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "Complete updated item and its position in the committed plan.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "Revision",
+                "Position",
+                "Liability"
+              ],
+              "properties": {
+                "Revision": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "description": "Committed plan revision, exactly one greater than the request."
+                },
+                "Position": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                },
+                "Liability": {
+                  "$ref": "#/components/schemas/Liability"
+                }
+              }
+            },
+            "example": {
+              "Revision": 4,
+              "Position": 0,
+              "Liability": {
+                "Name": "Car loan",
+                "Type": "loan",
+                "Amount": 800000,
+                "Start": 2027,
+                "Duration": 2,
+                "Rate": 0
+              }
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "404": {
+        "$ref": "#/components/responses/PlanNotFound"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
+      },
+      "409": {
+        "$ref": "#/components/responses/Conflict"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "503": {
+        "$ref": "#/components/responses/ProjectionBusy"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "POST /api/v1/plans/{id}/liabilities/{position}/remove": {
+    "tags": [
+      "Plans"
+    ],
+    "operationId": "removeLiability",
+    "summary": "Remove a liability",
+    "description": "Bearer keys require `plans:read` and `plans:write`. Locate the item by its zero-based position in getPlan at the specified Revision. Names can repeat. Removing a single liability does not require plans:delete. Later positions shift down by one. Use exact, unique, non-null fields and integer numbers. Omit query parameters. The complete result must fit in 1 MiB and project successfully. On 409, fetch again and review the intended change.",
+    "parameters": [
+      {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Plan ID from listPlans.",
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        },
+        "example": "plan-example"
+      },
+      {
+        "name": "position",
+        "in": "path",
+        "required": true,
+        "description": "Zero-based index in getPlan Liabilities at the requested Revision. Use canonical decimal digits without a sign or leading zeroes.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "example": 0
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "Revision"
+            ],
+            "properties": {
+              "Revision": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Expected current plan revision. Obtain it from getPlan or listPlans."
+              }
+            }
+          },
+          "example": {
+            "Revision": 3
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "Removed item and its former position in the requested revision.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "Revision",
+                "Position",
+                "Liability"
+              ],
+              "properties": {
+                "Revision": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "description": "Committed plan revision, exactly one greater than the request."
+                },
+                "Position": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                },
+                "Liability": {
+                  "$ref": "#/components/schemas/Liability"
+                }
+              }
+            },
+            "example": {
+              "Revision": 4,
+              "Position": 0,
+              "Liability": {
+                "Name": "Car loan",
+                "Type": "loan",
+                "Amount": 800000,
+                "Start": 2027,
+                "Duration": 3,
+                "Rate": 500
+              }
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "404": {
+        "$ref": "#/components/responses/PlanNotFound"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
+      },
+      "409": {
+        "$ref": "#/components/responses/Conflict"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "503": {
+        "$ref": "#/components/responses/ProjectionBusy"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "PATCH /api/v1/plans/{id}/people/{position}/income": {
+    "tags": [
+      "Plans"
+    ],
+    "operationId": "updateIncome",
+    "summary": "Edit one person’s income assumptions",
+    "description": "Bearer keys require `plans:read` and `plans:write`. Use the zero-based position in getPlan People at the specified Revision. Send one or more income fields or Growth. Omitted values stay unchanged. FI income is stored even when FI is disabled. Use exact, unique, non-null fields and integer numbers. Omit query parameters. The complete result must fit in 1 MiB and project successfully. On 409, fetch again and review the intended change.",
+    "parameters": [
+      {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Plan ID from listPlans.",
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        },
+        "example": "plan-example"
+      },
+      {
+        "name": "position",
+        "in": "path",
+        "required": true,
+        "description": "Zero-based index in getPlan People at the requested Revision. Use canonical decimal digits without a sign or leading zeroes.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "example": 0
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "Revision"
+            ],
+            "minProperties": 2,
+            "properties": {
+              "Revision": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Expected current plan revision. Obtain it from getPlan or listPlans."
+              },
+              "Income": {
+                "$ref": "#/components/schemas/Person/properties/Income"
+              },
+              "FIIncome": {
+                "$ref": "#/components/schemas/Person/properties/FIIncome"
+              },
+              "RetirementIncome": {
+                "$ref": "#/components/schemas/Person/properties/RetirementIncome"
+              },
+              "Growth": {
+                "$ref": "#/components/schemas/Person/properties/Growth"
+              }
+            }
+          },
+          "example": {
+            "Revision": 3,
+            "Income": 8300000,
+            "Growth": 0
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "Updated person and position in the committed plan.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "Revision",
+                "Position",
+                "Person"
+              ],
+              "properties": {
+                "Revision": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "description": "Committed plan revision, exactly one greater than the request."
+                },
+                "Position": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "Person": {
+                  "$ref": "#/components/schemas/Person"
+                }
+              }
+            },
+            "example": {
+              "Revision": 4,
+              "Position": 0,
+              "Person": {
+                "Age": 40,
+                "FIAge": 55,
+                "RetirementAge": 67,
+                "Growth": 0,
+                "Income": 8300000,
+                "FIIncome": 0,
+                "RetirementIncome": 2500000
+              }
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "404": {
+        "$ref": "#/components/responses/PlanNotFound"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
+      },
+      "409": {
+        "$ref": "#/components/responses/Conflict"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "503": {
+        "$ref": "#/components/responses/ProjectionBusy"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  },
+  "PATCH /api/v1/plans/{id}/spending": {
+    "tags": [
+      "Plans"
+    ],
+    "operationId": "updateSpending",
+    "summary": "Edit annual household spending",
+    "description": "Bearer keys require `plans:read` and `plans:write`. Send one or more spending fields in cents. Omitted fields stay unchanged. FI spending is stored even when FI is disabled. Use exact, unique, non-null fields and integer numbers. Omit query parameters. The complete result must fit in 1 MiB and project successfully. On 409, fetch again and review the intended change.",
+    "parameters": [
+      {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Plan ID from listPlans.",
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        },
+        "example": "plan-example"
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "Revision"
+            ],
+            "minProperties": 2,
+            "properties": {
+              "Revision": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Expected current plan revision. Obtain it from getPlan or listPlans."
+              },
+              "Spending": {
+                "$ref": "#/components/schemas/Plan/properties/Spending"
+              },
+              "FISpending": {
+                "$ref": "#/components/schemas/Plan/properties/FISpending"
+              },
+              "RetirementSpending": {
+                "$ref": "#/components/schemas/Plan/properties/RetirementSpending"
+              }
+            }
+          },
+          "example": {
+            "Revision": 3,
+            "Spending": 5300000
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "All three annual spending amounts in the committed plan.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "Revision",
+                "Spending",
+                "FISpending",
+                "RetirementSpending"
+              ],
+              "properties": {
+                "Revision": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "description": "Committed plan revision, exactly one greater than the request."
+                },
+                "Spending": {
+                  "$ref": "#/components/schemas/Plan/properties/Spending"
+                },
+                "FISpending": {
+                  "$ref": "#/components/schemas/Plan/properties/FISpending"
+                },
+                "RetirementSpending": {
+                  "$ref": "#/components/schemas/Plan/properties/RetirementSpending"
+                }
+              }
+            },
+            "example": {
+              "Revision": 4,
+              "Spending": 5300000,
+              "FISpending": 4100000,
+              "RetirementSpending": 4000000
+            }
+          }
+        }
+      },
+      "400": {
+        "$ref": "#/components/responses/BadRequest"
+      },
+      "401": {
+        "$ref": "#/components/responses/Unauthorized"
+      },
+      "403": {
+        "$ref": "#/components/responses/Forbidden"
+      },
+      "404": {
+        "$ref": "#/components/responses/PlanNotFound"
+      },
+      "408": {
+        "$ref": "#/components/responses/Canceled"
+      },
+      "409": {
+        "$ref": "#/components/responses/Conflict"
+      },
+      "500": {
+        "$ref": "#/components/responses/Internal"
+      },
+      "503": {
+        "$ref": "#/components/responses/ProjectionBusy"
+      },
+      "504": {
+        "$ref": "#/components/responses/Timeout"
+      }
+    }
+  }
+}

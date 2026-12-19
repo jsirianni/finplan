@@ -27,7 +27,7 @@ test('a hosted client can use every documented operation and decode its response
     const bearer = op.security.some(scheme => 'BearerAuth' in scheme)
     const client = bearer ? request : page.request
     const headers = bearer ? { Authorization: 'Bearer ' + key } : session
-    const res = await client.fetch(url + path.replace('{id}', encodeURIComponent(id)), { method, headers, data, params })
+    const res = await client.fetch(url + path.replace('{id}', encodeURIComponent(id)).replace('{position}','0').replace('{revision}','1'), { method, headers, data, params })
     expect(res.status(), name).toBe(status)
     expect(op.responses[status], name).toBeDefined()
     if (status === 204) {
@@ -96,6 +96,23 @@ test('a hosted client can use every documented operation and decode its response
   await call('savePlan', { id, data: plan })
   await call('savePlan', { id, data: plan, status: 409 })
   await call('projectPlan', { data: plan })
+  let Revision = 2
+  const edit = async (name, fields = {}) => {
+    const result = await call(name, { id, data: { Revision, ...fields } })
+    expect(result.Revision).toBe(++Revision)
+  }
+  await edit('addAsset', { Asset: { Name: 'Cash', Type: 'cash', Amount: 10000, Start: plan.Year, Return: 0 } })
+  await edit('updateAsset', { Asset: { Amount: 1 } })
+  await edit('removeAsset')
+  await edit('addLiability', { Liability: { Name: 'Debt', Type: 'loan', Amount: 10000, Start: plan.Year, Rate: 0, Duration: 2 } })
+  await edit('updateLiability', { Liability: { Amount: 0 } })
+  await edit('removeLiability')
+  await edit('updateIncome', { Income: 20000 })
+  await edit('updateSpending', { Spending: 10000 })
+  await call('compareScenarios', { data: { mode: 'nominal', baseline: { plan_id: id, revision: Revision }, annual_spending_delta_cents: { accumulation: 500000 } } })
+  await call('listRevisions', { id })
+  await call('getRevision', { id })
+  expect(await call('restoreRevision', { id, data: { Revision } })).toEqual({ ...plan, Revision: Revision + 1 })
   await call('estimateBenefit', { params: { earnings: 5000000, years: 30, age: 67 } })
   await call('duplicatePlan', { id, data: { Name: 'Copy' } })
   await call('savePreferences', { data: await call('getPreferences') })
@@ -104,7 +121,7 @@ test('a hosted client can use every documented operation and decode its response
   await call('revokeApiKey', { id: created.ID, status: 204 })
   await call('listPlans', { status: 401 })
   const history = await call('listApiKeyActivity')
-  expect(history.Items).toHaveLength(16)
+  expect(history.Items).toHaveLength(25)
   expect(history.Items).toContainEqual(expect.objectContaining({ KeyID: restricted.ID, Type: 'operation', Outcome: 'denied', Status: 403, Route: 'GET /api/v1/plans' }))
   expect(history.Items).toContainEqual(expect.objectContaining({ KeyID: created.ID, Type: 'revoked', Status: null, Route: null }))
   expect(history.NextCursor).toBeNull()

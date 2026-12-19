@@ -171,7 +171,7 @@ func TestMCPSpendingWorkflow(t *testing.T) {
 				t.Fatal("MCP client did not negotiate the requested protocol")
 			}
 			tools, err := session.ListTools(ctx, nil)
-			if err != nil || len(tools.Tools) != 4 {
+			if err != nil || len(tools.Tools) != 5 {
 				t.Fatal("wrong tool list")
 			}
 			for _, tool := range tools.Tools {
@@ -198,7 +198,7 @@ func TestMCPSpendingWorkflow(t *testing.T) {
 				if delta != 0 {
 					args["annual_spending_delta_cents"] = map[string]int64{"accumulation": delta}
 				}
-				result := callTypedTool[mcpProjectionResult](t, session, "run_projection", args)
+				result := callTypedTool[projectionSummary](t, session, "run_projection", args)
 				direct, err := finance.ProjectContext(ctx, scenario)
 				if err != nil || result.EndingWorth != direct.Summary.EndingWorth || result.Mode != "nominal" || result.Revision != p.Revision || result.PlanID != p.ID {
 					t.Fatal("projection did not match saved revision in nominal cents")
@@ -338,7 +338,7 @@ func TestMCPNarrowedConsent(t *testing.T) {
 }
 
 func TestMCPGrantTable(t *testing.T) {
-	independent := map[string]int{"list_plans": 1, "get_plan": 1, "run_projection": 3, "estimate_benefit": 2}
+	independent := map[string]int{"list_plans": 1, "get_plan": 1, "run_projection": 3, "compare_scenarios": 3, "estimate_benefit": 2}
 	if len(independent) != len(mcpPolicy) {
 		t.Fatal("update matrix for every registered tool")
 	}
@@ -382,10 +382,11 @@ func TestMCPAuthenticatedMatrix(t *testing.T) {
 		need int
 		args any
 	}{
-		"list_plans":       {1, map[string]any{}},
-		"get_plan":         {1, map[string]any{"plan_id": plans[0].ID}},
-		"run_projection":   {3, map[string]any{"plan_id": plans[0].ID, "revision": 1}},
-		"estimate_benefit": {2, map[string]any{"annual_earnings_cents": 100000, "claim_age": 65, "years_worked": 30}},
+		"list_plans":        {1, map[string]any{}},
+		"get_plan":          {1, map[string]any{"plan_id": plans[0].ID}},
+		"compare_scenarios": {3, matrixComparison(plans[0].ID, 1)},
+		"run_projection":    {3, map[string]any{"plan_id": plans[0].ID, "revision": 1}},
+		"estimate_benefit":  {2, map[string]any{"annual_earnings_cents": 100000, "claim_age": 65, "years_worked": 30}},
 	}
 	for i := 1; i <= 3; i++ {
 		now := time.Now()

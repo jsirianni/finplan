@@ -23,6 +23,7 @@
     <details id="manage">
       <summary class="icon" aria-label="Plan actions" title="Plan actions"><span data-icon="more"></span></summary>
       <div class="menu">
+        <button id="show-history">Revision history</button>
         <button data-action="rename">Rename</button>
         <button data-action="duplicate">Duplicate</button>
         <button data-action="delete" class="danger">Delete</button>
@@ -91,6 +92,11 @@
     <footer>Stored on this computer · Annual projections are estimates</footer>
   </main>
 </div>
+<dialog id="history" class="access" aria-labelledby="history-title">
+  <div class="row"><h2 id="history-title">Revision history</h2><button id="history-close">Close</button></div>
+  <p id="history-status" role="status"></p>
+  <div id="history-body"></div>
+</dialog>
 <dialog id="edit">
   <form id="plan-form">
     <h2 id="dialog-title"></h2>
@@ -156,7 +162,7 @@
         <fieldset>
           <legend>Permissions</legend>
           <label><input type="checkbox" name="grant" value="plans:read" checked>Read plans</label>
-          <label><input type="checkbox" name="grant" value="projections:run" checked>Run projections and estimate benefits</label>
+          <label><input type="checkbox" name="grant" value="projections:run" checked>Run projections and estimate benefits (includes comparisons with plan access)</label>
           <label><input type="checkbox" name="grant" value="preferences:read">Read preferences</label>
           <strong>Allow changes</strong>
           <label><input type="checkbox" name="grant" value="plans:write">Write plans</label>

@@ -128,7 +128,7 @@ func TestMCPWireBoundary(t *testing.T) {
 			}
 		}
 	}
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list.Result.Tools) != 4 || w.Header().Get("Mcp-Session-Id") != "" {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list.Result.Tools) != 5 || w.Header().Get("Mcp-Session-Id") != "" {
 		t.Fatal("invalid discovery")
 	}
 	for _, tool := range list.Result.Tools {

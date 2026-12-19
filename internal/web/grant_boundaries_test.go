@@ -16,7 +16,7 @@ import (
 
 func TestBearerTargets(t *testing.T) {
 	h := testServer(t)
-	h.store = h.store.WithLimits(storage.Limits{Plans: 5, Keys: 32})
+	h.store = h.store.WithLimits(storage.Limits{Plans: 5, Keys: 64})
 	anon := client{t: t, handler: boundary(h.serve)}
 	alice, bob := anon.login("alice"), anon.login("bob")
 	a, b := h.sessions[alice.cookie.Value].owner, h.sessions[bob.cookie.Value].owner

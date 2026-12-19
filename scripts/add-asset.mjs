@@ -32,20 +32,21 @@ async function discover() {
   return operations
 }
 
-async function request(operations, name, plan, offset = 0) {
+async function request(operations, name, input, offset = 0) {
   const { method, path } = operations.get(name)
   // Send credentials only to the configured Finplan origin.
   if (!path.startsWith('/api/v1/')) stop('Unexpected API path.')
   const headers = { Authorization: 'Bearer ' + key }
-  if (plan) headers['Content-Type'] = 'application/json'
+  if (input) headers['Content-Type'] = 'application/json'
   const url = new URL(origin + path.replace('{id}', encodeURIComponent(id)))
   if (offset) url.searchParams.set('offset', offset)
   const response = await fetch(url, {
-    method, headers, body: JSON.stringify(plan), redirect: 'error', signal: AbortSignal.timeout(30000)
+    method, headers, body: JSON.stringify(input), redirect: 'error', signal: AbortSignal.timeout(30000)
   })
   if (response.status === 409) {
     stop('Edit conflict (409). Fetch the latest plan, review changes and reapply only the missing asset.')
   }
+  if (response.status === 408 || response.status >= 500) throw new Error('Unconfirmed response')
   if (!response.ok) stop(method + ' failed with HTTP ' + response.status)
   return response.json()
 }
@@ -75,19 +76,29 @@ async function main() {
   }
 
   const plan = await request(operations, 'getPlan')
+  if (plan.ID !== id || !Number.isSafeInteger(plan.Revision + 1) || plan.Revision < 1) {
+    stop('Unexpected plan identity or revision. No change made.')
+  }
   // Amounts are cents and rates are basis points. Start in the plan's first year.
   const asset = { Name: 'Example cash', Type: 'cash', Amount: 10000, Start: plan.Year, Return: 0 }
-  if (plan.Assets.some(a => a.Name === asset.Name)) stop('Example cash already exists. No change made.')
+  if (plan.Assets.some(a => isDeepStrictEqual(a, asset))) stop('Example cash already exists. No change made.')
 
-  // PUT replaces the whole plan. Keep every field, including ID and Revision.
-  plan.Assets.push(asset)
-  const saved = await request(operations, 'savePlan', plan)
-  const verified = await request(operations, 'getPlan')
-  if (saved.Revision !== plan.Revision + 1 ||
-      !isDeepStrictEqual(verified, { ...plan, Revision: saved.Revision })) {
-    stop('The plan changed or verification failed. Review the saved plan before retrying.')
+  // Only the revision and the new item cross the wire on this write.
+  const expected = { ...plan, Revision: plan.Revision + 1, Assets: [...plan.Assets, asset] }
+  const receipt = { Revision: expected.Revision, Position: plan.Assets.length, Asset: asset }
+  let saved
+  try {
+    saved = await request(operations, 'addAsset', { Revision: plan.Revision, Asset: asset })
+  } catch {
+    // A timeout, connection failure or unreadable response may follow a commit.
+    // Reconcile with one read. Never repeat the append automatically.
+    console.error('Unconfirmed append. Checking the saved plan without retrying.')
   }
-  console.log('Verified Example cash at revision ' + saved.Revision)
+  const verified = await request(operations, 'getPlan')
+  if (!isDeepStrictEqual(verified, expected) || (saved !== undefined && !isDeepStrictEqual(saved, receipt))) {
+    stop('Could not verify the append. Review the latest plan and revision history before deciding what to do.')
+  }
+  console.log('Verified Example cash at revision ' + verified.Revision)
 }
 
 // Raw errors can contain sensitive request or response data.

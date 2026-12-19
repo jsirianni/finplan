@@ -240,3 +240,15 @@ dialog h2{overflow-wrap:anywhere}
 #disclosure{padding:14px;background:var(--tint);border-radius:10px}
 #secret{display:block;overflow-wrap:anywhere;user-select:all;margin-bottom:14px}
 #key-list li:last-child{padding-bottom:0}
+
+#history{width:min(760px,94vw);max-height:85vh;overflow:auto}
+#history .row{justify-content:space-between}
+#history-status{line-height:1.5;margin:12px 0}
+#history button{margin:4px 8px 4px 0}
+#history time{font-size:.85rem;color:var(--muted)}
+#history table{table-layout:fixed;width:100%;margin-top:12px;white-space:normal}
+#history :is(th,td){white-space:normal;overflow-wrap:anywhere;text-align:left;padding:8px}
+#history tr.different{background:color-mix(in srgb,currentColor 9%,transparent);font-weight:600}
+
+#history label{display:block;margin:12px 0}
+#history .changes-only tbody tr:not(.different){display:none}

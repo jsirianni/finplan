@@ -2,7 +2,7 @@
 
 A financial independence planner with local and Google sign-in modes. Create standalone scenarios for one person or a couple, project annual balances in USD, and compare assumptions by switching between named plans. A single binary includes the UI, tax assumptions, migrations and both SQLite and PostgreSQL drivers. The default local mode works offline. See [Sign-in and plan ownership](AUTHENTICATION.md) for Google setup and deployment. [API keys](AUTHENTICATION.md#api-keys) let trusted tools work with your plans over HTTPS.
 
-Hosted operators can enable [read-only MCP access](MCP.md). With your approval, a connected app can [compare a baseline with a temporary $5,000 spending increase](MCP-TOOLS.md#compare-two-runs-with-run_projection) without changing the saved plan. Local mode stays offline.
+Hosted operators can enable [read-only MCP access](MCP.md). With your approval, a connected app can [compare a baseline with a temporary $5,000 spending increase](MCP-TOOLS.md#compare_scenarios) without changing the saved plan. Local mode stays offline.
 
 Read [Initial goals and design decisions](DECISIONS.md) for the reasons behind named plans, annual accounting, local storage and the scope of the first release.
 
@@ -20,7 +20,7 @@ The database path defaults to `%APPDATA%\finplan\finplan.db` on Windows and `$XD
 
 For an external PostgreSQL server, see [Database setup and integration testing](DATABASE.md). Set `FINPLAN_DATABASE_DRIVER=postgres` and `FINPLAN_DATABASE_URL` together. In the release image, also clear the inherited SQLite path with `-e FINPLAN_DATABASE_PATH=`. SQLite remains the default.
 
-**Development database reset.** MCP connections and activity change the initial schema even with MCP disabled. Stop Finplan, preserve the previous disposable database and start with a [fresh SQLite file or empty PostgreSQL schema](MCP.md#initialize-a-development-database). Goose skips an already applied version 1. Finplan never resets or converts an existing database. Sign in and issue new [API keys](AUTHENTICATION.md#api-keys) with explicit permissions and a lifetime. Update issuance clients to send `LifetimeSeconds`.
+**Development database reset.** Revision history and the new activity constraints change the initial schema even with MCP disabled. Stop Finplan, preserve the previous disposable database and start with a [fresh SQLite file or empty PostgreSQL schema](MCP.md#initialize-a-development-database). Goose skips an already applied version 1. Finplan never resets or converts an existing database. Sign in and issue new [API keys](AUTHENTICATION.md#api-keys) with explicit permissions and a lifetime. Update issuance clients to send `LifetimeSeconds`.
 
 **Privacy.** SQLite stores inputs unencrypted. Use a private folder on a trusted computer. The server defaults to IPv4 loopback and checks host and origin. Local mode has no login, so other local processes and users on the computer could access the data while it runs. See [environment configuration and safe container deployment](CONFIGURATION.md) before changing the listener or using a proxy.
 
@@ -39,13 +39,23 @@ For [rotating file logs](CONFIGURATION.md#server-logging), set `logging.output` 
 
 With Finplan running, open the [Swagger UI reference](http://127.0.0.1:8080/docs/) or fetch the [OpenAPI 3.1 document](http://127.0.0.1:8080/openapi.json). Use the running server origin followed by `/docs/` or `/openapi.json` if the port or host differs. Paste the address directly into the browser if a cross-site link returns 403. Both are public in local and hosted modes. Fetch them without credentials. The read-only reference loads the same JSON and all assets from the binary, including when offline.
 
-For automation on a hosted HTTPS deployment, create a [scoped API key](AUTHENTICATION.md#api-keys). Select a fixed lifetime and [review activity or rotate the key](AUTHENTICATION.md#investigate-key-activity). The default **Analyze** preset reads plans and runs calculations without editing saved data. For the asset example, select only `plans:read` and `plans:write`. Follow the [Node.js walkthrough](AUTHENTICATION.md#add-an-asset-from-nodejs) to run [the example client](scripts/add-asset.mjs) against a disposable plan. It discovers the operations by ID, fetches the current plan, appends a $100 cash asset, saves the complete snapshot and checks that all other inputs survived. On HTTP 409, review the latest revision and reapply only changes that are still needed.
+For automation on a hosted HTTPS deployment, create a [scoped API key](AUTHENTICATION.md#api-keys). Select a fixed lifetime and [review activity or rotate the key](AUTHENTICATION.md#investigate-key-activity). The default **Analyze** preset reads plans and runs calculations without editing saved data. For the asset example, select only `plans:read` and `plans:write`. Follow the [Node.js walkthrough](AUTHENTICATION.md#add-an-asset-from-nodejs) to run [the example client](scripts/add-asset.mjs) against a disposable plan. It discovers the operations by ID, fetches the current plan, submits a targeted $100 cash addition and checks that all other inputs survived. On HTTP 409, review the latest revision and reapply only changes that are still needed.
 
 ### Updating the API reference
 
-Edit the descriptions, examples and schemas in [operations.json](internal/web/openapi/operations.json) and [reference.json](internal/web/openapi/reference.json). Use the registered Go method and path for each operation. The generator derives paths and authentication rules from the router and runs the projection and benefit handlers to calculate their response examples.
+Edit the descriptions, examples and schemas in the [OpenAPI source directory](internal/web/openapi). Targeted edits, history and comparisons use dedicated operation files. Comparison schemas come from the shared MCP types. Use the registered Go method and path for each operation. The generator derives paths and authentication rules from the router and runs the projection, comparison and benefit handlers to calculate their response examples.
 
 Run `make generate-api` (or `go generate ./internal/web` with Go alone) and commit [the generated document](internal/web/static/openapi.json) with the source changes. Swagger UI reads this same file. The **API documentation** CI job runs `make check-api` to regenerate and compare it to the committed version. Ordinary Go tests check the document without writing to disk.
+
+## Edit, compare and recover
+
+Use [targeted edits](EDITS.md) to change one asset, liability, income or spending assumption. The browser still saves a complete plan after a pause in editing. Both paths check the revision, validate the full projection and record one recoverable version per save.
+
+Open **Plan actions → Revision history** to preview any of the latest 32 saves. The browser finishes pending valid edits first. Correct invalid inputs before continuing. Each preview shows the current and earlier inputs by position, including inactive values. Changed rows are highlighted. Confirming a restore creates a new revision with the earlier financial inputs and the current plan name. A conflict requires a new preview. If your tab contains unsaved work, copy it somewhere safe before reloading.
+
+History belongs to the local owner or authenticated browser session. Duplicating starts a separate history. Permanent deletion removes all saved revisions for that plan. See [database storage and backups](DATABASE.md).
+
+Use `POST /api/v1/compare` or the read-only MCP tool `compare_scenarios` for a temporary alternative. For example, increase accumulation spending by $5,000 a year with `{"mode":"nominal","baseline":{"plan_id":"plan-example","revision":2},"annual_spending_delta_cents":{"accumulation":500000}}`. Replace the example ID and revision with the current ones. Differences subtract the baseline from the alternative. For unequal horizons, look for the last shared annual close. Neither call saves changes.
 
 ## Your first two plans
 
@@ -161,7 +171,7 @@ Keep the full package to reproduce the order of tests leading up to the failure.
 
 - `internal/finance` is independent of storage and HTTP. `Project(Plan)` returns the annual records and summary or a validation error. `Projection.Today` converts a fresh nominal result once. The Go engine uses integer cents and basis points. Browser inputs use dollars and percentages.
 - `internal/storage` owns SQL, embedded Goose migrations, optimistic revisions and transactional updates. It stores identities, plan inputs and preferences. SQLite and PostgreSQL share the same queries, ordered child records and ownership checks.
-- `internal/web` serves the embedded files and a JSON API. [Hosted sessions](AUTHENTICATION.md#deployment) require additional headers. JSON uses the exported Go field names. Under `/api/v1`, use GET/POST `plans`, GET/PUT/DELETE `plans/{id}`, POST `plans/{id}/duplicate`, GET/PUT `preferences` and POST `project?real=true` for a preview without saving. GET `benefit?earnings=5000000&years=35&age=67` estimates annual Social Security in cents. POST and PUT require JSON. Stale revisions return 409.
+- `internal/web` serves the embedded files and a JSON API. [Hosted sessions](AUTHENTICATION.md#deployment) require additional headers. JSON uses the exported Go field names. Under `/api/v1`, use GET/POST `plans`, GET/PUT/DELETE `plans/{id}`, POST `plans/{id}/duplicate`, GET/PUT `preferences` and POST `project?real=true` for a preview without saving. GET `benefit?earnings=5000000&years=35&age=67` estimates annual Social Security in cents. POST, PATCH and PUT with request bodies require JSON. Stale revisions return 409.
 
 ## Go vulnerability scanning
 

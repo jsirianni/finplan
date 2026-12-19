@@ -36,6 +36,8 @@ func TestFreshSchema(t *testing.T) {
 		_, err = alice.Get(t.Context(), prefs(t, db).Selected)
 		expect(t, err, ErrNotFound)
 		verifyStoredPlan(t, alice, Summary{"travel", "Travel", 9}, "light", true)
+		// Opening the database never fabricates history for a fixture.
+		assertCount(t, db.db, "SELECT count(*) FROM plan_revisions WHERE plan_id='travel'", 0)
 		verifyConstraints(t, db.db)
 	})
 }
@@ -53,6 +55,10 @@ func verifyConstraints(t *testing.T, db *sql.DB) {
 			VALUES ('other', 'fixture', 'issuer', 'alice')`, sqlite3.SQLITE_CONSTRAINT_UNIQUE, "23505"},
 		{"asset position", `INSERT INTO assets (plan_id, position, name, type, amount, start_year, expected_return)
 			VALUES ('travel', 0, 'Other', 'cash', 100, 2024, 0)`, sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, "23505"},
+		{"orphan revision", `INSERT INTO plan_revisions VALUES ('missing',1,0,'browser',NULL,NULL,'{}')`, sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY, "23503"},
+		{"unattributed API revision", `INSERT INTO plan_revisions VALUES ('travel',1,0,'apiKey',NULL,NULL,'{}')`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
+		{"restore from current", `INSERT INTO plan_revisions VALUES ('travel',3,0,'restore',NULL,2,'{}')`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
+		{"forged restore", `INSERT INTO plan_revisions VALUES ('travel',3,0,'browser',NULL,1,'{}')`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
 		{"key owner", `INSERT INTO api_keys (id, owner_id, name, created_at, verifier, grant_code,ends_at,end_kind)
 			VALUES ('orphan', 'missing', 'Orphan', 1700000000789, 'digest', 1,1700000900789,'expiry')`, sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY, "23503"},
 		{"negative grants", `INSERT INTO api_keys (id,owner_id,name,created_at,verifier,grant_code,ends_at,end_kind) VALUES ('bad','local','Bad',0,'digest',-1,900000,'expiry')`, sqlite3.SQLITE_CONSTRAINT_CHECK, "23514"},
