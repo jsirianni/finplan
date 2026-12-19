@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -148,11 +149,56 @@ func TestExpiredRequestCannotCreatePlan(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	New(db, 8080).ServeHTTP(w, req)
-	if w.Code != 504 {
-		t.Fatalf("expired request returned %d", w.Code)
+	if w.Code != 504 || strings.TrimSpace(w.Body.String()) != `{"error":"Request timed out. Check saved state before retrying a write."}` {
+		t.Fatalf("expired request returned %d %s", w.Code, w.Body)
 	}
 	plans, err := db.List(t.Context())
 	if err != nil || len(plans) != 1 || plans[0].Name != "Baseline" {
 		t.Fatal(plans, err)
+	}
+}
+
+// Simulate the storage layer losing commit acknowledgement after it has
+// persisted both the plan and its success event.
+type unconfirmedCreate struct{ PlanStore }
+
+func (s unconfirmedCreate) Create(ctx context.Context, name string) (finance.Plan, error) {
+	if _, err := s.PlanStore.Create(ctx, name); err != nil {
+		return finance.Plan{}, err
+	}
+	return finance.Plan{}, storage.ErrCommitUnknown
+}
+
+func TestLostCreateAcknowledgement(t *testing.T) {
+	h := testServer(t)
+	c := client{t: t, handler: boundary(h.serve)}.login("alice")
+	key := issue(t, c, "integration")
+	scoped, grants, err := h.store.ForAPIKey(t.Context(), key.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	dataRoutes(bearerRoutes{mux, grants}, unconfirmedCreate{scoped})
+	r := bearerRequest("POST", base+"plans", key.Secret, map[string]string{"Name": "committed"})
+	w := httptest.NewRecorder()
+	h.dispatch(w, r, mux, scoped, time.Now())
+	if w.Code != 500 || strings.TrimSpace(w.Body.String()) != `{"error":"The change could not be confirmed. Check saved state before retrying."}` {
+		t.Fatalf("unconfirmed create returned %d %s", w.Code, w.Body)
+	}
+
+	var plans []storage.Summary
+	c.api("GET", "plans", nil, 200, &plans)
+	if len(plans) != 2 || plans[1].Name != "committed" {
+		t.Fatal("expected one new plan alongside Baseline")
+	}
+	var page struct{ Items []activityItem }
+	c.api("GET", "api-key-activity", nil, 200, &page)
+	if len(page.Items) != 2 || page.Items[1].Type != "issued" {
+		t.Fatal("expected only issuance and one operation")
+	}
+	event := page.Items[0]
+	if event.KeyID != key.ID || event.Type != "operation" || event.OperationID == nil || *event.OperationID != "createPlan" ||
+		event.Outcome != "success" || event.Status == nil || *event.Status != 200 {
+		t.Fatal("lost acknowledgement obscured the committed create")
 	}
 }

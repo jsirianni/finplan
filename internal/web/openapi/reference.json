@@ -1199,7 +1199,7 @@
         }
       },
       "Internal": {
-        "description": "Database or authentication unavailable. Check saved state before retrying writes.",
+        "description": "Database or authentication unavailable, or a change could not be confirmed. A write may have committed. Check saved state before retrying. If a new key was issued but its secret was lost, revoke that ID before replacing it.",
         "headers": {
           "Cache-Control": {
             "schema": {
@@ -1214,7 +1214,7 @@
               "$ref": "#/components/schemas/Error"
             },
             "example": {
-              "error": "Database error. Check database availability and retry."
+              "error": "The change could not be confirmed. Check saved state before retrying."
             }
           },
           "text/plain": {
@@ -1254,7 +1254,7 @@
               "$ref": "#/components/schemas/Error"
             },
             "example": {
-              "error": "Request timed out. Please retry."
+              "error": "Request timed out. Check saved state before retrying a write."
             }
           }
         }

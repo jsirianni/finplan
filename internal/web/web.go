@@ -203,10 +203,12 @@ func endpoint(fn func(*http.Request) (any, error)) http.HandlerFunc {
 			return
 		}
 		if err != nil {
-			code, msg := http.StatusInternalServerError, "Database error. Check database availability and retry."
+			code, msg := http.StatusInternalServerError, "Database error. Check saved state before retrying a write."
 			switch {
+			case errors.Is(err, storage.ErrCommitUnknown):
+				msg = "The change could not be confirmed. Check saved state before retrying."
 			case errors.Is(err, context.DeadlineExceeded):
-				code, msg = http.StatusGatewayTimeout, "Request timed out. Please retry."
+				code, msg = http.StatusGatewayTimeout, "Request timed out. Check saved state before retrying a write."
 			case errors.Is(err, errSessionExpired), errors.Is(err, storage.ErrAccessRevoked):
 				code, msg = http.StatusUnauthorized, err.Error()
 			case errors.Is(err, storage.ErrInvalid):

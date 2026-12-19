@@ -47,7 +47,7 @@ func TestKeyCreationErrorContract(t *testing.T) {
 		{"expired before commit", 401, "application/json", "sign in required"},
 		{"foreign origin", 403, "text/plain", "untrusted request\n"},
 		{"access check failed", 500, "text/plain", "authentication unavailable\n"},
-		{"storage failed after dispatch", 500, "application/json", "Database error. Check database availability and retry."},
+		{"storage failed after dispatch", 500, "application/json", "Database error. Check saved state before retrying a write."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := testServer(t)
